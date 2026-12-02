@@ -41,6 +41,9 @@ const SORT_OPTIONS = [
   ['transfers', 'Menos trocas'],
 ] as const;
 
+const CARD_SURFACE =
+  'glass-card border-foreground/15 bg-card/55 shadow-sm [@media(prefers-reduced-transparency:reduce)]:bg-card';
+
 type SortMode = (typeof SORT_OPTIONS)[number][0];
 
 function PlaceKindIcon({ kind }: { kind?: Place['kind'] }) {
@@ -50,7 +53,7 @@ function PlaceKindIcon({ kind }: { kind?: Place['kind'] }) {
   if (kind === 'bus' || kind === 'terminal') {
     return <Bus className="mt-0.5 h-4 w-4 shrink-0 text-foreground" aria-hidden />;
   }
-  return <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />;
+  return <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-foreground/75" aria-hidden />;
 }
 
 function PlacePicker({
@@ -166,7 +169,7 @@ function PlacePicker({
 
   return (
     <div ref={field} className={cn('relative', listboxOpen ? 'z-30' : 'z-0')}>
-      <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-muted-foreground">
+      <label htmlFor={id} className="mb-1.5 block text-xs font-semibold text-foreground/85">
         {label}
       </label>
       <div className="flex items-center gap-2">
@@ -213,7 +216,7 @@ function PlacePicker({
               choose(places[highlight]);
             }
           }}
-          className="min-h-11 min-w-0 flex-1 rounded-xl border border-border/60 bg-background/45 px-2.5 text-base font-medium text-foreground placeholder:font-normal placeholder:text-muted-foreground focus:border-foreground/50 focus:bg-background/75 focus:outline-none sm:px-3"
+          className="min-h-11 min-w-0 flex-1 rounded-xl border border-foreground/20 bg-background/55 px-2.5 text-base font-medium text-foreground placeholder:font-normal placeholder:text-foreground/65 focus:border-foreground/65 focus:bg-background/85 focus:ring-2 focus:ring-foreground/15 focus:outline-none sm:px-3"
         />
         <button
           type="button"
@@ -253,7 +256,10 @@ function PlacePicker({
             <span>{locating ? 'Localizando…' : 'Usar minha localização'}</span>
           </button>
           {locationError && !value && (
-            <p role="status" className="mt-1.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+            <p
+              role="status"
+              className="mt-1.5 rounded-xl border border-amber-700/25 bg-amber-500/15 px-2.5 py-1.5 text-xs font-medium leading-relaxed text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200"
+            >
               {locationError}
             </p>
           )}
@@ -264,7 +270,7 @@ function PlacePicker({
         <ul
           id={`${id}-results`}
           role="listbox"
-          className="glass-card-elevated scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent absolute left-0 right-0 z-30 mt-2 max-h-60 overflow-y-auto overscroll-contain rounded-[1.25rem] p-1.5"
+          className="glass-card-elevated scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent absolute left-0 right-0 z-30 mt-2 max-h-60 overflow-y-auto overscroll-contain rounded-[1.25rem] border-foreground/20 bg-popover/88 p-1.5 shadow-xl ring-1 ring-foreground/10 [@media(prefers-reduced-transparency:reduce)]:bg-popover"
         >
           {places.map((p, i) => (
             <li
@@ -277,14 +283,14 @@ function PlacePicker({
                 type="button"
                 onClick={() => choose(p)}
                 className={cn(
-                  'glass-interactive flex min-h-12 w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors',
-                  i === highlight && 'bg-accent/85 text-foreground',
+                  'glass-interactive flex min-h-12 w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-foreground transition-colors',
+                  i === highlight && 'bg-foreground/12 ring-1 ring-foreground/20',
                 )}
               >
                 <PlaceKindIcon kind={p.kind} />
                 <span className="min-w-0 flex-1">
                   <span className="block break-words font-medium leading-snug">{p.name}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">{placeKindLabel(p)}</span>
+                  <span className="mt-0.5 block text-xs text-foreground/75">{placeKindLabel(p)}</span>
                 </span>
               </button>
             </li>
@@ -301,7 +307,7 @@ function PlacePicker({
             </li>
           )}
           {matching && !query.isFetching && !places.length && (
-            <li className="px-3 py-2.5 text-sm leading-relaxed text-muted-foreground">
+            <li className="px-3 py-2.5 text-sm leading-relaxed text-foreground/80">
               {query.error
                 ? 'Busca indisponível agora. Toque em Mapa para marcar o ponto.'
                 : 'Não achou? Toque em Mapa para marcar o ponto.'}
@@ -311,7 +317,7 @@ function PlacePicker({
       )}
 
       {open && (addressStatus === 'limited' || addressStatus === 'unavailable') && (
-        <p role="status" className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+        <p role="status" className="mt-1.5 text-xs leading-relaxed text-foreground/80">
           Endereços indisponíveis nesta consulta. Busque uma parada ou toque em Mapa.
         </p>
       )}
@@ -444,15 +450,15 @@ export default function JourneyPanel({
       ref={dialog}
       role="dialog"
       aria-labelledby="journey-title"
-      className="fixed inset-0 z-40 flex flex-col glass-panel text-foreground md:inset-auto md:bottom-4 md:left-4 md:top-4 md:w-[392px] lg:w-[412px] md:rounded-[1.75rem]"
+      className="fixed inset-0 z-40 flex flex-col glass-panel-dense text-foreground md:inset-auto md:bottom-4 md:left-4 md:top-4 md:w-[392px] lg:w-[412px] md:rounded-[1.75rem]"
     >
-      <header className="shrink-0 border-b border-border/50 safe-top">
+      <header className="shrink-0 border-b border-foreground/12 safe-top">
         <div className="flex items-center gap-2 px-3 py-2.5">
           <button
             type="button"
             onClick={onClose}
             aria-label="Voltar"
-            className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden />
           </button>
@@ -463,11 +469,16 @@ export default function JourneyPanel({
       </header>
 
       <div className="scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-        <div className="glass-card rounded-[1.25rem] p-3 transition-colors focus-within:border-foreground/35">
+        <div
+          className={cn(
+            CARD_SURFACE,
+            'rounded-[1.25rem] p-3 transition-colors focus-within:border-foreground/35',
+          )}
+        >
           <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2.5">
             <div className="flex flex-col items-center" aria-hidden="true">
               <span className="mt-[2.375rem] h-3 w-3 shrink-0 rounded-full border-2 border-foreground bg-background" />
-              <span className="mt-1.5 w-0 flex-1 border-l-2 border-dotted border-muted-foreground/45" />
+              <span className="mt-1.5 w-0 flex-1 border-l-2 border-dotted border-foreground/35" />
             </div>
             <div className="min-w-0">
               <PlacePicker
@@ -482,10 +493,10 @@ export default function JourneyPanel({
             </div>
 
             <div className="flex justify-center" aria-hidden="true">
-              <span className="h-full w-0 border-l-2 border-dotted border-muted-foreground/45" />
+              <span className="h-full w-0 border-l-2 border-dotted border-foreground/35" />
             </div>
             <div className="flex items-center gap-2 py-2">
-              <div className="h-px flex-1 bg-border/60" aria-hidden="true" />
+              <div className="h-px flex-1 bg-foreground/15" aria-hidden="true" />
               <button
                 type="button"
                 aria-label="Inverter origem e destino"
@@ -494,7 +505,7 @@ export default function JourneyPanel({
                   onOrigin(destination);
                   onDestination(origin);
                 }}
-                className="glass-pill glass-interactive touch-target inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="glass-pill glass-interactive touch-target inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <ArrowDownUp className="h-4 w-4 shrink-0" aria-hidden />
                 <span>Inverter</span>
@@ -502,8 +513,8 @@ export default function JourneyPanel({
             </div>
 
             <div className="flex flex-col items-center" aria-hidden="true">
-              <span className="h-[2.375rem] w-0 border-l-2 border-dotted border-muted-foreground/45" />
-              <span className="h-3 w-3 shrink-0 rounded-full bg-cta ring-4 ring-cta/20" />
+              <span className="h-[2.375rem] w-0 border-l-2 border-dotted border-foreground/35" />
+              <span className="h-3 w-3 shrink-0 rounded-full bg-cta ring-4 ring-cta/25" />
             </div>
             <div className="min-w-0">
               <PlacePicker
@@ -519,18 +530,18 @@ export default function JourneyPanel({
         </div>
 
         {disconnected && (
-          <p role="status" className="glass-card mt-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground">
+          <p role="status" className={cn(CARD_SURFACE, 'mt-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground')}>
             O cálculo de rotas depende do servidor, que está sem conexão agora. Você ainda pode marcar origem e destino no mapa; as opções aparecem quando a conexão voltar.
           </p>
         )}
         {services.data?.addresses === false && (
-          <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-2.5 text-xs leading-relaxed text-foreground/80">
             A busca de endereços está indisponível. Paradas, estações e a escolha no mapa continuam funcionando.
           </p>
         )}
 
         <fieldset className="mt-4">
-          <legend className="text-xs font-medium text-muted-foreground">Caminhada máxima por trecho</legend>
+          <legend className="text-xs font-semibold text-foreground/85">Caminhada máxima por trecho</legend>
           <div className="mt-2 grid grid-cols-3 gap-2">
             {WALK_OPTIONS.map((option) => {
               const selected = maxWalk === option.value;
@@ -541,17 +552,17 @@ export default function JourneyPanel({
                   aria-pressed={selected}
                   onClick={() => setMaxWalk(option.value)}
                   className={cn(
-                    'glass-interactive flex min-h-12 flex-col items-center justify-center rounded-xl px-2 py-2 text-center leading-tight transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    'glass-interactive flex min-h-12 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center leading-tight transition-colors sm:px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                     selected
-                      ? 'bg-primary text-primary-foreground shadow-sm'
-                      : 'glass-card text-foreground',
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : cn(CARD_SURFACE, 'rounded-xl text-foreground hover:bg-card/85'),
                   )}
                 >
                   <span className="text-[13px] font-semibold sm:text-sm">{option.label}</span>
                   <span
                     className={cn(
                       'mt-0.5 text-[11px] tabular-nums sm:text-xs',
-                      selected ? 'text-primary-foreground/80' : 'text-muted-foreground',
+                      selected ? 'text-primary-foreground/85' : 'text-foreground/75',
                     )}
                   >
                     {option.hint}
@@ -564,7 +575,7 @@ export default function JourneyPanel({
 
         <TurnstileWidget action="journeys" onToken={setTurnstileToken} resetKey={turnstileResetKey} />
         {TURNSTILE_ENABLED && !turnstileToken && (
-          <p className="mt-2 text-xs text-muted-foreground">Verificando segurança…</p>
+          <p className="mt-2 text-xs text-foreground/80">Verificando segurança…</p>
         )}
 
         <button
@@ -588,7 +599,7 @@ export default function JourneyPanel({
         </button>
 
         {(!origin || !destination) && (
-          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-2 text-xs leading-relaxed text-foreground/80">
             Escolha a origem e o destino para comparar as melhores rotas.
           </p>
         )}
@@ -597,7 +608,7 @@ export default function JourneyPanel({
           <div role="status" aria-label="Buscando melhores rotas" className="mt-4 space-y-3">
             <span className="sr-only">Buscando rotas…</span>
             {[0, 1].map((idx) => (
-              <div key={idx} className="glass-card space-y-3 rounded-[1.25rem] p-4" aria-hidden="true">
+              <div key={idx} className={cn(CARD_SURFACE, 'space-y-3 rounded-[1.25rem] p-4')} aria-hidden="true">
                 <div className="flex items-center justify-between gap-2">
                   <div className="skeleton-shimmer h-6 w-24 rounded-lg" />
                   <div className="skeleton-shimmer h-5 w-20 rounded-full" />
@@ -617,12 +628,12 @@ export default function JourneyPanel({
         {!query.isFetching && query.error && (
           <div
             role="status"
-            className="glass-card mt-4 rounded-[1.25rem] border border-amber-500/40 p-3.5 text-sm"
+            className="glass-card mt-4 rounded-[1.25rem] border border-amber-700/30 bg-card/75 p-3.5 text-sm shadow-sm dark:border-amber-300/30 [@media(prefers-reduced-transparency:reduce)]:bg-card"
           >
-            <p className="font-medium text-amber-800 dark:text-amber-300">
+            <p className="font-semibold text-amber-950 dark:text-amber-200">
               {getErrorMessage(query.error)}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-1 text-xs text-foreground/80">
               Confira os pontos escolhidos ou tente buscar novamente.
             </p>
           </div>
@@ -631,18 +642,18 @@ export default function JourneyPanel({
         {!query.isFetching && current && query.data && (
           <div aria-live="polite" className="mt-4">
             {now - Date.parse(query.data.calculatedAt) > 60000 && (
-              <p className="glass-card mb-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground">
+              <p className={cn(CARD_SURFACE, 'mb-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground')}>
                 Estas opções foram calculadas às {localTime(query.data.calculatedAt)}. Busque novamente antes de sair.
               </p>
             )}
             {query.data.coverage.state !== 'ready' && (
-              <p className="glass-card mb-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground">
+              <p className={cn(CARD_SURFACE, 'mb-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground')}>
                 A cobertura de ônibus ainda está sendo preparada ({query.data.coverage.indexed} de{' '}
                 {query.data.coverage.total} linhas). Podem existir outras opções; consulte novamente em instantes.
               </p>
             )}
             {!options.length && (
-              <div className="glass-card rounded-[1.25rem] p-4 text-sm leading-relaxed text-foreground">
+              <div className={cn(CARD_SURFACE, 'rounded-[1.25rem] p-4 text-sm leading-relaxed text-foreground')}>
                 Nenhuma opção encontrada com esse limite de caminhada. Tente aumentar a caminhada máxima acima ou escolher outra parada.
               </div>
             )}
@@ -660,8 +671,8 @@ export default function JourneyPanel({
                       className={cn(
                         'glass-interactive min-h-11 rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                         active
-                          ? 'bg-primary text-primary-foreground shadow-sm'
-                          : 'glass-pill text-muted-foreground hover:text-foreground',
+                          ? 'border border-primary bg-primary text-primary-foreground shadow-sm'
+                          : 'glass-pill text-foreground/90 hover:text-foreground',
                       )}
                     >
                       {label}
@@ -675,13 +686,13 @@ export default function JourneyPanel({
               {options.map((option) => {
                 const isFastest = option.id === fastestOptionId;
                 return (
-                  <li key={option.id} className="glass-card rounded-[1.25rem] p-4">
+                  <li key={option.id} className={cn(CARD_SURFACE, 'rounded-[1.25rem] p-4')}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                         <span className="text-2xl font-bold tracking-[-0.02em] tabular-nums">
                           {option.durationMinutes} min
                         </span>
-                        <span className="text-sm tabular-nums text-muted-foreground">
+                        <span className="text-sm font-medium tabular-nums text-foreground/80">
                           Chega às {localTime(option.arrivalAt)}
                         </span>
                       </div>
@@ -696,10 +707,10 @@ export default function JourneyPanel({
                       {option.legs.map((leg, i) => (
                         <span key={i} className="inline-flex items-center gap-1.5">
                           {i > 0 && (
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-foreground/60" aria-hidden />
                           )}
                           {leg.mode === 'walk' ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-muted/80 px-2.5 py-1 text-xs font-medium tabular-nums text-foreground/80">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-foreground/15 bg-background/70 px-2.5 py-1 text-xs font-semibold tabular-nums text-foreground">
                               <Footprints className="h-3.5 w-3.5 shrink-0" aria-hidden />
                               {leg.distanceMeters != null ? `${leg.distanceMeters} m` : 'A pé'}
                             </span>
@@ -709,7 +720,7 @@ export default function JourneyPanel({
                               Metrô
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-foreground/25 bg-background/60 px-2.5 py-1 text-xs font-bold tabular-nums text-foreground">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-foreground/25 bg-background/75 px-2.5 py-1 text-xs font-bold tabular-nums text-foreground">
                               <Bus className="h-3.5 w-3.5 shrink-0" aria-hidden />
                               {leg.line}
                             </span>
@@ -718,7 +729,7 @@ export default function JourneyPanel({
                       ))}
                     </div>
 
-                    <p className="mt-2.5 text-xs leading-relaxed tabular-nums text-muted-foreground">
+                    <p className="mt-2.5 text-xs font-medium leading-relaxed tabular-nums text-foreground/80">
                       {transferLabel(option.transfers)} · {option.walkMeters} m a pé
                       {option.baseFare !== null
                         ? ` · Tarifa estimada R$ ${option.baseFare.toFixed(2).replace('.', ',')}`
@@ -726,16 +737,16 @@ export default function JourneyPanel({
                     </p>
 
                     {option.tightConnection && (
-                      <p className="mt-2 inline-flex rounded-xl bg-amber-500/12 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+                      <p className="mt-2 inline-flex rounded-xl border border-amber-700/25 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200">
                         Conexão apertada: um atraso pode comprometer a troca.
                       </p>
                     )}
 
                     <details className="group mt-3">
-                      <summary className="glass-interactive flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-sm font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                      <summary className="glass-interactive flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl border border-foreground/12 bg-background/45 px-3 py-2 text-sm font-semibold text-foreground hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
                         <span>Ver passo a passo</span>
                         <ChevronDown
-                          className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
+                          className="h-4 w-4 shrink-0 text-foreground/75 transition-transform duration-150 group-open:rotate-180"
                           aria-hidden
                         />
                       </summary>
@@ -750,10 +761,10 @@ export default function JourneyPanel({
                                   className={cn(
                                     'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
                                     leg.mode === 'walk'
-                                      ? 'bg-muted text-muted-foreground'
+                                      ? 'border border-foreground/15 bg-background/75 text-foreground/85'
                                       : leg.mode === 'metro'
                                         ? 'bg-primary text-primary-foreground'
-                                        : 'border border-foreground/25 bg-background/70 text-foreground',
+                                        : 'border border-foreground/25 bg-background/75 text-foreground',
                                   )}
                                 >
                                   {leg.mode === 'walk' ? (
@@ -764,7 +775,7 @@ export default function JourneyPanel({
                                     <Bus className="h-3.5 w-3.5" />
                                   )}
                                 </span>
-                                {hasNext && <span className="mt-1 w-px flex-1 bg-border" />}
+                                {hasNext && <span className="mt-1 w-px flex-1 bg-foreground/20" />}
                               </div>
 
                               <div className="min-w-0 flex-1 pb-1">
@@ -775,24 +786,24 @@ export default function JourneyPanel({
                                         ? `Caminhar cerca de ${leg.distanceMeters} m`
                                         : 'Caminhar até o próximo ponto'}
                                     </p>
-                                    <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                                    <p className="mt-0.5 break-words text-xs text-foreground/80">
                                       De {leg.from.name} até {leg.to.name}
                                     </p>
-                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                    <p className="mt-0.5 text-xs text-foreground/80">
                                       {leg.walkingRoute === 'geoapify'
                                         ? 'Caminho pelas ruas, tempo estimado'
                                         : 'Caminhada aproximada, confira os acessos'}
                                     </p>
                                     {Boolean(leg.steps?.length) && (
                                       <details className="group/walk mt-1.5">
-                                        <summary className="glass-interactive flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-2.5 text-xs font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+                                        <summary className="glass-interactive flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl border border-foreground/12 bg-background/45 px-2.5 text-xs font-semibold text-foreground hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
                                           <span>Orientações a pé</span>
                                           <ChevronDown
-                                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-open/walk:rotate-180"
+                                            className="h-3.5 w-3.5 shrink-0 text-foreground/75 transition-transform duration-150 group-open/walk:rotate-180"
                                             aria-hidden
                                           />
                                         </summary>
-                                        <ol className="mt-1.5 space-y-1.5 pl-2.5 text-xs leading-relaxed text-muted-foreground">
+                                        <ol className="mt-1.5 space-y-1.5 pl-2.5 text-xs leading-relaxed text-foreground/80">
                                           {leg.steps?.map((step, index) => (
                                             <li key={index} className="break-words">
                                               {step.instruction}
@@ -809,13 +820,13 @@ export default function JourneyPanel({
                                       {leg.mode === 'metro' ? 'Metrô' : `Ônibus · Linha ${leg.line}`} às{' '}
                                       {localTime(leg.departureAt)}
                                     </p>
-                                    <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                                    <p className="mt-0.5 break-words text-xs text-foreground/80">
                                       Embarque: {leg.from.name}
                                     </p>
-                                    <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                                    <p className="mt-0.5 break-words text-xs text-foreground/80">
                                       Desembarque: {leg.to.name} ({localTime(leg.arrivalAt)})
                                     </p>
-                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                    <p className="mt-0.5 text-xs text-foreground/80">
                                       {leg.source === 'realtime'
                                         ? 'Previsão do metrô ao vivo'
                                         : leg.source === 'estimated'
@@ -835,7 +846,7 @@ export default function JourneyPanel({
                     <button
                       type="button"
                       onClick={() => onSelect(option)}
-                      className="glass-interactive mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-foreground/20 bg-background/60 px-4 text-sm font-semibold text-foreground hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="glass-interactive mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-foreground/20 bg-background/75 px-4 text-sm font-semibold text-foreground hover:bg-background/95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       <MapPin className="h-4 w-4 shrink-0" aria-hidden />
                       <span>Ver rota no mapa</span>
@@ -846,7 +857,7 @@ export default function JourneyPanel({
             </ol>
 
             {query.data.notices.length > 0 && (
-              <div className="mt-3 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
+              <div className="mt-3 space-y-1.5 text-xs leading-relaxed text-foreground/80">
                 {query.data.notices.map((notice) => (
                   <p key={notice}>{notice}</p>
                 ))}
@@ -856,13 +867,13 @@ export default function JourneyPanel({
         )}
 
         {usesGeoapify && (
-          <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+          <p className="mt-4 text-xs leading-relaxed text-foreground/75">
             Endereços e caminhos a pé:{' '}
             <a
               href="https://www.geoapify.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-2"
+              className="rounded-xs font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Geoapify
             </a>{' '}
@@ -871,7 +882,7 @@ export default function JourneyPanel({
               href="https://www.openstreetmap.org/copyright"
               target="_blank"
               rel="noopener noreferrer"
-              className="underline underline-offset-2"
+              className="rounded-xs font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               OpenStreetMap
             </a>
