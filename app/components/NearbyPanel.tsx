@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bus, Loader2, LocateFixed, TrainFront } from "lucide-react";
-import { getNearbyPlaces, walkingLabel, type NearbyPlace } from "@/lib/transport/nearby";
+import { Bus, LocateFixed, MapPinOff, RefreshCw, TrainFront } from "lucide-react";
 import { getErrorMessage } from "@/lib/transport/hooks";
+import { getNearbyPlaces, walkingLabel, type NearbyPlace } from "@/lib/transport/nearby";
 import { usePageVisible } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 
@@ -13,9 +13,33 @@ type LocateState = "idle" | "locating" | "denied" | "unavailable" | "ready";
 
 const MAX_LINES_SHOWN = 6;
 
+function NearbySkeleton() {
+  return (
+    <div className="space-y-2.5" role="status">
+      {[0, 1].map((i) => (
+        <div key={i} className="glass-card rounded-[1.25rem] p-3.5">
+          <div className="flex items-center gap-3">
+            <div className="skeleton-shimmer h-9 w-9 shrink-0 rounded-xl" aria-hidden />
+            <div className="flex-1 space-y-1.5">
+              <div className="skeleton-shimmer h-4 w-3/4 rounded-md" aria-hidden />
+              <div className="skeleton-shimmer h-3 w-1/3 rounded-md" aria-hidden />
+            </div>
+          </div>
+          <div className="mt-3 flex gap-2">
+            <div className="skeleton-shimmer h-11 w-16 rounded-full" aria-hidden />
+            <div className="skeleton-shimmer h-11 w-16 rounded-full" aria-hidden />
+            <div className="skeleton-shimmer h-11 w-16 rounded-full" aria-hidden />
+          </div>
+        </div>
+      ))}
+      <span className="sr-only">Procurando paradas próximas…</span>
+    </div>
+  );
+}
+
 /**
- * Stops and stations around the person. Location is requested only when they ask for it,
- * unless the browser already has permission from an earlier visit.
+ * Stops and stations around the person. Location is requested only when asked,
+ * unless the browser already granted permission on an earlier visit.
  */
 export default function NearbyPanel({ onOpenLine, onOpenStation }: {
   onOpenLine: (line: string, stopId?: number) => void;
@@ -42,7 +66,6 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
     );
   }, []);
 
-  // Someone who already allowed location does not need to tap again.
   useEffect(() => {
     let cancelled = false;
     navigator.permissions?.query({ name: "geolocation" as PermissionName })
@@ -51,7 +74,7 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
     return () => { cancelled = true; };
   }, [locate]);
 
-  // Rounded so small GPS jitter does not trigger new requests.
+  // Rounded so small GPS jitter does not trigger redundant network requests.
   const key = position ? [position.lat.toFixed(3), position.lng.toFixed(3)] : null;
   const query = useQuery({
     queryKey: ["nearby", key],
@@ -69,64 +92,118 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
 
   return (
     <section className="mt-5" aria-label="Perto de você">
-      <h3 className="text-xs font-medium text-muted-foreground">Perto de você</h3>
+      <h3 className="mb-2 text-xs font-semibold text-muted-foreground">Perto de você</h3>
 
       {state !== "ready" && (
-        <div className="mt-2">
+        <div className="glass-card rounded-[1.25rem] p-3.5">
           {state === "denied" ? (
-            <p className="text-sm text-muted-foreground">A localização está bloqueada para este site. Libere nas configurações do navegador para ver as paradas próximas.</p>
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/80 text-muted-foreground">
+                <MapPinOff className="h-4 w-4" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1 text-sm">
+                <p className="font-semibold text-foreground">Localização bloqueada neste navegador</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Para ver as paradas próximas, toque no ícone de cadeado ou ajustes na barra de endereço e libere a
+                  permissão de localização. Você também pode buscar linhas ou paradas no campo acima.
+                </p>
+              </div>
+            </div>
           ) : state === "unavailable" ? (
-            <p className="text-sm text-muted-foreground">Não foi possível obter sua localização agora.</p>
+            <p className="mb-2.5 text-sm text-muted-foreground">
+              Não foi possível obter sua localização agora. Confira se o GPS está ativado e tente novamente.
+            </p>
           ) : null}
+
           {state !== "denied" && (
             <button
               type="button"
               onClick={locate}
               disabled={state === "locating"}
-              className="mt-1 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-foreground px-3 text-sm font-semibold hover:bg-accent disabled:opacity-60"
+              className="glass-interactive flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {state === "locating" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <LocateFixed className="h-4 w-4" aria-hidden />}
-              {state === "locating" ? "Localizando…" : state === "unavailable" ? "Tentar de novo" : "Ver paradas perto de mim"}
+              <LocateFixed className={cn("h-4 w-4 shrink-0", state === "locating" && "animate-pulse motion-reduce:animate-none")} aria-hidden />
+              <span>
+                {state === "locating"
+                  ? "Localizando você…"
+                  : state === "unavailable"
+                    ? "Tentar novamente"
+                    : "Ver paradas perto de mim"}
+              </span>
             </button>
           )}
         </div>
       )}
 
-      {state === "ready" && query.isLoading && (
-        <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Procurando paradas…</p>
+      {((state === "ready" && query.isLoading) || state === "locating") && (
+        <div className="mt-2.5">
+          <NearbySkeleton />
+        </div>
       )}
-      {state === "ready" && query.error && <p role="status" className="mt-2 text-sm text-muted-foreground">{getErrorMessage(query.error)}</p>}
+
+      {state === "ready" && query.error && (
+        <div role="status" className="glass-card rounded-[1.25rem] p-3.5 text-sm text-muted-foreground">
+          <p>{getErrorMessage(query.error)}</p>
+          <button
+            type="button"
+            onClick={() => void query.refetch()}
+            className="glass-pill glass-interactive mt-2.5 inline-flex min-h-11 items-center gap-1.5 px-3.5 text-xs font-semibold text-foreground"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+            <span>Tentar novamente</span>
+          </button>
+        </div>
+      )}
+
       {state === "ready" && query.data && shown.length === 0 && (
-        <p className="mt-2 text-sm text-muted-foreground">Nenhuma parada a até 700 m daqui.</p>
+        <p className="glass-card rounded-[1.25rem] p-3.5 text-sm text-muted-foreground">
+          Nenhuma parada encontrada a até 700 m daqui. Use a busca acima para consultar qualquer linha.
+        </p>
       )}
 
       {shown.length > 0 && (
-        <ul className="mt-1 divide-y divide-border">
+        <ul className="space-y-2.5">
           {shown.map((place) => {
             const isMetro = place.kind === "metro";
             const isOpen = expanded === place.id;
             const lines = isOpen ? place.lines : place.lines.slice(0, MAX_LINES_SHOWN);
+            const primaryLine = place.lines[0];
+            const canOpenRow = isMetro ? Boolean(place.stationCode) : Boolean(primaryLine);
+
             return (
-              <li key={place.id} className="py-2">
+              <li key={place.id} className="glass-card rounded-[1.25rem] p-3">
                 <button
                   type="button"
-                  onClick={() => (isMetro && place.stationCode ? onOpenStation(place.stationCode, place.name) : onOpenLine(place.lines[0], place.stopId))}
-                  className="flex min-h-11 w-full items-center gap-3 text-left"
+                  disabled={!canOpenRow}
+                  onClick={() => {
+                    if (isMetro && place.stationCode) {
+                      onOpenStation(place.stationCode, place.name);
+                    } else if (primaryLine) {
+                      onOpenLine(primaryLine, place.stopId);
+                    }
+                  }}
+                  className="glass-interactive flex min-h-11 w-full items-center gap-3 rounded-xl px-1.5 py-1 text-left disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {isMetro ? <TrainFront className="h-4 w-4 shrink-0" aria-hidden /> : <Bus className="h-4 w-4 shrink-0" aria-hidden />}
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/80 text-foreground">
+                    {isMetro ? <TrainFront className="h-4 w-4" aria-hidden /> : <Bus className="h-4 w-4" aria-hidden />}
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="line-clamp-2 text-sm font-medium">{place.name}</span>
-                    <span className="block text-xs text-muted-foreground">{walkingLabel(place.distanceMeters)}{isMetro ? ", estação de metrô" : ""}</span>
+                    <span className="line-clamp-2 text-sm font-semibold text-foreground">{place.name}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                      {walkingLabel(place.distanceMeters)}
+                      {isMetro ? " · estação de metrô" : ""}
+                    </span>
                   </span>
                 </button>
+
                 {!isMetro && place.lines.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1.5 pl-7" role="group" aria-label={`Linhas em ${place.name}`}>
+                  <div className="mt-2.5 flex flex-wrap gap-2" role="group" aria-label={`Linhas em ${place.name}`}>
                     {lines.map((line) => (
                       <button
                         key={line}
                         type="button"
                         onClick={() => onOpenLine(line, place.stopId)}
-                        className="min-h-8 rounded-md border border-border px-2 text-xs font-semibold tabular-nums hover:bg-accent"
+                        className="glass-pill glass-interactive inline-flex min-h-11 min-w-11 items-center justify-center px-3.5 text-xs font-bold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {line}
                       </button>
@@ -135,7 +212,7 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
                       <button
                         type="button"
                         onClick={() => setExpanded(isOpen ? null : place.id)}
-                        className={cn("min-h-8 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-accent")}
+                        className="glass-pill glass-interactive inline-flex min-h-11 items-center justify-center px-3.5 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {isOpen ? "Menos" : `+${place.lines.length - MAX_LINES_SHOWN}`}
                       </button>
