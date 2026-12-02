@@ -1,11 +1,28 @@
 import { Bus } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-/** A bus line number in its operator's colors. */
-export default function LineChip({ line, color, textColor }: { line: string; color: string | null; textColor: string | null }) {
+/** A bus line number pill badge in its operator's colors. */
+export default function LineChip({
+  line,
+  color,
+  textColor,
+  className,
+}: {
+  line: string;
+  color: string | null;
+  textColor: string | null;
+  className?: string;
+}) {
   return (
-    <span className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-sm font-bold"
-      style={{ backgroundColor: color ?? "#F5A300", color: textColor ?? "#000000" }}>
-      <Bus className="h-4 w-4" aria-hidden />{line}
+    <span
+      className={cn(
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-bold leading-none tracking-tight tabular-nums ring-1 ring-inset ring-black/10 dark:ring-white/15 shadow-xs",
+        className
+      )}
+      style={{ backgroundColor: color ?? "#F5A300", color: textColor ?? "#000000" }}
+    >
+      <Bus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span>{line}</span>
     </span>
   );
 }

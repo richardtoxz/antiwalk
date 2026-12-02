@@ -1,46 +1,40 @@
 "use client";
 
-import { Sun, Moon } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTheme } from "./ThemeProvider";
 
 export default function ThemeToggle() {
   const { resolvedTheme, toggleTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
+  const label = isDark ? "Ativar modo claro" : "Ativar modo escuro";
 
   return (
     <button
+      type="button"
       onClick={toggleTheme}
       className={cn(
-        "relative p-2.5 rounded-xl transition-all duration-300",
+        "glass-interactive relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full",
         "text-muted-foreground hover:text-foreground",
-        "hover:bg-accent",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "active:scale-95"
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       )}
-      aria-label={isDark ? "Ativar modo claro" : "Ativar modo escuro"}
-      title={isDark ? "Modo claro" : "Modo escuro"}
+      aria-label={label}
+      title={label}
     >
-      <div className="relative w-5 h-5">
-        {/* Sun icon */}
+      <span className="relative h-5 w-5" aria-hidden>
         <Sun
           className={cn(
-            "absolute inset-0 w-5 h-5 transition-all duration-300",
-            isDark
-              ? "opacity-0 rotate-90 scale-0"
-              : "opacity-100 rotate-0 scale-100"
+            "absolute inset-0 h-5 w-5 transition-all duration-300 motion-reduce:transition-none",
+            isDark ? "scale-0 rotate-90 opacity-0" : "scale-100 rotate-0 opacity-100"
           )}
         />
-        {/* Moon icon */}
         <Moon
           className={cn(
-            "absolute inset-0 w-5 h-5 transition-all duration-300",
-            isDark
-              ? "opacity-100 rotate-0 scale-100"
-              : "opacity-0 -rotate-90 scale-0"
+            "absolute inset-0 h-5 w-5 transition-all duration-300 motion-reduce:transition-none",
+            isDark ? "scale-100 rotate-0 opacity-100" : "scale-0 -rotate-90 opacity-0"
           )}
         />
-      </div>
+      </span>
     </button>
   );
 }
