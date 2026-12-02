@@ -27,10 +27,12 @@ function ResultRow({ icon, title, subtitle, trailing, onClick }: {
         onClick={onClick}
         className="glass-interactive flex min-h-12 w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/80 text-foreground">{icon}</span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground dark:bg-white/[0.1]">
+          {icon}
+        </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium text-foreground">{title}</span>
-          <span className="block truncate text-xs text-muted-foreground">{subtitle}</span>
+          <span className="block truncate text-sm font-semibold text-foreground">{title}</span>
+          <span className="block truncate text-xs text-foreground/75">{subtitle}</span>
         </span>
         {trailing && (
           <span className="glass-pill shrink-0 px-2.5 py-1 text-xs font-semibold text-foreground">
@@ -264,20 +266,20 @@ export default function SearchBar({
         <div
           className={cn(
             "glass-bar overflow-hidden transition-all duration-200 ease-out motion-reduce:transition-none",
-            isExpanded ? "rounded-b-[1.75rem] md:rounded-3xl" : "rounded-full"
+            isExpanded ? "rounded-b-[1.5rem] md:rounded-full" : "rounded-full"
           )}
         >
           <div className={isExpanded ? "safe-top md:pt-0" : undefined}>
             <div
               className={cn(
                 "flex items-center transition-all duration-200 motion-reduce:transition-none",
-                isExpanded ? "gap-1.5 px-2 py-2.5" : "gap-1 px-1.5 py-1.5"
+                isExpanded ? "gap-1.5 px-2 py-2 md:py-1.5" : "gap-1 px-1.5 py-1.5"
               )}
             >
               <button
                 type="button"
                 onClick={isExpanded ? handleCollapse : handleExpand}
-                className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={isExpanded ? "Fechar busca" : "Buscar"}
               >
                 {isExpanded ? (
@@ -301,10 +303,10 @@ export default function SearchBar({
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  className="w-full min-w-0 bg-transparent px-1 py-2 text-base font-medium text-foreground text-ellipsis placeholder:text-muted-foreground outline-none"
+                  className="w-full min-w-0 bg-transparent px-1 py-2 text-base font-medium text-foreground text-ellipsis placeholder:text-foreground/65 outline-none"
                   aria-label="Campo de busca"
                   aria-expanded={showDropdown}
-                  aria-controls="search-results"
+                  aria-controls={showDropdown ? "search-results" : undefined}
                   aria-autocomplete="list"
                   role="combobox"
                 />
@@ -317,7 +319,7 @@ export default function SearchBar({
                     handleSearch("");
                     inputRef.current?.focus();
                   }}
-                  className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="Limpar busca"
                 >
                   <X className="h-5 w-5" aria-hidden />
@@ -334,142 +336,139 @@ export default function SearchBar({
                 </button>
               )}
 
-              {!isExpanded && <ThemeToggle />}
+              {!isExpanded && <ThemeToggle className="hidden md:inline-flex" />}
             </div>
           </div>
+        </div>
 
+        {showDropdown && (
           <div
             id="search-results"
             role="listbox"
-            className={cn(
-              "overflow-hidden transition-all duration-200 ease-out motion-reduce:transition-none",
-              showDropdown ? "max-h-[65dvh] opacity-100 md:max-h-[60dvh]" : "max-h-0 opacity-0"
-            )}
+            className="glass-card-elevated mx-2 mt-2 max-h-[65dvh] overflow-y-auto rounded-[1.5rem] px-2.5 py-2.5 md:mx-0 md:max-h-[60dvh]"
           >
-            <div className="max-h-[65dvh] overflow-y-auto border-t border-border/60 px-2.5 py-2.5 md:max-h-[60dvh]">
-              {trimmedQuery.length === 0 ? (
-                <section aria-label="Buscas recentes">
-                  <h3 className="px-2.5 pb-1.5 pt-0.5 text-xs font-semibold text-muted-foreground">Recentes</h3>
-                  {recentSearches.length === 0 ? (
-                    <div className="rounded-2xl border border-border/50 px-3 py-3 text-sm text-muted-foreground">
-                      <p className="font-medium text-foreground">
-                        Busque uma linha, estação do metrô ou endereço.
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        Ex.: 0.110, Rodoviária, Estação Central
-                      </p>
-                    </div>
-                  ) : (
+            {trimmedQuery.length === 0 ? (
+              <section aria-label="Buscas recentes">
+                <h3 className="px-2.5 pb-1.5 pt-0.5 text-xs font-semibold text-foreground/75">Recentes</h3>
+                {recentSearches.length === 0 ? (
+                  <div className="glass-card rounded-[1.25rem] px-3.5 py-3 text-sm text-foreground/80">
+                    <p className="font-semibold text-foreground">
+                      Busque uma linha, estação do metrô ou endereço.
+                    </p>
+                    <p className="mt-1 text-xs text-foreground/75">
+                      Ex.: 0.110, Rodoviária, Estação Central
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {recentSearches.map((result) => (
+                      <ResultRow
+                        key={result.id}
+                        icon={
+                          result.type === "line" ? (
+                            <Bus className="h-4 w-4" aria-hidden />
+                          ) : (
+                            <TrainFront className="h-4 w-4" aria-hidden />
+                          )
+                        }
+                        title={result.title}
+                        subtitle={result.subtitle}
+                        onClick={() => handleResultClick(result)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : (
+              <div className="space-y-2.5">
+                {isLoading && <SearchSkeleton rows={2} label="Carregando linhas e estações…" />}
+
+                {lineResults.length > 0 && (
+                  <section aria-label="Linhas de ônibus">
+                    <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75">Linhas de ônibus</h3>
                     <ul className="space-y-0.5">
-                      {recentSearches.map((result) => (
+                      {lineResults.map((result) => (
                         <ResultRow
                           key={result.id}
-                          icon={
-                            result.type === "line" ? (
-                              <Bus className="h-4 w-4" aria-hidden />
-                            ) : (
-                              <TrainFront className="h-4 w-4" aria-hidden />
-                            )
-                          }
+                          icon={<Bus className="h-4 w-4" aria-hidden />}
                           title={result.title}
                           subtitle={result.subtitle}
                           onClick={() => handleResultClick(result)}
                         />
                       ))}
                     </ul>
-                  )}
-                </section>
-              ) : (
-                <div className="space-y-2">
-                  {isLoading && <SearchSkeleton rows={2} label="Carregando linhas e estações…" />}
+                  </section>
+                )}
 
-                  {lineResults.length > 0 && (
-                    <section aria-label="Linhas de ônibus">
-                      <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-muted-foreground">Linhas de ônibus</h3>
+                {stationResults.length > 0 && (
+                  <section aria-label="Estações do metrô">
+                    <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75">Estações do metrô</h3>
+                    <ul className="space-y-0.5">
+                      {stationResults.map((result) => (
+                        <ResultRow
+                          key={result.id}
+                          icon={<TrainFront className="h-4 w-4" aria-hidden />}
+                          title={result.title}
+                          subtitle={result.subtitle}
+                          onClick={() => handleResultClick(result)}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {placeTerm.length >= 3 && (
+                  <section aria-label="Lugares e paradas">
+                    <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75">Lugares e paradas</h3>
+                    {placesPending && <SearchSkeleton rows={3} label="Buscando lugares…" />}
+                    {!placesPending && placesQuery.error && (
+                      <p role="status" className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">
+                        A busca de lugares está indisponível agora. Você ainda pode buscar linhas e estações.
+                      </p>
+                    )}
+                    {!placesPending && places.length > 0 && (
                       <ul className="space-y-0.5">
-                        {lineResults.map((result) => (
+                        {places.map((place, index) => (
                           <ResultRow
-                            key={result.id}
-                            icon={<Bus className="h-4 w-4" aria-hidden />}
-                            title={result.title}
-                            subtitle={result.subtitle}
-                            onClick={() => handleResultClick(result)}
+                            key={place.id ?? `${place.lat}:${place.lng}:${index}`}
+                            icon={
+                              place.kind === "metro" ? (
+                                <TrainFront className="h-4 w-4" aria-hidden />
+                              ) : (
+                                <MapPin className="h-4 w-4" aria-hidden />
+                              )
+                            }
+                            title={place.name}
+                            subtitle={placeKindLabel(place)}
+                            trailing="Traçar rota"
+                            onClick={() => handleGoTo(place)}
                           />
                         ))}
                       </ul>
-                    </section>
-                  )}
+                    )}
+                    {!placesPending && !placesQuery.error && places.length === 0 && !noResultsAnywhere && (
+                      <p className="px-2.5 py-2 text-sm text-foreground/75">Nenhum lugar encontrado com esse nome.</p>
+                    )}
+                  </section>
+                )}
 
-                  {stationResults.length > 0 && (
-                    <section aria-label="Estações do metrô">
-                      <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-muted-foreground">Estações do metrô</h3>
-                      <ul className="space-y-0.5">
-                        {stationResults.map((result) => (
-                          <ResultRow
-                            key={result.id}
-                            icon={<TrainFront className="h-4 w-4" aria-hidden />}
-                            title={result.title}
-                            subtitle={result.subtitle}
-                            onClick={() => handleResultClick(result)}
-                          />
-                        ))}
-                      </ul>
-                    </section>
-                  )}
+                {noMatchesYet && (
+                  <div className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">
+                    <p>Nenhuma linha ou estação encontrada. Digite pelo menos 3 letras para buscar paradas e destinos.</p>
+                    <p className="mt-1 text-xs text-foreground/75">Ex.: 0.110, Rodoviária, Estação Central</p>
+                  </div>
+                )}
 
-                  {placeTerm.length >= 3 && (
-                    <section aria-label="Lugares e paradas">
-                      <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-muted-foreground">Lugares e paradas</h3>
-                      {placesPending && <SearchSkeleton rows={3} label="Buscando lugares…" />}
-                      {!placesPending && placesQuery.error && (
-                        <p role="status" className="rounded-xl border border-border/60 px-3 py-2.5 text-sm text-muted-foreground">
-                          A busca de lugares está indisponível agora. Você ainda pode buscar linhas e estações.
-                        </p>
-                      )}
-                      {!placesPending && places.length > 0 && (
-                        <ul className="space-y-0.5">
-                          {places.map((place, index) => (
-                            <ResultRow
-                              key={place.id ?? `${place.lat}:${place.lng}:${index}`}
-                              icon={
-                                place.kind === "metro" ? (
-                                  <TrainFront className="h-4 w-4" aria-hidden />
-                                ) : (
-                                  <MapPin className="h-4 w-4" aria-hidden />
-                                )
-                              }
-                              title={place.name}
-                              subtitle={placeKindLabel(place)}
-                              trailing="Traçar rota"
-                              onClick={() => handleGoTo(place)}
-                            />
-                          ))}
-                        </ul>
-                      )}
-                      {!placesPending && !placesQuery.error && places.length === 0 && !noResultsAnywhere && (
-                        <p className="px-2.5 py-2 text-sm text-muted-foreground">Nenhum lugar encontrado com esse nome.</p>
-                      )}
-                    </section>
-                  )}
-
-                  {noMatchesYet && (
-                    <div className="rounded-2xl border border-border/50 px-3 py-2.5 text-sm text-muted-foreground">
-                      <p>Nenhuma linha ou estação encontrada. Digite pelo menos 3 letras para buscar paradas e destinos.</p>
-                      <p className="mt-1 text-xs">Ex.: 0.110, Rodoviária, Estação Central</p>
-                    </div>
-                  )}
-
-                  {noResultsAnywhere && (
-                    <div className="rounded-2xl border border-border/50 px-3 py-2.5 text-sm text-muted-foreground">
-                      <p>Nenhum resultado encontrado para &ldquo;{placeTerm}&rdquo;.</p>
-                      <p className="mt-1 text-xs">Ex.: 0.110, Rodoviária, Estação Central</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                {noResultsAnywhere && (
+                  <div className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">
+                    <p>Nenhum resultado encontrado para &ldquo;{placeTerm}&rdquo;.</p>
+                    <p className="mt-1 text-xs text-foreground/75">Ex.: 0.110, Rodoviária, Estação Central</p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </div>
+        )}
       </div>
     </>
   );

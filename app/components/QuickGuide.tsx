@@ -6,7 +6,7 @@ import { Check } from "lucide-react";
 const STORAGE_KEY = "antiwalk-guide:v1";
 const CHANGE_EVENT = "antiwalk-guide:change";
 
-let dismissedInMemory = false;
+let memoryFallbackVisible: boolean | null = null;
 
 function subscribe(notify: () => void) {
   window.addEventListener(CHANGE_EVENT, notify);
@@ -17,26 +17,36 @@ function subscribe(notify: () => void) {
   };
 }
 
-function readDismissed(): boolean {
-  if (dismissedInMemory) return true;
+export function readGuideVisible(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === "1";
+    const value = localStorage.getItem(STORAGE_KEY);
+    memoryFallbackVisible = null;
+    return value !== "1";
   } catch {
-    return false;
+    return memoryFallbackVisible ?? true;
   }
 }
 
-function readDismissedOnServer(): boolean {
-  return true;
+function readGuideVisibleOnServer(): boolean {
+  return false;
 }
 
-function dismissGuide() {
+export function setGuideVisible(visible: boolean) {
   try {
-    localStorage.setItem(STORAGE_KEY, "1");
+    if (visible) {
+      localStorage.removeItem(STORAGE_KEY);
+    } else {
+      localStorage.setItem(STORAGE_KEY, "1");
+    }
+    memoryFallbackVisible = null;
   } catch {
-    dismissedInMemory = true;
+    memoryFallbackVisible = visible;
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+export function useGuideVisible(): boolean {
+  return useSyncExternalStore(subscribe, readGuideVisible, readGuideVisibleOnServer);
 }
 
 const STEPS = [
@@ -46,9 +56,9 @@ const STEPS = [
 ] as const;
 
 export default function QuickGuide() {
-  const dismissed = useSyncExternalStore(subscribe, readDismissed, readDismissedOnServer);
+  const visible = useGuideVisible();
 
-  if (dismissed) return null;
+  if (!visible) return null;
 
   return (
     <section
@@ -59,7 +69,7 @@ export default function QuickGuide() {
         <h3 className="text-sm font-semibold text-foreground">Como começar</h3>
         <button
           type="button"
-          onClick={dismissGuide}
+          onClick={() => setGuideVisible(false)}
           className="glass-pill glass-interactive inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Check className="h-3.5 w-3.5" aria-hidden />

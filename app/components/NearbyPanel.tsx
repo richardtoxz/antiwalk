@@ -41,9 +41,14 @@ function NearbySkeleton() {
  * Stops and stations around the person. Location is requested only when asked,
  * unless the browser already granted permission on an earlier visit.
  */
-export default function NearbyPanel({ onOpenLine, onOpenStation }: {
+export default function NearbyPanel({
+  onOpenLine,
+  onOpenStation,
+  hideHeading = false,
+}: {
   onOpenLine: (line: string, stopId?: number) => void;
   onOpenStation: (code: string, name: string) => void;
+  hideHeading?: boolean;
 }) {
   const [state, setState] = useState<LocateState>("idle");
   const [position, setPosition] = useState<Position | null>(null);
@@ -91,26 +96,28 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
   ].sort((a, b) => a.distanceMeters - b.distanceMeters);
 
   return (
-    <section className="mt-5" aria-label="Perto de você">
-      <h3 className="mb-2 text-xs font-semibold text-muted-foreground">Perto de você</h3>
+    <section className={hideHeading ? undefined : "mt-5"} aria-label="Perto de você">
+      {!hideHeading && (
+        <h3 className="mb-2 text-xs font-semibold text-foreground/75">Perto de você</h3>
+      )}
 
       {state !== "ready" && (
         <div className="glass-card rounded-[1.25rem] p-3.5">
           {state === "denied" ? (
             <div className="flex items-start gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/80 text-muted-foreground">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground dark:bg-white/[0.1]">
                 <MapPinOff className="h-4 w-4" aria-hidden />
               </span>
               <div className="min-w-0 flex-1 text-sm">
                 <p className="font-semibold text-foreground">Localização bloqueada neste navegador</p>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                <p className="mt-1 text-xs leading-relaxed text-foreground/75">
                   Para ver as paradas próximas, toque no ícone de cadeado ou ajustes na barra de endereço e libere a
                   permissão de localização. Você também pode buscar linhas ou paradas no campo acima.
                 </p>
               </div>
             </div>
           ) : state === "unavailable" ? (
-            <p className="mb-2.5 text-sm text-muted-foreground">
+            <p className="mb-2.5 text-sm text-foreground/80">
               Não foi possível obter sua localização agora. Confira se o GPS está ativado e tente novamente.
             </p>
           ) : null}
@@ -142,7 +149,7 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
       )}
 
       {state === "ready" && query.error && (
-        <div role="status" className="glass-card rounded-[1.25rem] p-3.5 text-sm text-muted-foreground">
+        <div role="status" className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
           <p>{getErrorMessage(query.error)}</p>
           <button
             type="button"
@@ -156,7 +163,7 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
       )}
 
       {state === "ready" && query.data && shown.length === 0 && (
-        <p className="glass-card rounded-[1.25rem] p-3.5 text-sm text-muted-foreground">
+        <p className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
           Nenhuma parada encontrada a até 700 m daqui. Use a busca acima para consultar qualquer linha.
         </p>
       )}
@@ -184,12 +191,12 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
                   }}
                   className="glass-interactive flex min-h-11 w-full items-center gap-3 rounded-xl px-1.5 py-1 text-left disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/80 text-foreground">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground dark:bg-white/[0.1]">
                     {isMetro ? <TrainFront className="h-4 w-4" aria-hidden /> : <Bus className="h-4 w-4" aria-hidden />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 text-sm font-semibold text-foreground">{place.name}</span>
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
+                    <span className="mt-0.5 block text-xs font-medium text-foreground/75">
                       {walkingLabel(place.distanceMeters)}
                       {isMetro ? " · estação de metrô" : ""}
                     </span>
@@ -212,7 +219,7 @@ export default function NearbyPanel({ onOpenLine, onOpenStation }: {
                       <button
                         type="button"
                         onClick={() => setExpanded(isOpen ? null : place.id)}
-                        className="glass-pill glass-interactive inline-flex min-h-11 items-center justify-center px-3.5 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="glass-pill glass-interactive inline-flex min-h-11 items-center justify-center px-3.5 text-xs font-semibold text-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {isOpen ? "Menos" : `+${place.lines.length - MAX_LINES_SHOWN}`}
                       </button>
