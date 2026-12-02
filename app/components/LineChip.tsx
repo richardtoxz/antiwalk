@@ -16,7 +16,7 @@ export default function LineChip({
   return (
     <span
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-bold leading-none tracking-tight tabular-nums ring-1 ring-inset ring-black/10 dark:ring-white/15 shadow-xs",
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-bold leading-none tracking-tight tabular-nums ring-1 ring-inset ring-black/15 dark:ring-white/20 shadow-xs",
         className
       )}
       style={{ backgroundColor: color ?? "#F5A300", color: textColor ?? "#000000" }}

@@ -4,7 +4,7 @@ import { Moon, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTheme } from "./ThemeProvider";
 
-export default function ThemeToggle() {
+export default function ThemeToggle({ className }: { className?: string }) {
   const { resolvedTheme, toggleTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const label = isDark ? "Ativar modo claro" : "Ativar modo escuro";
@@ -15,8 +15,9 @@ export default function ThemeToggle() {
       onClick={toggleTheme}
       className={cn(
         "glass-interactive relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full",
-        "text-muted-foreground hover:text-foreground",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        "text-foreground/80 hover:text-foreground",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        className
       )}
       aria-label={label}
       title={label}
