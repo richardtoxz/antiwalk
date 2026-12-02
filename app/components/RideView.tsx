@@ -26,7 +26,7 @@ const STOP_LABEL_LAYER = "ride-stop-label-layer";
 const BUS_LAYER = "ride-bus-layer";
 const MOVE_MS = 1200;
 const PRIMARY = "glass-interactive flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
-const SECONDARY = "glass-interactive flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border/80 bg-background/50 px-4 text-sm font-semibold text-foreground hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const SECONDARY = "glass-interactive flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-foreground/18 bg-background/60 px-4 text-sm font-semibold text-foreground hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 interface Shown {
   point: LngLat;
@@ -51,12 +51,12 @@ function cardPadding(card: HTMLElement | null) {
     return { top: 60, bottom: 60, left, right: 60 };
   }
   const bottom = Math.min((box ? vh - box.top : 260) + 32, Math.max(60, vh - 180));
-  return { top: 60, bottom, left: 40, right: 40 };
+  return { top: 68, bottom, left: 40, right: 72 };
 }
 
 function RideStatusPill({ active, label }: { active: boolean; label: string }) {
   return active ? (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-cta/20 px-2.5 py-1 text-xs font-semibold text-foreground">
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-cta/25 px-2.5 py-1 text-xs font-semibold text-foreground">
       <span className="relative flex h-2 w-2" aria-hidden>
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta opacity-75 motion-reduce:hidden" />
         <span className="relative inline-flex h-2 w-2 rounded-full bg-cta" />
@@ -64,8 +64,8 @@ function RideStatusPill({ active, label }: { active: boolean; label: string }) {
       {label}
     </span>
   ) : (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-      <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/60" aria-hidden />
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.08] px-2.5 py-1 text-xs font-medium text-foreground/80 dark:bg-white/12">
+      <span className="h-1.5 w-1.5 rounded-full bg-foreground/50" aria-hidden />
       {label}
     </span>
   );
@@ -218,7 +218,7 @@ export default function RideView({ token }: { token: string }) {
             Reconectando
           </span>
         </div>
-        <p className="mt-1.5 text-sm text-muted-foreground">
+        <p className="mt-1.5 text-sm text-foreground/75">
           Verificando conexão com o servidor. A página será atualizada automaticamente.
         </p>
         <div className="mt-4 flex">
@@ -231,7 +231,7 @@ export default function RideView({ token }: { token: string }) {
       <>
         <RideStatusPill active={false} label="Link encerrado" />
         <h1 className="mt-2.5 text-base font-semibold leading-snug">Este link não está mais ativo</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-1 text-sm text-foreground/75">
           A viagem terminou ou o link expirou. Peça um novo a quem compartilhou.
         </p>
         <div className="mt-4 flex">
@@ -252,14 +252,14 @@ export default function RideView({ token }: { token: string }) {
       <>
         <div className="flex items-center gap-2.5">
           <LineChip line={ride.line} color={ride.color} textColor={ride.textColor} />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-muted-foreground">{ride.routeName}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/75">{ride.routeName}</span>
           <RideStatusPill active={ride.status === "active"} label={ride.status === "active" ? "Ao vivo" : "Encerrada"} />
         </div>
         <h1 className="mt-3 text-lg font-bold leading-snug tracking-[-0.01em]">{rideHeadline(ride, now)}</h1>
         {(remaining || lastUpdate) && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-foreground/75">
             {remaining && (
-              <span className="inline-flex items-center rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-foreground">
+              <span className="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-foreground dark:bg-white/12">
                 {`${remaining[0].toUpperCase()}${remaining.slice(1)}`}
               </span>
             )}
@@ -275,7 +275,7 @@ export default function RideView({ token }: { token: string }) {
           )}
           <Link href="/" className={PRIMARY}>Abrir Antiwalk</Link>
         </div>
-        <p className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
+        <p className="mt-3 flex items-start gap-2 text-xs text-foreground/75">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" aria-hidden />
           <span>Ônibus {ride.vehicleId}, seguido pelo GPS da própria linha. A localização de quem compartilhou não é enviada.</span>
         </p>
@@ -287,15 +287,15 @@ export default function RideView({ token }: { token: string }) {
     <main
       className={[
         "relative h-dvh w-full overflow-hidden bg-background",
-        "[&_.maplibregl-ctrl-bottom-right]:top-[max(1rem,env(safe-area-inset-top,0px))]",
+        "[&_.maplibregl-ctrl-bottom-right]:top-[max(1rem,env(safe-area-inset-top,0px))]!",
         "[&_.maplibregl-ctrl-bottom-right]:bottom-auto!",
-        "[&_.maplibregl-ctrl-bottom-left]:top-[max(1rem,env(safe-area-inset-top,0px))]",
+        "[&_.maplibregl-ctrl-bottom-left]:top-[max(1rem,env(safe-area-inset-top,0px))]!",
         "[&_.maplibregl-ctrl-bottom-left]:bottom-auto!",
         "[&_.maplibregl-ctrl-bottom-left]:left-[max(12px,env(safe-area-inset-left,0px))]!",
         "[&_.maplibregl-ctrl-bottom-left]:max-w-[calc(100%-5.5rem)]",
-        "md:[&_.maplibregl-ctrl-bottom-right]:top-auto",
+        "md:[&_.maplibregl-ctrl-bottom-right]:top-auto!",
         "md:[&_.maplibregl-ctrl-bottom-right]:bottom-[max(20px,env(safe-area-inset-bottom,0px))]!",
-        "md:[&_.maplibregl-ctrl-bottom-left]:top-auto",
+        "md:[&_.maplibregl-ctrl-bottom-left]:top-auto!",
         "md:[&_.maplibregl-ctrl-bottom-left]:bottom-[max(12px,env(safe-area-inset-bottom,0px))]!",
         "md:[&_.maplibregl-ctrl-bottom-left]:left-[424px]!",
         "md:[&_.maplibregl-ctrl-bottom-left]:max-w-none",
@@ -307,7 +307,7 @@ export default function RideView({ token }: { token: string }) {
       <section
         ref={cardRef}
         aria-live="polite"
-        className="glass-panel fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 z-10 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[1.75rem] p-4 text-foreground md:bottom-auto md:left-4 md:right-auto md:top-4 md:w-[392px]"
+        className="glass-panel-dense fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 z-10 max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top))-max(1rem,env(safe-area-inset-bottom))-10.5rem)] overflow-y-auto rounded-[1.75rem] p-4 text-foreground md:bottom-auto md:left-4 md:right-auto md:top-4 md:max-h-[calc(100dvh-2rem)] md:w-[392px]"
       >
         {content}
       </section>
