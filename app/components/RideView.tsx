@@ -5,11 +5,13 @@ import Link from "next/link";
 import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import type * as GeoJSON from "geojson";
-import { LocateFixed } from "lucide-react";
+import { LocateFixed, ShieldCheck } from "lucide-react";
 import { busIconId } from "@/lib/map/bus-icon";
 import { safelyRunMapOperation, upsertGeoJsonSource } from "@/lib/map/features";
 import { easeOut, pathBetween, pointAlong, snapToRoute, type LngLat } from "@/lib/map/vehicle-motion";
+import { positionAgeLabel } from "@/lib/transport/quality";
 import { RIDE_TOKEN_PATTERN, remainingText, rideHeadline, ridePositionNote } from "@/lib/transport/rides";
+import type { BusVehicle } from "@/lib/transport/types";
 import { useRide } from "@/lib/transport/use-ride";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import LineChip from "./LineChip";
@@ -23,8 +25,8 @@ const STOP_LAYER = "ride-stop-layer";
 const STOP_LABEL_LAYER = "ride-stop-label-layer";
 const BUS_LAYER = "ride-bus-layer";
 const MOVE_MS = 1200;
-const PRIMARY = "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground";
-const SECONDARY = "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-foreground px-3 text-sm font-semibold hover:bg-accent";
+const PRIMARY = "glass-interactive flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const SECONDARY = "glass-interactive flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border/80 bg-background/50 px-4 text-sm font-semibold text-foreground hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 interface Shown {
   point: LngLat;
@@ -41,16 +43,38 @@ function busFrame(shown: Shown | null, color: string): GeoJSON.FeatureCollection
 
 // Room the card takes over the map, so framing keeps the bus and the stop out from under it.
 function cardPadding(card: HTMLElement | null) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
   const box = card?.getBoundingClientRect();
-  if (window.innerWidth >= 768) return { top: 60, bottom: 60, left: (box?.right ?? 400) + 40, right: 60 };
-  return { top: (box?.bottom ?? 280) + 40, bottom: 60, left: 40, right: 40 };
+  if (vw >= 768) {
+    const left = Math.min((box?.right ?? 408) + 40, Math.max(40, vw - 220));
+    return { top: 60, bottom: 60, left, right: 60 };
+  }
+  const bottom = Math.min((box ? vh - box.top : 260) + 32, Math.max(60, vh - 180));
+  return { top: 60, bottom, left: 40, right: 40 };
+}
+
+function RideStatusPill({ active, label }: { active: boolean; label: string }) {
+  return active ? (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-cta/20 px-2.5 py-1 text-xs font-semibold text-foreground">
+      <span className="relative flex h-2 w-2" aria-hidden>
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta opacity-75 motion-reduce:hidden" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-cta" />
+      </span>
+      {label}
+    </span>
+  ) : (
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+      <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/60" aria-hidden />
+      {label}
+    </span>
+  );
 }
 
 /** The page a shared ride's link opens: the bus on its route, live, and when it reaches the stop. */
 export default function RideView({ token }: { token: string }) {
   const valid = RIDE_TOKEN_PATTERN.test(token);
   const live = useRide(valid ? token : null);
-  // A mistyped or cut link can never become a ride.
   const state = valid ? live : { kind: "missing" as const };
   const now = useVisibleClock(5000);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
@@ -73,13 +97,15 @@ export default function RideView({ token }: { token: string }) {
   const cardRef = useRef<HTMLElement>(null);
   const frame = (point: LngLat, animate: boolean) => {
     if (!map) return;
+    const padding = cardPadding(cardRef.current);
+    const duration = animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? MOVE_MS : 0;
     if (stopLng !== undefined && stopLat !== undefined) {
       map.fitBounds(new maplibregl.LngLatBounds(point, point).extend([stopLng, stopLat]),
-        { padding: cardPadding(cardRef.current), maxZoom: 16, duration: animate ? MOVE_MS : 0 });
+        { padding, maxZoom: 16, duration });
     } else if (animate) {
-      map.easeTo({ center: point, duration: MOVE_MS });
+      map.easeTo({ center: point, padding, duration });
     } else {
-      map.jumpTo({ center: point, zoom: 15 });
+      map.jumpTo({ center: point, zoom: 15, padding });
     }
   };
   const frameRef = useRef(frame);
@@ -165,49 +191,124 @@ export default function RideView({ token }: { token: string }) {
 
   let content;
   if (state.kind === "loading") {
-    content = <p className="text-sm">Carregando a viagem…</p>;
+    content = (
+      <div className="space-y-3" role="status" aria-label="Carregando a viagem">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="skeleton-shimmer h-7 w-16 rounded-full" />
+            <div className="skeleton-shimmer h-4 w-28 rounded-lg" />
+          </div>
+          <div className="skeleton-shimmer h-6 w-20 rounded-full" />
+        </div>
+        <div className="skeleton-shimmer h-6 w-4/5 rounded-lg" />
+        <div className="skeleton-shimmer h-4 w-2/3 rounded-lg" />
+        <div className="flex gap-2 pt-1">
+          <div className="skeleton-shimmer h-11 flex-1 rounded-xl" />
+          <div className="skeleton-shimmer h-11 flex-1 rounded-xl" />
+        </div>
+        <span className="sr-only">Carregando a viagem…</span>
+      </div>
+    );
   } else if (state.kind === "failed") {
-    content = <p className="text-sm">Não foi possível carregar a viagem. Tentando de novo…</p>;
+    content = (
+      <>
+        <div className="flex items-start justify-between gap-2">
+          <h1 className="text-base font-semibold leading-snug">Não foi possível carregar a viagem</h1>
+          <span className="inline-flex shrink-0 items-center rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+            Reconectando
+          </span>
+        </div>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          Verificando conexão com o servidor. A página será atualizada automaticamente.
+        </p>
+        <div className="mt-4 flex">
+          <Link href="/" className={PRIMARY}>Abrir Antiwalk</Link>
+        </div>
+      </>
+    );
   } else if (state.kind === "missing" || !ride) {
     content = (
       <>
-        <h1 className="text-base font-semibold">Este link não está mais ativo</h1>
-        <p className="mt-1 text-sm text-muted-foreground">A viagem terminou ou o link expirou. Peça um novo a quem compartilhou.</p>
-        <div className="mt-3 flex"><Link href="/" className={PRIMARY}>Abrir o Antiwalk</Link></div>
+        <RideStatusPill active={false} label="Link encerrado" />
+        <h1 className="mt-2.5 text-base font-semibold leading-snug">Este link não está mais ativo</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          A viagem terminou ou o link expirou. Peça um novo a quem compartilhou.
+        </p>
+        <div className="mt-4 flex">
+          <Link href="/" className={PRIMARY}>Abrir Antiwalk</Link>
+        </div>
       </>
     );
   } else {
     const note = ridePositionNote(ride, now);
     const remaining = ride.status === "active" ? remainingText(ride.remainingMeters) : null;
+    const lastUpdate = note ?? (ride.status === "active" && position
+      ? `${positionAgeLabel({ observedAt: position.observedAt } as BusVehicle, now)}.`
+      : ride.status !== "active"
+        ? "Este link parou de atualizar."
+        : null);
+
     content = (
       <>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <LineChip line={ride.line} color={ride.color} textColor={ride.textColor} />
-          <div className="min-w-0">
-            <h1 className="text-sm font-semibold">Viagem compartilhada</h1>
-            <p className="truncate text-xs text-muted-foreground">{ride.routeName}</p>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-muted-foreground">{ride.routeName}</span>
+          <RideStatusPill active={ride.status === "active"} label={ride.status === "active" ? "Ao vivo" : "Encerrada"} />
+        </div>
+        <h1 className="mt-3 text-lg font-bold leading-snug tracking-[-0.01em]">{rideHeadline(ride, now)}</h1>
+        {(remaining || lastUpdate) && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {remaining && (
+              <span className="inline-flex items-center rounded-full bg-muted/70 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-foreground">
+                {`${remaining[0].toUpperCase()}${remaining.slice(1)}`}
+              </span>
+            )}
+            {lastUpdate && <span className="text-xs leading-snug">{lastUpdate}</span>}
           </div>
-        </div>
-        <p className="mt-3 text-base font-semibold">{rideHeadline(ride, now)}</p>
-        {(remaining || note) && <p className="mt-1 text-sm text-muted-foreground">{[remaining && `${remaining[0].toUpperCase()}${remaining.slice(1)}.`, note].filter(Boolean).join(" ")}</p>}
-        {ride.status !== "active" && <p className="mt-1 text-sm text-muted-foreground">Este link parou de atualizar.</p>}
-        <div className="mt-3 flex gap-2">
+        )}
+        <div className="mt-4 flex flex-col gap-2 min-[360px]:flex-row">
           {ride.status === "active" && position && (
-            <button type="button" onClick={recenter} className={SECONDARY}><LocateFixed className="h-4 w-4" aria-hidden />Ver o ônibus</button>
+            <button type="button" onClick={recenter} className={SECONDARY}>
+              <LocateFixed className="h-4 w-4 shrink-0" aria-hidden />
+              Centralizar no ônibus
+            </button>
           )}
-          <Link href="/" className={PRIMARY}>Abrir o Antiwalk</Link>
+          <Link href="/" className={PRIMARY}>Abrir Antiwalk</Link>
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">Ônibus {ride.vehicleId}, seguido pelo GPS da própria linha. A localização de quem compartilhou não é enviada.</p>
+        <p className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
+          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground" aria-hidden />
+          <span>Ônibus {ride.vehicleId}, seguido pelo GPS da própria linha. A localização de quem compartilhou não é enviada.</span>
+        </p>
       </>
     );
   }
 
   return (
-    <main className="relative h-dvh w-full overflow-hidden bg-background">
+    <main
+      className={[
+        "relative h-dvh w-full overflow-hidden bg-background",
+        "[&_.maplibregl-ctrl-bottom-right]:top-[max(1rem,env(safe-area-inset-top,0px))]",
+        "[&_.maplibregl-ctrl-bottom-right]:bottom-auto!",
+        "[&_.maplibregl-ctrl-bottom-left]:top-[max(1rem,env(safe-area-inset-top,0px))]",
+        "[&_.maplibregl-ctrl-bottom-left]:bottom-auto!",
+        "[&_.maplibregl-ctrl-bottom-left]:left-[max(12px,env(safe-area-inset-left,0px))]!",
+        "[&_.maplibregl-ctrl-bottom-left]:max-w-[calc(100%-5.5rem)]",
+        "md:[&_.maplibregl-ctrl-bottom-right]:top-auto",
+        "md:[&_.maplibregl-ctrl-bottom-right]:bottom-[max(20px,env(safe-area-inset-bottom,0px))]!",
+        "md:[&_.maplibregl-ctrl-bottom-left]:top-auto",
+        "md:[&_.maplibregl-ctrl-bottom-left]:bottom-[max(12px,env(safe-area-inset-bottom,0px))]!",
+        "md:[&_.maplibregl-ctrl-bottom-left]:left-[424px]!",
+        "md:[&_.maplibregl-ctrl-bottom-left]:max-w-none",
+      ].join(" ")}
+    >
       <div className="absolute inset-0 z-0">
         <MapView onMapReady={setMap} />
       </div>
-      <section ref={cardRef} aria-live="polite" className="absolute left-4 right-4 top-4 z-10 rounded-lg border border-border bg-card p-4 shadow-lg md:right-auto md:w-96">
+      <section
+        ref={cardRef}
+        aria-live="polite"
+        className="glass-panel fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-3 right-3 z-10 max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[1.75rem] p-4 text-foreground md:bottom-auto md:left-4 md:right-auto md:top-4 md:w-[392px]"
+      >
         {content}
       </section>
     </main>
