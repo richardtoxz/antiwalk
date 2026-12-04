@@ -30,11 +30,12 @@ import {
   safelyRunMapOperation,
 } from "@/lib/map/features";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { X } from 'lucide-react';
+import { MapPin, X } from 'lucide-react';
 import { positionQuality } from '@/lib/transport/quality';
 import { usePageVisible, useVisibleClock } from '@/lib/transport/visibility';
 import type { Place, JourneyOption } from '@/lib/transport/journeys';
 import { readOwnRide, readOwnRideOnServer, stopsAhead, subscribeOwnRide } from '@/lib/transport/rides';
+import BottomNav, { type NavTab } from "./BottomNav";
 import BottomSheet from "./BottomSheet";
 import MapView from "./Map";
 import RidePanel, { type RideCandidate } from "./RidePanel";
@@ -72,23 +73,36 @@ const STOPS_EDGE_LAYER_ID = "bus-stops-edge-layer";
 const STOPS_MIN_ZOOM = 14;
 // Below the search bar, which floats over the top of the map.
 const POPUP_TOP_MARGIN = 92;
+const FLOATING_CARD = "glass-panel-dense fixed top-[calc(max(1rem,env(safe-area-inset-top))+4.5rem)] left-3 right-3 z-30 rounded-[1.5rem] text-foreground md:left-[472px] md:right-auto md:top-4 md:w-88 md:max-w-[calc(100vw-488px)] lg:left-[512px] lg:max-w-[calc(100vw-528px)]";
 
 /**
  * Padding that keeps fitted content inside the visible map: beside the left column on wide
- * screens, between the search field and the bottom sheet on phones.
+ * screens, between the search field and the bottom sheet (or BottomNav dock) on phones.
  */
 function visibleMapPadding(focusedSheet: boolean) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const sheet = document.querySelector("#bottom-sheet > div")?.getBoundingClientRect();
+  const sidebar = document.querySelector('[role="tablist"]')?.getBoundingClientRect();
   const search = document.querySelector("input[role=combobox]")?.closest(".fixed")?.getBoundingClientRect();
   const padding = vw >= 768
-    ? { top: 48, right: 72, bottom: 48, left: (sheet?.right ?? 396) + 32 }
+    ? {
+      top: 48,
+      right: 72,
+      bottom: 48,
+      left: (sheet && sheet.width > 0
+        ? sheet.right
+        : focusedSheet
+          ? (vw >= 1024 ? 496 : 456)
+          : (sidebar?.right ?? 80)) + 32,
+    }
     : {
       top: (search?.bottom ?? 80) + 24,
       right: 40,
       // While a line is open the sheet rises to half the screen.
-      bottom: Math.max(sheet ? vh - sheet.top : 0, focusedSheet ? vh * 0.5 : vh * 0.15) + 24,
+      bottom: !focusedSheet && (!sheet || sheet.height === 0)
+        ? 100
+        : Math.max(sheet ? vh - sheet.top : 0, focusedSheet ? vh * 0.5 : vh * 0.15) + 24,
       left: 40,
     };
   // Always leave a usable area; MapLibre refuses to fit into a negative box.
@@ -124,11 +138,14 @@ export default function TransitShell() {
   const { resolvedTheme } = useTheme();
   const visible = usePageVisible();
   const now = useVisibleClock();
+  const [activeTab, setActiveTab] = useState<NavTab>("explore");
+  const [nearbyOpen, setNearbyOpen] = useState(false);
   const [plannerOpen, setPlannerOpen] = useState(false);
   const [plannerMounted, setPlannerMounted] = useState(false);
   if (plannerOpen && !plannerMounted) setPlannerMounted(true);
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
+  const [autoPlanKey, setAutoPlanKey] = useState(0);
   const [picking, setPicking] = useState<'origin' | 'destination' | null>(null);
   const [journey, setJourney] = useState<JourneyOption | null>(null);
   const [selectedStopId, setSelectedStopId] = useState<number | null>(null);
@@ -166,7 +183,6 @@ export default function TransitShell() {
   const scheduleQuery = useMetroScheduleQuery();
   const linesQuery = useBusLinesQuery();
 
-  // 1. Fetch line routes for all selected lines in parallel
   const lineRoutesQueries = useQueries({
     queries: selectedLines.map((line) => ({
       queryKey: ["bus", "line-routes", line],
@@ -175,7 +191,6 @@ export default function TransitShell() {
     })),
   });
 
-  // Extract the active routeId (first routeId) for each selected line
   const activeRouteIds = useMemo(() => {
     return lineRoutesQueries
       .map((query, i) => routeOverrides[selectedLines[i]] ?? query.data?.routes?.[0]?.routeId)
@@ -183,7 +198,6 @@ export default function TransitShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLines, routeOverrides, lineRoutesQueries.map((q) => q.data?.routes?.[0]?.routeId).join(",")]);
 
-  // 2. Fetch full route details from IndexedDB (SWR)
   const {
     routesData,
     staleRoutes,
@@ -192,9 +206,7 @@ export default function TransitShell() {
     retry: retryRouteDetails,
   } = useActiveRoutesDetailsSWR(activeRouteIds);
 
-  // Compile active bus routes details response mapping
-  // Uses a stable serialization of lineRoutesQueries data to avoid recalculating
-  // on every render (lineRoutesQueries is a new array reference each time from useQueries)
+  // Stable key because useQueries returns a fresh array reference every render.
   const lineRoutesDataKey = selectedLines
     .map((line, i) => routeOverrides[line] ?? lineRoutesQueries[i]?.data?.routes?.[0]?.routeId ?? "")
     .join(",");
@@ -217,7 +229,6 @@ export default function TransitShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLines, lineRoutesDataKey, routesData, routeOverrides]);
 
-  // 3. Connect to Realtime SSE with Fallback
   const {
     busVehiclesByTrip,
     isFallback: isSseFallback,
@@ -237,7 +248,6 @@ export default function TransitShell() {
     return 'expired';
   }, [focusedLine, statusByLine, busVehiclesByTrip, now]);
 
-  // Synchronize lineDirections with actual available directions from API
   useEffect(() => {
     setLineDirections((prev) => {
       let changed = false;
@@ -260,7 +270,6 @@ export default function TransitShell() {
     });
   }, [activeBusRoutesData]);
 
-  // Aggregate loading and error states for active queries
   const isBusLoading = useMemo(() => {
     const index = selectedLines.indexOf(focusedLine || '');
     const routeId = focusedLine ? activeBusRoutesData[focusedLine]?.route.routeId ?? routeOverrides[focusedLine] ?? lineRoutesQueries[index]?.data?.routes?.[0]?.routeId : undefined;
@@ -291,7 +300,6 @@ export default function TransitShell() {
     visible && metroRealtimeMode === "polling" ? 20000 : false
   );
 
-  // Map tripId -> directionId for every active bus line
   const tripToDirectionMap = useMemo(() => {
     const mapping: Record<string, number> = {}; // key: "line:tripId" -> directionId
 
@@ -342,7 +350,6 @@ export default function TransitShell() {
     return directions;
   }, [busVehiclesByTrip, tripToDirectionMap, directionLines]);
 
-  // Filter vehicles by the direction they run, matching the user's selection
   const filteredBusVehicles = useMemo(() => {
     const list: (BusVehicle & { lineShortName: string; tripId: string | number })[] = [];
 
@@ -389,6 +396,7 @@ export default function TransitShell() {
       ?? (direction?.tripDetails ? direction : null);
     if (!routeData || !trip) return;
     const shape = trip.tripDetails.coordinates.map(([lat, lng]) => [lng, lat] as LngLat);
+    setActiveTab("explore");
     setRideCandidate({
       line, routeId: routeData.route.routeId, tripId: Number(trip.tripId), directionId,
       vehicleId: String(vehicle.vehicleId),
@@ -519,9 +527,6 @@ export default function TransitShell() {
     });
   }, [selectedStation]);
 
-  // Real-time bus positions are managed via useBusRealtimeData hook
-
-  // Global Metrô train positions real-time updater
   useEffect(() => {
     if (!visible) return;
     const handleGlobalMetroTrains = (payload: unknown) => {
@@ -582,7 +587,6 @@ export default function TransitShell() {
     visible,
   ]);
 
-  // Draw Bus route lines and stops on the map
   useEffect(() => {
     if (!mapInstance) return;
 
@@ -695,7 +699,6 @@ export default function TransitShell() {
     });
   }, [mapInstance, selectedStopId, routeStopsFeatures]);
 
-  // Fit map bounds to the focused line's route geometry when it changes
   useEffect(() => {
     if (!mapInstance || !focusedLine || journey || selectedStopIdRef.current != null) return;
 
@@ -728,7 +731,6 @@ export default function TransitShell() {
     });
   }, [mapInstance, focusedLine, activeBusRoutesData, lineDirections, journey]);
 
-  // Draw static Metro network layers (background tracks & station circles)
   useEffect(() => {
     if (!mapInstance) return;
 
@@ -864,7 +866,6 @@ export default function TransitShell() {
     };
   }, [mapInstance, resolvedTheme]);
 
-  // Draw real-time Metro trains on the map
   useEffect(() => {
     if (!mapInstance) return;
 
@@ -933,7 +934,6 @@ export default function TransitShell() {
     };
   }, [mapInstance, metroTrainsGeoJSON]);
 
-  // Draw real-time Bus vehicles on the map
   useEffect(() => {
     if (!mapInstance) return;
 
@@ -969,7 +969,6 @@ export default function TransitShell() {
           });
         }
 
-        // 3. Bus line text label (e.g. "366.1") displayed above
         if (!mapInstance.getLayer("bus-vehicles-text-layer")) {
           mapInstance.addLayer({
             id: "bus-vehicles-text-layer",
@@ -1140,11 +1139,9 @@ export default function TransitShell() {
     transit3DRef.current?.setStops(stops3DRef.current);
   }, [routeStopsFeatures, routeLineFeatures]);
 
-  // Click listeners & Hover pointer behaviors for interactive map layers
   useEffect(() => {
     if (!mapInstance) return;
 
-    // Station clicks select them in the UI
     const handleStationClick = (e: maplibregl.MapLayerMouseEvent) => {
       if (picking) return;
       const feature = e.features?.[0];
@@ -1153,10 +1150,10 @@ export default function TransitShell() {
         setSelectedStationCode(code);
         setFocusedLine(null);
         setSelectedPlatform("1");
+        setActiveTab("explore");
       }
     };
 
-    // Bus stop click shows stop name popup
     const handleStopClick = (e: maplibregl.MapLayerMouseEvent) => {
       if (picking) return;
       const feature = e.features?.[0];
@@ -1164,6 +1161,7 @@ export default function TransitShell() {
         const { name, stopId, lineShortName } = feature.properties;
         setFocusedLine(lineShortName);
         setSelectedStopId(Number(stopId));
+        setActiveTab("explore");
         new maplibregl.Popup({ closeButton: false })
           .setLngLat(e.lngLat)
           .setText(String(name))
@@ -1171,7 +1169,6 @@ export default function TransitShell() {
       }
     };
 
-    // Bus vehicle click shows details popup
     const handleBusVehicleClick = (e: maplibregl.MapLayerMouseEvent) => {
       if (picking) return;
       const feature = e.features?.[0];
@@ -1196,25 +1193,33 @@ export default function TransitShell() {
       }
     };
 
-    // Metro train click shows train details popup
     const handleMetroTrainClick = (e: maplibregl.MapLayerMouseEvent) => {
       if (picking) return;
       const feature = e.features?.[0];
       if (feature) {
         const { id, linha, sentido, destino_final, minutesToArrival } = feature.properties;
-        const etaText = minutesToArrival === 0 
-          ? `<span class="font-bold">Na estação</span>`
-          : `Chega em <span class="font-bold">${escapeHtml(Number(minutesToArrival))} min</span>`;
+        const minutes = Number(minutesToArrival);
+        const hasMinutes = minutesToArrival != null && minutesToArrival !== "" && Number.isFinite(minutes);
+        const etaBadge = hasMinutes && minutes === 0
+          ? `<span class="inline-flex items-center gap-1.5 rounded-full bg-cta/25 px-2.5 py-0.5 text-[11px] font-semibold text-foreground"><span class="h-1.5 w-1.5 rounded-full bg-cta" aria-hidden="true"></span>Na estação</span>`
+          : hasMinutes
+            ? `<span class="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground dark:bg-white/12">Chega em ${escapeHtml(minutes)} min</span>`
+            : `<span class="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-[11px] font-medium text-foreground/75 dark:bg-white/12">Previsão indisponível</span>`;
 
         new maplibregl.Popup({ closeButton: false })
           .setLngLat(e.lngLat)
           .setHTML(`
-            <div class="p-2 text-xs">
-              <div class="font-bold text-sm mb-1">Trem ${escapeHtml(id)} (${escapeHtml(linha)})</div>
-              <div>Sentido: <span class="font-medium">${escapeHtml(sentido)}</span></div>
-              <div>Destino: <span class="font-medium">${escapeHtml(destino_final)}</span></div>
-              <div class="mt-1.5 pt-1 border-t border-border">${etaText}</div>
-              <div class="mt-1">Posição estimada pela previsão de chegada.</div>
+            <div class="min-w-[216px] max-w-[260px] p-1 text-foreground">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-sm font-bold leading-tight tabular-nums">Trem ${escapeHtml(id)}</div>
+                <span class="rounded-full bg-foreground/[0.08] px-2 py-0.5 text-[11px] font-medium text-foreground/75 dark:bg-white/12">${escapeHtml(linha)}</span>
+              </div>
+              <div class="mt-2 space-y-1 rounded-xl bg-foreground/[0.06] px-2.5 py-2 text-xs dark:bg-white/[0.08]">
+                <div><span class="text-foreground/75">Sentido:</span> <span class="font-medium text-foreground">${escapeHtml(sentido)}</span></div>
+                <div><span class="text-foreground/75">Destino:</span> <span class="font-medium text-foreground">${escapeHtml(destino_final)}</span></div>
+              </div>
+              <div class="mt-2 flex items-center justify-between gap-2">${etaBadge}</div>
+              <div class="mt-1.5 text-[11px] text-foreground/75">Posição estimada pela previsão de chegada.</div>
             </div>
           `)
           .addTo(mapInstance);
@@ -1263,6 +1268,8 @@ export default function TransitShell() {
   const handleResultSelect = useCallback((result: SearchSelection) => {
     // A stop chosen on a previous line does not carry over.
     setSelectedStopId(null);
+    setNearbyOpen(false);
+    setActiveTab("explore");
     if (result.type === "station") {
       setSelectedStationCode(result.stationCode);
       setFocusedLine(null);
@@ -1401,7 +1408,7 @@ export default function TransitShell() {
   }, [mapInstance, journey]);
 
   const selectJourney = useCallback((option: JourneyOption) => {
-    setJourney(option); setPlannerOpen(false);
+    setJourney(option); setPlannerOpen(false); setNearbyOpen(false); setActiveTab("explore");
     const buses = option.legs.filter(l => l.mode === 'bus');
     setSelectedLines([...new Set(buses.map(l => l.line!))]);
     setRouteOverrides(Object.fromEntries(buses.map(l => [l.line!, Number(l.routeId)])));
@@ -1418,8 +1425,25 @@ export default function TransitShell() {
     }
   }, [mapInstance]);
 
+  const handleSelectNavTab = useCallback((tab: NavTab) => {
+    setPlannerOpen(false);
+    setPicking(null);
+    setNearbyOpen(false);
+    setActiveTab((prev) => (prev === tab && tab !== "explore" ? "explore" : tab));
+  }, []);
+
+  const desktopDrawerOpen =
+    plannerOpen ||
+    activeTab !== "explore" ||
+    nearbyOpen ||
+    focusedLine !== null ||
+    Boolean(selectedStationCode);
+
   return (
-    <main className="relative w-full h-dvh overflow-hidden bg-background">
+    <main
+      data-drawer-open={desktopDrawerOpen ? "true" : undefined}
+      className="relative w-full h-dvh overflow-hidden bg-background"
+    >
       <a
         href="#bottom-sheet"
         className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-lg"
@@ -1431,33 +1455,99 @@ export default function TransitShell() {
         <MapView onMapReady={setMapInstance} />
       </div>
 
-      <SearchBar
-        lines={linesQuery.data?.lines ?? []}
-        stations={stationsQuery.data}
-        isLoading={linesQuery.isLoading || stationsQuery.isLoading}
-        onSelectResult={handleResultSelect}
-        onPlanRoute={() => setPlannerOpen(true)}
-        onGoTo={(place) => { setDestination(place); setPlannerOpen(true); }}
-      />
+      <div className={plannerOpen ? "invisible pointer-events-none" : undefined} aria-hidden={plannerOpen}>
+        <SearchBar
+          lines={linesQuery.data?.lines ?? []}
+          stations={stationsQuery.data}
+          isLoading={linesQuery.isLoading || stationsQuery.isLoading}
+          onSelectResult={handleResultSelect}
+          onGoTo={(place) => { setDestination(place); setAutoPlanKey((k) => k + 1); setPlannerOpen(true); }}
+        />
+      </div>
 
-      {picking && <div className="absolute left-4 right-4 top-20 z-30 rounded-lg border border-border bg-card p-3 shadow-lg md:left-[25.5rem] md:right-auto md:top-4 md:w-80 flex items-center justify-between gap-2"><p className="text-sm">Toque no mapa para escolher {picking === 'origin' ? 'a origem' : 'o destino'}.</p><button type="button" className="h-11 w-11" aria-label="Cancelar seleção no mapa" onClick={() => { setPicking(null); setPlannerOpen(true); }}><X /></button></div>}
-      {(rideCandidate || ownRide) && !picking && (
-        <RidePanel candidate={rideCandidate} own={ownRide} now={now} onCloseCandidate={closeRideCandidate} />
-      )}
-      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && <div className="absolute left-4 right-4 top-20 z-30 rounded-lg border border-border bg-card p-3 shadow-lg md:left-[25.5rem] md:right-auto md:top-4 md:w-80 text-sm" role="status">
-        <p className="font-semibold">Percurso de cerca de {journey.durationMinutes} min</p>
-        <p className="mt-1 text-xs text-muted-foreground">{journey.legs.some(l => l.mode === 'walk' && l.walkingRoute !== 'geoapify') ? 'Há caminhadas aproximadas. Confira os acessos a pé.' : 'Tempos estimados. Os traçados do transporte são aproximados.'}</p>
-        <div className="mt-2 flex gap-2">
-          <button type="button" onClick={() => setPlannerOpen(true)} className="min-h-11 flex-1 rounded-lg border border-foreground px-3 text-sm font-semibold hover:bg-accent">Outras opções</button>
-          <button type="button" onClick={() => setJourney(null)} className="min-h-11 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-accent">Limpar</button>
+      {picking && (
+        <div
+          role="status"
+          className={`${FLOATING_CARD} flex items-center justify-between gap-3 p-3.5`}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-cta/20 text-foreground">
+              <MapPin className="h-4 w-4" aria-hidden />
+            </span>
+            <p className="text-sm font-medium leading-snug">
+              Toque no mapa para marcar {picking === 'origin' ? 'a origem' : 'o destino'}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="glass-pill glass-interactive flex min-h-11 shrink-0 items-center gap-1.5 px-3.5 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Cancelar seleção no mapa"
+            onClick={() => { setPicking(null); setPlannerOpen(true); }}
+          >
+            <X className="h-4 w-4" aria-hidden />
+            Cancelar
+          </button>
         </div>
-      </div>}
-      {plannerMounted && <div className={plannerOpen ? undefined : 'hidden'}><Suspense fallback={<div className="fixed inset-0 z-40 flex items-center justify-center bg-card text-sm text-muted-foreground md:inset-auto md:bottom-4 md:left-4 md:top-4 md:w-[380px] md:rounded-xl md:border md:border-border">Abrindo…</div>}>
-        <JourneyPanel origin={origin} destination={destination} onOrigin={setOrigin} onDestination={setDestination} onClose={closePlanner} onSelect={selectJourney}
+      )}
+      {(rideCandidate || ownRide) && !picking && (
+        <div className={plannerOpen ? "max-md:invisible max-md:pointer-events-none" : undefined}>
+          <RidePanel candidate={rideCandidate} own={ownRide} now={now} onCloseCandidate={closeRideCandidate} />
+        </div>
+      )}
+      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && (
+        <div
+          role="status"
+          className={`${FLOATING_CARD} p-4 text-sm`}
+        >
+          <p className="text-base font-bold leading-snug tabular-nums">Percurso de cerca de {journey.durationMinutes} min</p>
+          <p className="mt-1 text-xs text-foreground/75">
+            {journey.legs.some(l => l.mode === 'walk' && l.walkingRoute !== 'geoapify')
+              ? 'Há caminhadas aproximadas. Confira os acessos a pé.'
+              : 'Tempos estimados. Os traçados do transporte são aproximados.'}
+          </p>
+          <div className="mt-3 flex flex-col gap-2 min-[340px]:flex-row">
+            <button
+              type="button"
+              onClick={() => setPlannerOpen(true)}
+              className="glass-interactive min-h-11 flex-1 rounded-xl border border-foreground/18 bg-background/60 px-3 text-sm font-semibold text-foreground hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Outras rotas
+            </button>
+            <button
+              type="button"
+              onClick={() => setJourney(null)}
+              className="glass-interactive min-h-11 rounded-xl px-3.5 text-sm font-semibold text-foreground/80 hover:bg-accent/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Fechar rota
+            </button>
+          </div>
+        </div>
+      )}
+      {plannerMounted && <div className={plannerOpen ? undefined : 'hidden'}><Suspense fallback={
+        <div
+          role="status"
+          aria-label="Abrindo planejador de rotas"
+          className="glass-panel-dense fixed inset-0 z-40 flex flex-col gap-4 p-4 safe-top text-foreground md:inset-auto md:bottom-4 md:left-[96px] md:top-4 md:w-[360px] md:rounded-[1.75rem] lg:w-[400px]"
+        >
+          <div className="flex items-center justify-between pt-2">
+            <div className="skeleton-shimmer h-6 w-36 rounded-lg" />
+            <div className="skeleton-shimmer h-11 w-11 rounded-full" />
+          </div>
+          <div className="skeleton-shimmer h-28 w-full rounded-[1.25rem]" />
+          <div className="grid grid-cols-3 gap-2">
+            <div className="skeleton-shimmer h-12 rounded-xl" />
+            <div className="skeleton-shimmer h-12 rounded-xl" />
+            <div className="skeleton-shimmer h-12 rounded-xl" />
+          </div>
+          <div className="skeleton-shimmer h-12 w-full rounded-2xl" />
+          <span className="sr-only">Abrindo planejador de rotas…</span>
+        </div>
+      }>
+        <JourneyPanel origin={origin} destination={destination} autoPlanKey={autoPlanKey} onOrigin={setOrigin} onDestination={setDestination} onClose={closePlanner} onSelect={selectJourney}
           onPick={field => { setPicking(field); setPlannerOpen(false); }} />
       </Suspense></div>}
 
-      <div id="bottom-sheet">
+      <div id="bottom-sheet" className={plannerOpen ? "invisible pointer-events-none" : undefined} aria-hidden={plannerOpen}>
         <BottomSheet
           selectedStation={selectedStation}
           selectedPlatform={selectedPlatform}
@@ -1498,7 +1588,21 @@ export default function TransitShell() {
           onShare={shareCurrentView}
           onOpenNearbyLine={openLineAtStop}
           onOpenNearbyStation={openStation}
+          activeTab={activeTab}
+          onChangeTab={setActiveTab}
+          nearbyOpen={nearbyOpen}
+          onNearbyOpenChange={setNearbyOpen}
           hasCachedRoutes={Object.values(staleRoutes).some(Boolean)}
+        />
+      </div>
+
+      <div
+        className={plannerOpen || picking ? "max-md:invisible max-md:pointer-events-none" : undefined}
+      >
+        <BottomNav
+          activeTab={activeTab}
+          onChangeTab={handleSelectNavTab}
+          favoritesCount={favorites.length}
         />
       </div>
     </main>
