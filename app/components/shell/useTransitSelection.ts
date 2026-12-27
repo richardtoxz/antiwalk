@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useReducer } from "react";
+import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import type { LinkTarget } from "@/lib/navigation/share-link";
 import type { SavedPlaceSlot } from "@/lib/navigation/saved-places";
 import type { JourneyOption, Place } from "@/lib/transport/journeys";
@@ -18,6 +19,7 @@ export interface TransitSelectionState {
   selectedStationCode: string | null;
   selectedPlatform: string | null;
   selectedStopId: number | null;
+  selectedStopBoard: FavoriteStop | null;
   routeOverrides: Record<string, number>;
   activeTab: NavTab;
   nearbyOpen: boolean;
@@ -44,6 +46,8 @@ export type TransitSelectionAction =
   | { type: "CHANGE_LINE_DIRECTION"; line: string; directionId: number }
   | { type: "SELECT_PLATFORM"; platform: string | null }
   | { type: "SELECT_STOP"; stopId: number | null; lineShortName?: string }
+  | { type: "OPEN_STOP_BOARD"; stop: FavoriteStop }
+  | { type: "CLOSE_STOP_BOARD" }
   | { type: "SELECT_JOURNEY"; option: JourneyOption }
   | { type: "CLEAR_JOURNEY" }
   | { type: "OPEN_PLANNER_TO"; destination: Place }
@@ -65,6 +69,7 @@ export const INITIAL_TRANSIT_SELECTION_STATE: TransitSelectionState = {
   selectedStationCode: null,
   selectedPlatform: null,
   selectedStopId: null,
+  selectedStopBoard: null,
   routeOverrides: {},
   activeTab: "explore",
   nearbyOpen: false,
@@ -128,6 +133,7 @@ export function transitSelectionReducer(
       const base: TransitSelectionState = {
         ...state,
         selectedStopId: action.stopId ?? null,
+        selectedStopBoard: null,
         nearbyOpen: false,
         activeTab: "explore",
         plannerOpen: false,
@@ -179,6 +185,7 @@ export function transitSelectionReducer(
         ...state,
         selectedStationCode: action.code,
         selectedPlatform: changedStation ? null : state.selectedPlatform,
+        selectedStopBoard: null,
         focusedLine: null,
         activeTab: "explore",
         nearbyOpen: false,
@@ -186,11 +193,12 @@ export function transitSelectionReducer(
     }
 
     case "SELECT_FOCUSED_LINE": {
-      if (action.line === state.focusedLine) return state;
+      if (action.line === state.focusedLine && state.selectedStopBoard === null) return state;
       return {
         ...state,
         focusedLine: action.line,
         selectedStopId: null,
+        selectedStopBoard: null,
       };
     }
 
@@ -242,11 +250,40 @@ export function transitSelectionReducer(
           selectedLines,
           focusedLine: line,
           selectedStopId: action.stopId,
+          selectedStopBoard: null,
           activeTab: "explore",
           nearbyOpen: false,
         };
       }
-      return { ...state, selectedStopId: action.stopId };
+      return { ...state, selectedStopId: action.stopId, selectedStopBoard: null };
+    }
+
+    case "OPEN_STOP_BOARD": {
+      return {
+        ...state,
+        selectedStopBoard: action.stop,
+        selectedStationCode: null,
+        selectedPlatform: null,
+        nearbyOpen: false,
+        plannerOpen: false,
+        picking: null,
+        activeTab: "explore",
+      };
+    }
+
+    case "CLOSE_STOP_BOARD": {
+      // Closing stop board returns cleanly to the focused/last selected line without leaving zombie lines.
+      const nextFocused =
+        state.focusedLine !== null
+          ? state.focusedLine
+          : state.selectedLines.length > 0
+            ? state.selectedLines[state.selectedLines.length - 1]
+            : null;
+      return {
+        ...state,
+        selectedStopBoard: null,
+        focusedLine: nextFocused,
+      };
     }
 
     case "SELECT_JOURNEY": {
@@ -287,6 +324,7 @@ export function transitSelectionReducer(
         selectedStationCode: nextStationCode,
         selectedPlatform: null,
         selectedStopId: null,
+        selectedStopBoard: null,
       };
     }
 
@@ -399,7 +437,11 @@ export function transitSelectionReducer(
     }
 
     case "SET_NEARBY_OPEN": {
-      return { ...state, nearbyOpen: action.open };
+      return {
+        ...state,
+        nearbyOpen: action.open,
+        selectedStopBoard: action.open ? null : state.selectedStopBoard,
+      };
     }
 
     default:
@@ -477,6 +519,14 @@ export function useTransitSelection() {
     dispatch({ type: "SELECT_STOP", stopId, lineShortName });
   }, []);
 
+  const openStopBoard = useCallback((stop: FavoriteStop) => {
+    dispatch({ type: "OPEN_STOP_BOARD", stop });
+  }, []);
+
+  const closeStopBoard = useCallback(() => {
+    dispatch({ type: "CLOSE_STOP_BOARD" });
+  }, []);
+
   const selectJourney = useCallback((option: JourneyOption) => {
     dispatch({ type: "SELECT_JOURNEY", option });
   }, []);
@@ -543,6 +593,8 @@ export function useTransitSelection() {
     changeLineDirection,
     selectPlatform,
     selectStop,
+    openStopBoard,
+    closeStopBoard,
     selectJourney,
     clearJourney,
     openPlannerTo,
