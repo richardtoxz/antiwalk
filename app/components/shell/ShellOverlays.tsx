@@ -204,6 +204,7 @@ export default function ShellOverlays({
             }
           >
             <JourneyPanel
+              open={plannerOpen}
               origin={origin}
               destination={destination}
               autoPlanKey={autoPlanKey}
