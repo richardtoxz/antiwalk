@@ -3,6 +3,7 @@
 import { useSyncExternalStore, type KeyboardEvent } from "react";
 import {
   Box,
+  Clock,
   Layers,
   MonitorSmartphone,
   Moon,
@@ -14,7 +15,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { clearSlow3D, isMarkedSlow, type BusRenderMode } from "@/lib/map/render-mode";
+import { evaluateMetroClosing } from "@/lib/transport/metro-closing";
 import type { MetroScheduleEntry, SocketConnectionState } from "@/lib/transport/types";
+import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import InstallApp from "./InstallApp";
 import { useTheme } from "./ThemeProvider";
@@ -180,6 +183,8 @@ export default function SettingsPanel({
   const { theme, setTheme } = useTheme();
   const storedSlow3D = useSyncExternalStore(subscribeBusModeEvent, readSlow3D, readSlow3DOnServer);
   const isSlow3DActive = slow3DActive ?? storedSlow3D;
+  const now = useVisibleClock(30_000);
+  const metroClosing = now > 0 ? evaluateMetroClosing(metroStatus, now) : null;
 
   const activeThemeOption = THEME_OPTIONS.find((option) => option.id === theme) ?? THEME_OPTIONS[0];
   const activeBusModeOption = BUS_RENDER_OPTIONS.find((option) => option.id === busMode) ?? BUS_RENDER_OPTIONS[0];
@@ -314,6 +319,16 @@ export default function SettingsPanel({
               <span>{formatMetroOperation(metroStatus)}</span>
             </span>
           </div>
+
+          {metroClosing?.status === "closing-soon" && metroClosing.label && (
+            <p
+              role="status"
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-700/30 bg-amber-500/15 px-3 py-1 text-xs font-semibold tabular-nums text-amber-950 dark:border-amber-300/30 dark:bg-amber-400/15 dark:text-amber-200"
+            >
+              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{metroClosing.label}</span>
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
             <span className="text-xs font-medium text-foreground/75">Dados ao vivo</span>

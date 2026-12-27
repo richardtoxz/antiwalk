@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
+import { recordRecentJourney } from "@/lib/navigation/recent-journeys";
 import {
   getJourneys,
   getLocationServices,
@@ -59,6 +60,7 @@ interface JourneyRequestVars {
   origin: Place;
   destination: Place;
   walk: number;
+  departureAt?: string;
   turnstileToken?: string;
   signal: AbortSignal;
   sequence: number;
@@ -124,6 +126,7 @@ export default function JourneyPanel({
   const isOpen = open ?? domVisible;
 
   const [maxWalk, setMaxWalk] = useState(800);
+  const [departureAt, setDepartureAt] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
@@ -132,6 +135,7 @@ export default function JourneyPanel({
     origin: Place;
     destination: Place;
     walk: number;
+    departureAt: string | null;
   } | null>(null);
   const [journeyData, setJourneyData] = useState<JourneyResponse | null>(null);
   const [journeyError, setJourneyError] = useState<unknown>(null);
@@ -143,6 +147,7 @@ export default function JourneyPanel({
   const pendingTurnstilePlanRef = useRef(false);
   const originRef = useRef(origin);
   const maxWalkRef = useRef(maxWalk);
+  const departureAtRef = useRef(departureAt);
   const turnstileTokenRef = useRef(turnstileToken);
 
   useEffect(() => {
@@ -152,6 +157,10 @@ export default function JourneyPanel({
   useEffect(() => {
     maxWalkRef.current = maxWalk;
   }, [maxWalk]);
+
+  useEffect(() => {
+    departureAtRef.current = departureAt;
+  }, [departureAt]);
 
   useEffect(() => {
     turnstileTokenRef.current = turnstileToken;
@@ -173,9 +182,11 @@ export default function JourneyPanel({
         vars.walk,
         vars.signal,
         vars.turnstileToken,
+        vars.departureAt,
       ),
     onSuccess: (data, vars) => {
       if (requestSeqRef.current !== vars.sequence) return;
+      recordRecentJourney(vars.origin, vars.destination);
       setJourneyData(data);
       setJourneyError(null);
     },
@@ -213,16 +224,19 @@ export default function JourneyPanel({
       nextDestination: Place,
       walk: number,
       token?: string,
+      nextDepartureAt?: string | null,
     ) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       const sequence = ++requestSeqRef.current;
+      const normalizedDepartureAt = nextDepartureAt ?? null;
 
       setLastSubmitted({
         origin: nextOrigin,
         destination: nextDestination,
         walk,
+        departureAt: normalizedDepartureAt,
       });
       setJourneyError(null);
 
@@ -230,6 +244,7 @@ export default function JourneyPanel({
         origin: nextOrigin,
         destination: nextDestination,
         walk,
+        departureAt: normalizedDepartureAt ?? undefined,
         turnstileToken: token || undefined,
         signal: controller.signal,
         sequence,
@@ -282,6 +297,7 @@ export default function JourneyPanel({
           destination,
           maxWalkRef.current,
           turnstileToken || undefined,
+          departureAtRef.current,
         );
       });
       return () => window.cancelAnimationFrame(frame);
@@ -306,6 +322,7 @@ export default function JourneyPanel({
               destination,
               maxWalkRef.current,
               turnstileTokenRef.current || undefined,
+              departureAtRef.current,
             );
           } else {
             pendingTurnstilePlanRef.current = true;
@@ -342,7 +359,13 @@ export default function JourneyPanel({
     }
     pendingTurnstilePlanRef.current = false;
     const frame = window.requestAnimationFrame(() => {
-      submitJourneys(origin, destination, maxWalkRef.current, turnstileToken);
+      submitJourneys(
+        origin,
+        destination,
+        maxWalkRef.current,
+        turnstileToken,
+        departureAtRef.current,
+      );
     });
     return () => window.cancelAnimationFrame(frame);
   }, [turnstileToken, origin, destination, submitJourneys]);
@@ -439,7 +462,8 @@ export default function JourneyPanel({
     lastSubmitted.origin.lng === origin.lng &&
     lastSubmitted.destination.lat === destination.lat &&
     lastSubmitted.destination.lng === destination.lng &&
-    lastSubmitted.walk === maxWalk;
+    lastSubmitted.walk === maxWalk &&
+    lastSubmitted.departureAt === departureAt;
 
   const isLoading = journeyMutation.isPending || autoLocating;
   const addressesEnabled = Boolean(services.data?.addresses);
@@ -487,6 +511,8 @@ export default function JourneyPanel({
           origin={origin}
           destination={destination}
           maxWalk={maxWalk}
+          departureAt={departureAt}
+          now={now}
           addressesEnabled={addressesEnabled}
           addressesExplicitlyDisabled={services.data?.addresses === false}
           disconnected={disconnected}
@@ -507,6 +533,7 @@ export default function JourneyPanel({
           }}
           onPickDestination={() => onPick("destination")}
           onMaxWalkChange={setMaxWalk}
+          onDepartureAtChange={setDepartureAt}
           onTurnstileToken={handleTurnstileToken}
           onTurnstileError={handleTurnstileError}
           onSubmit={() => {
@@ -516,6 +543,7 @@ export default function JourneyPanel({
                 destination,
                 maxWalk,
                 turnstileToken || undefined,
+                departureAt,
               );
             }
           }}
@@ -642,6 +670,10 @@ export default function JourneyPanel({
                   key={option.id}
                   option={option}
                   badges={badgesByOptionId[option.id] ?? []}
+                  originName={lastSubmitted?.origin.name ?? origin?.name}
+                  destinationName={
+                    lastSubmitted?.destination.name ?? destination?.name
+                  }
                   onSelect={onSelect}
                 />
               ))}

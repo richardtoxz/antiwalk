@@ -141,8 +141,17 @@ export function getJourneys(
   destination: Place,
   maxWalkMeters: number,
   signal?: AbortSignal,
-  turnstileToken?: string
+  turnstileToken?: string,
+  departureAt?: string
 ) {
+  const parsedDeparture =
+    typeof departureAt === "string" && departureAt.trim().length > 0
+      ? Date.parse(departureAt)
+      : NaN;
+  const validDepartureAt = Number.isFinite(parsedDeparture)
+    ? new Date(parsedDeparture).toISOString()
+    : undefined;
+
   return fetchJson<JourneyResponse>("/journeys", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -150,6 +159,7 @@ export function getJourneys(
       origin,
       destination,
       maxWalkMeters,
+      ...(validDepartureAt ? { departureAt: validDepartureAt } : {}),
       ...(turnstileToken ? { "cf-turnstile-response": turnstileToken } : {}),
     }),
     signal,

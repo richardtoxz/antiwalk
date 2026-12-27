@@ -12,7 +12,8 @@ import Link from "next/link";
 import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import type * as GeoJSON from "geojson";
-import { LocateFixed, RefreshCw, ShieldCheck } from "lucide-react";
+import { Bell, BellRing, LocateFixed, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { useAlightAlert } from "@/lib/hooks/useAlightAlert";
 import { busIconId } from "@/lib/map/bus-icon";
 import { safelyRunMapOperation, upsertGeoJsonSource } from "@/lib/map/features";
 import {
@@ -134,9 +135,15 @@ export default function RideView({ token }: { token: string }) {
   const now = useVisibleClock(5000);
   const [map, setMap] = useState<maplibregl.Map | null>(null);
   const [ctrlVars, setCtrlVars] = useState<MapCtrlVars>(INITIAL_CTRL_VARS);
+  const [alightAlertEnabled, setAlightAlertEnabled] = useState(false);
 
   const ride = state.kind === "ready" ? state.ride : null;
   const trip = state.kind === "ready" ? state.trip : null;
+  const alight = useAlightAlert(
+    ride,
+    alightAlertEnabled && ride?.status === "active",
+    trip,
+  );
   const line = useMemo(
     () => trip?.coordinates.map(([lat, lng]) => [lng, lat] as LngLat) ?? [],
     [trip],
@@ -603,6 +610,15 @@ export default function RideView({ token }: { token: string }) {
     const note = ridePositionNote(ride, now);
     const remaining =
       ride.status === "active" ? remainingText(ride.remainingMeters) : null;
+    const stopsRemainingLabel =
+      ride.status === "active" &&
+      ride.alightStop &&
+      alight.stopsRemaining !== null &&
+      alight.stopsRemaining > 0
+        ? alight.stopsRemaining === 1
+          ? "Falta 1 parada"
+          : `Faltam ${alight.stopsRemaining} paradas`
+        : null;
     const lastUpdate =
       note ??
       (ride.status === "active" && position
@@ -610,6 +626,14 @@ export default function RideView({ token }: { token: string }) {
         : ride.status !== "active"
           ? "Este link parou de atualizar."
           : null);
+
+    const toggleAlightAlert = () => {
+      const next = !alightAlertEnabled;
+      setAlightAlertEnabled(next);
+      if (next && alight.permission === "default") {
+        void alight.requestPermission();
+      }
+    };
 
     content = (
       <>
@@ -631,16 +655,77 @@ export default function RideView({ token }: { token: string }) {
         <h1 className="mt-3 text-lg font-bold leading-snug tracking-[-0.01em]">
           {rideHeadline(ride, now)}
         </h1>
-        {(remaining || lastUpdate) && (
+        {(remaining || stopsRemainingLabel || lastUpdate) && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-foreground/75">
             {remaining && (
               <span className="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-foreground dark:bg-white/12">
                 {`${remaining[0].toUpperCase()}${remaining.slice(1)}`}
               </span>
             )}
+            {stopsRemainingLabel && (
+              <span className="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-foreground dark:bg-white/12">
+                {stopsRemainingLabel}
+              </span>
+            )}
             {lastUpdate && (
               <span className="text-xs leading-snug">{lastUpdate}</span>
             )}
+          </div>
+        )}
+        {ride.status === "active" &&
+          ride.alightStop &&
+          alightAlertEnabled &&
+          alight.alertMessage && (
+            <div
+              role="alert"
+              className={`mt-3 flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold leading-snug ${
+                alight.alertStage === "arrived"
+                  ? "border-emerald-700/35 bg-emerald-500/18 text-emerald-950 dark:border-emerald-300/35 dark:bg-emerald-400/18 dark:text-emerald-100"
+                  : alight.alertStage === "next"
+                    ? "border-amber-700/45 bg-cta/30 text-foreground dark:border-cta/50 dark:bg-cta/25"
+                    : "border-amber-700/30 bg-amber-500/15 text-amber-950 dark:border-amber-300/30 dark:bg-amber-400/15 dark:text-amber-100"
+              }`}
+            >
+              <BellRing className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">{alight.alertMessage}</span>
+              <button
+                type="button"
+                onClick={alight.dismissAlert}
+                aria-label="Dispensar aviso de desembarque"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            </div>
+          )}
+        {ride.status === "active" && ride.alightStop && (
+          <div className="mt-3">
+            <button
+              type="button"
+              aria-pressed={alightAlertEnabled}
+              onClick={toggleAlightAlert}
+              className={`glass-interactive flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                alightAlertEnabled
+                  ? "border-cta/50 bg-cta/20 text-foreground"
+                  : "border-foreground/15 bg-background/50 text-foreground hover:bg-background/75"
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                {alightAlertEnabled ? (
+                  <BellRing className="h-4 w-4 shrink-0" aria-hidden />
+                ) : (
+                  <Bell className="h-4 w-4 shrink-0" aria-hidden />
+                )}
+                <span>Avisar ao desembarcar</span>
+              </span>
+              <span className="text-[11px] font-medium text-foreground/75">
+                {alightAlertEnabled
+                  ? alight.wakeLockActive
+                    ? "Ativo · tela acesa"
+                    : "Ativo"
+                  : "Desativado"}
+              </span>
+            </button>
           </div>
         )}
         <div className="mt-4 flex flex-col gap-2 min-[360px]:flex-row">

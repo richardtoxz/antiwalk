@@ -2,14 +2,18 @@
 
 import {
   Bus,
+  Check,
   ChevronDown,
   ChevronRight,
   Footprints,
   MapPin,
+  Share2,
   TrainFront,
 } from "lucide-react";
+import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { localTime, type JourneyOption } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
+import { useTransientStatus } from "../sheet/useTransientStatus";
 import {
   computeLegProportions,
   formatDurationMinutes,
@@ -29,6 +33,8 @@ const WALK_STRIPE_STYLE = {
 export interface JourneyOptionCardProps {
   option: JourneyOption;
   badges: JourneyBadge[];
+  originName?: string;
+  destinationName?: string;
   onSelect: (option: JourneyOption) => void;
 }
 
@@ -49,13 +55,26 @@ function stopsLabel(count: number): string {
 export default function JourneyOptionCard({
   option,
   badges,
+  originName,
+  destinationName,
   onSelect,
 }: JourneyOptionCardProps) {
+  const { message: shareFeedback, announce: announceShareFeedback } =
+    useTransientStatus();
   const proportions = computeLegProportions(option);
   const firstDeparture = option.legs[0]?.departureAt;
   const departureClock = firstDeparture ? localTime(firstDeparture) : null;
   const arrivalClock = localTime(option.arrivalAt);
   const fare = formatFareBRL(option.baseFare);
+
+  const handleShare = async () => {
+    const result = await shareJourneyOption(option, originName, destinationName);
+    if (result === "copied") {
+      announceShareFeedback("Resumo copiado!");
+    } else if (result === "failed") {
+      announceShareFeedback("Não foi possível compartilhar agora.");
+    }
+  };
 
   const barSummary = proportions
     .map((seg) => `${seg.label} (${seg.durationMinutes} min)`)
@@ -314,14 +333,38 @@ export default function JourneyOptionCard({
         </ol>
       </details>
 
-      <button
-        type="button"
-        onClick={() => onSelect(option)}
-        className="glass-interactive mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-foreground/20 bg-background/75 px-4 text-sm font-semibold text-foreground hover:bg-background/95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        <MapPin className="h-4 w-4 shrink-0" aria-hidden />
-        <span>Ver rota no mapa</span>
-      </button>
+      <div className="mt-3 flex flex-col gap-2 min-[340px]:flex-row">
+        <button
+          type="button"
+          onClick={() => onSelect(option)}
+          className="glass-interactive flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-foreground/20 bg-background/75 px-4 text-sm font-semibold text-foreground hover:bg-background/95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <MapPin className="h-4 w-4 shrink-0" aria-hidden />
+          <span>Ver rota no mapa</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleShare}
+          className="glass-pill glass-interactive flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <Share2 className="h-4 w-4 shrink-0" aria-hidden />
+          <span>Compartilhar</span>
+        </button>
+      </div>
+
+      {shareFeedback && (
+        <p
+          role="status"
+          aria-live="polite"
+          className="glass-pill mt-2 inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-foreground"
+        >
+          <Check
+            className="h-3.5 w-3.5 shrink-0 text-amber-900 dark:text-cta"
+            aria-hidden
+          />
+          <span>{shareFeedback}</span>
+        </p>
+      )}
     </li>
   );
 }
