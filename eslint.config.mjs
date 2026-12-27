@@ -15,6 +15,7 @@ const eslintConfig = defineConfig([
     // Build output and caches:
     "dist/**",
     ".vinext/**",
+    ".cloudflare/**",
   ]),
   {
     // React Compiler rules introduced with eslint-plugin-react-hooks 6. The flagged
