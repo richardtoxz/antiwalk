@@ -7,8 +7,9 @@ export const MAP_TILES_URL = process.env.NEXT_PUBLIC_MAP_TILES_URL || "/map/df.p
 const MAP_ASSETS_URL = "https://protomaps.github.io/basemaps-assets";
 
 /** Absolute address of the tile archive; also the key the PMTiles protocol uses for it. */
-export function mapTilesAbsoluteUrl(): string {
-  return new URL(MAP_TILES_URL, window.location.href).href;
+export function mapTilesAbsoluteUrl(tilesUrl: string = MAP_TILES_URL): string {
+  if (typeof window === "undefined") return tilesUrl;
+  return new URL(tilesUrl, window.location.origin).href;
 }
 
 export type MapTheme = "light" | "dark";
