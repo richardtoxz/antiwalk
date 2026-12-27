@@ -1,5 +1,5 @@
-import { reportReachable, reportUnreachable } from "./connection";
-import { BACKEND_WS_URL } from "./config";
+import { reportReachable, reportUnreachable } from "./connection.ts";
+import { BACKEND_WS_URL } from "./config.ts";
 import type { SocketConnectionState } from "./types";
 
 type TopicListener = (payload: unknown) => void;
@@ -10,134 +10,288 @@ interface WireMessage {
   topic?: string;
 }
 
-class TransportSocketClient {
-  private socket: WebSocket | null = null;
+export interface WebSocketLike {
+  readonly readyState: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(type: string, listener: (event: unknown) => void): void;
+}
+
+export interface WebSocketConstructorLike {
+  readonly CONNECTING: number;
+  readonly OPEN: number;
+  new (url: string): WebSocketLike;
+}
+
+export interface TransportSocketClientOptions {
+  url?: string;
+  WebSocketImpl?: WebSocketConstructorLike;
+  random?: () => number;
+}
+
+const MAX_RECONNECT_DELAY_MS = 15000;
+
+export class TransportSocketClient {
+  private socket: WebSocketLike | null = null;
   private state: SocketConnectionState = "idle";
   private reconnectAttempts = 0;
-  private reconnectTimer: number | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private closedByClient = false;
   private topicListeners = new Map<string, Set<TopicListener>>();
   private stateListeners = new Set<ConnectionStateListener>();
-  private pendingMessages: string[] = [];
+  private visibilityListenerBound = false;
+  private readonly url: string;
+  private readonly customWebSocket?: WebSocketConstructorLike;
+  private readonly random: () => number;
+
+  constructor(options: TransportSocketClientOptions = {}) {
+    this.url = options.url ?? BACKEND_WS_URL;
+    this.customWebSocket = options.WebSocketImpl;
+    this.random = options.random ?? Math.random;
+  }
+
+  private getWebSocketCtor(): WebSocketConstructorLike | null {
+    if (this.customWebSocket) {
+      return this.customWebSocket;
+    }
+    if (typeof window === "undefined" || typeof WebSocket === "undefined") {
+      return null;
+    }
+    return WebSocket as unknown as WebSocketConstructorLike;
+  }
+
+  private isPageHidden(): boolean {
+    return typeof document !== "undefined" && document.visibilityState === "hidden";
+  }
+
+  private handleVisibilityChange = (): void => {
+    if (typeof document === "undefined") return;
+
+    if (document.visibilityState === "hidden") {
+      this.clearReconnectTimer();
+      return;
+    }
+
+    if (this.closedByClient || this.topicListeners.size === 0) {
+      return;
+    }
+
+    const wsCtor = this.getWebSocketCtor();
+    if (!wsCtor) return;
+
+    const isAlive =
+      this.socket !== null &&
+      (this.socket.readyState === wsCtor.OPEN ||
+        this.socket.readyState === wsCtor.CONNECTING);
+
+    if (!isAlive) {
+      this.connect();
+    }
+  };
+
+  private bindVisibilityListener(): void {
+    if (this.visibilityListenerBound || typeof document === "undefined") {
+      return;
+    }
+    this.visibilityListenerBound = true;
+    document.addEventListener("visibilitychange", this.handleVisibilityChange);
+  }
+
+  private unbindVisibilityListener(): void {
+    if (!this.visibilityListenerBound || typeof document === "undefined") {
+      return;
+    }
+    this.visibilityListenerBound = false;
+    document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      globalThis.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
 
   private setState(nextState: SocketConnectionState): void {
     this.state = nextState;
-    for (const listener of this.stateListeners) {
-      listener(nextState);
+    for (const listener of [...this.stateListeners]) {
+      try {
+        listener(nextState);
+      } catch {
+        // Isolate state listener errors.
+      }
+    }
+  }
+
+  private sendJson(message: WireMessage): boolean {
+    const wsCtor = this.getWebSocketCtor();
+    const socket = this.socket;
+    if (!wsCtor || !socket || socket.readyState !== wsCtor.OPEN) {
+      return false;
+    }
+
+    try {
+      socket.send(JSON.stringify(message));
+      return true;
+    } catch {
+      return false;
     }
   }
 
   private scheduleReconnect(): void {
-    if (this.closedByClient || typeof window === "undefined") {
+    if (this.closedByClient || this.topicListeners.size === 0) {
       return;
     }
 
-    if (this.reconnectTimer) {
-      window.clearTimeout(this.reconnectTimer);
+    if (!this.getWebSocketCtor()) {
+      return;
     }
 
-    const waitMs = Math.min(15000, 1000 * 2 ** this.reconnectAttempts);
+    this.clearReconnectTimer();
+
+    if (this.isPageHidden()) {
+      this.bindVisibilityListener();
+      return;
+    }
+
+    const baseDelay = Math.min(
+      MAX_RECONNECT_DELAY_MS,
+      1000 * 2 ** this.reconnectAttempts
+    );
+    const jitter = Math.round(this.random() * Math.min(1000, baseDelay * 0.25));
+    const waitMs = baseDelay + jitter;
+
     this.setState("reconnecting");
-    this.reconnectTimer = window.setTimeout(() => {
+    this.reconnectTimer = globalThis.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.closedByClient || this.topicListeners.size === 0 || this.isPageHidden()) {
+        return;
+      }
       this.connect();
     }, waitMs);
     this.reconnectAttempts += 1;
   }
 
-  private flushPendingMessages(): void {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-      return;
-    }
-
-    while (this.pendingMessages.length > 0) {
-      const payload = this.pendingMessages.shift();
-      if (payload) {
-        this.socket.send(payload);
-      }
-    }
-  }
-
-  private queueMessage(message: WireMessage): void {
-    this.pendingMessages.push(JSON.stringify(message));
-  }
-
   connect(): void {
-    if (typeof window === "undefined") {
+    const wsCtor = this.getWebSocketCtor();
+    if (!wsCtor) {
       return;
     }
 
     if (
       this.socket &&
-      (this.socket.readyState === WebSocket.OPEN ||
-        this.socket.readyState === WebSocket.CONNECTING)
+      (this.socket.readyState === wsCtor.OPEN ||
+        this.socket.readyState === wsCtor.CONNECTING)
     ) {
       return;
     }
 
     this.closedByClient = false;
+    this.clearReconnectTimer();
+    this.bindVisibilityListener();
     this.setState(this.reconnectAttempts > 0 ? "reconnecting" : "connecting");
 
-    this.socket = new WebSocket(BACKEND_WS_URL);
+    let socket: WebSocketLike;
+    try {
+      socket = new wsCtor(this.url);
+    } catch {
+      this.socket = null;
+      reportUnreachable();
+      this.setState("error");
+      this.scheduleReconnect();
+      return;
+    }
 
+    this.socket = socket;
     let opened = false;
-    this.socket.addEventListener("open", () => {
+
+    socket.addEventListener("open", () => {
+      if (this.socket !== socket) return;
+
       opened = true;
       this.reconnectAttempts = 0;
       this.setState("open");
       reportReachable();
 
       for (const topic of this.topicListeners.keys()) {
-        this.queueMessage({ action: "subscribe", topic });
+        this.sendJson({ action: "subscribe", topic });
       }
-
-      this.flushPendingMessages();
     });
 
-    this.socket.addEventListener("message", (event) => {
+    socket.addEventListener("message", (event) => {
+      if (this.socket !== socket) return;
+
+      const rawData = (event as { data?: unknown } | null)?.data;
+      if (typeof rawData !== "string") return;
+
+      let payload: { topic?: unknown };
       try {
-        const payload = JSON.parse(event.data) as { topic?: string };
-        const topic = payload.topic;
-
-        if (topic) {
-          const listeners = this.topicListeners.get(topic);
-          listeners?.forEach((listener) => listener(payload));
-        }
-
-        const wildcardListeners = this.topicListeners.get("*");
-        wildcardListeners?.forEach((listener) => listener(payload));
+        const parsed: unknown = JSON.parse(rawData);
+        if (!parsed || typeof parsed !== "object") return;
+        payload = parsed as { topic?: unknown };
       } catch {
         // Ignore malformed websocket payloads and keep the stream alive.
+        return;
       }
+
+      const dispatch = (listeners: Set<TopicListener> | undefined) => {
+        if (!listeners) return;
+        for (const listener of [...listeners]) {
+          try {
+            listener(payload);
+          } catch {
+            // Isolate listener errors so other subscribers still receive updates.
+          }
+        }
+      };
+
+      if (typeof payload.topic === "string" && payload.topic) {
+        dispatch(this.topicListeners.get(payload.topic));
+      }
+
+      dispatch(this.topicListeners.get("*"));
     });
 
-    this.socket.addEventListener("error", () => {
+    socket.addEventListener("error", () => {
+      if (this.socket !== socket) return;
       this.setState("error");
     });
 
-    this.socket.addEventListener("close", () => {
+    socket.addEventListener("close", () => {
+      if (this.socket !== socket) return;
+
       // A socket that never opened means the server could not be reached.
       if (!opened) reportUnreachable();
-      this.setState("closed");
       this.socket = null;
+      this.setState("closed");
       this.scheduleReconnect();
     });
   }
 
   subscribe(topic: string, listener: TopicListener): void {
     let listeners = this.topicListeners.get(topic);
+    const wasEmpty = !listeners || listeners.size === 0;
     if (!listeners) {
       listeners = new Set<TopicListener>();
       this.topicListeners.set(topic, listeners);
     }
 
     listeners.add(listener);
-    this.connect();
 
-    if (this.socket?.readyState === WebSocket.OPEN) {
-      this.socket.send(JSON.stringify({ action: "subscribe", topic } satisfies WireMessage));
-    } else {
-      this.queueMessage({ action: "subscribe", topic });
+    const wsCtor = this.getWebSocketCtor();
+    const isOpen =
+      wsCtor !== null &&
+      this.socket !== null &&
+      this.socket.readyState === wsCtor.OPEN;
+
+    if (isOpen) {
+      if (wasEmpty) {
+        this.sendJson({ action: "subscribe", topic });
+      }
+      return;
     }
+
+    this.connect();
   }
 
   unsubscribe(topic: string, listener?: TopicListener): void {
@@ -154,16 +308,13 @@ class TransportSocketClient {
 
     if (listeners.size === 0) {
       this.topicListeners.delete(topic);
+      this.sendJson({ action: "unsubscribe", topic });
 
-      if (this.socket?.readyState === WebSocket.OPEN) {
-        this.socket.send(JSON.stringify({ action: "unsubscribe", topic } satisfies WireMessage));
-      } else {
-        this.queueMessage({ action: "unsubscribe", topic });
+      if (this.topicListeners.size === 0) {
+        this.disconnect();
       }
     }
   }
-
-
 
   onConnectionStateChange(listener: ConnectionStateListener): () => void {
     this.stateListeners.add(listener);
@@ -176,15 +327,18 @@ class TransportSocketClient {
 
   disconnect(): void {
     this.closedByClient = true;
+    this.reconnectAttempts = 0;
+    this.clearReconnectTimer();
+    this.unbindVisibilityListener();
 
-    if (this.reconnectTimer) {
-      window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-
-    if (this.socket) {
-      this.socket.close();
-      this.socket = null;
+    const socket = this.socket;
+    this.socket = null;
+    if (socket) {
+      try {
+        socket.close();
+      } catch {
+        // Ignore close errors on already-closing sockets.
+      }
     }
 
     this.setState("closed");

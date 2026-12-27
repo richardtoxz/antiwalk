@@ -1,10 +1,10 @@
-import { BACKEND_BASE_URL } from "./config";
-import { reportReachable, reportUnreachable } from "./connection";
+import { BACKEND_BASE_URL } from "./config.ts";
+import { reportReachable, reportUnreachable } from "./connection.ts";
 
 /** Status used for requests that never reached the server. */
 export const NETWORK_ERROR_STATUS = 0;
 
-interface FetchJsonOptions extends RequestInit {
+export interface FetchJsonOptions extends RequestInit {
   timeoutMs?: number;
 }
 
@@ -28,16 +28,36 @@ function buildUrl(path: string): string {
   return `${BACKEND_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+function isJsonContentType(contentType: string): boolean {
+  return /\bapplication\/(?:[\w.+-]+\+)?json\b/i.test(contentType);
+}
+
+function createAbortError(): DOMException {
+  return new DOMException("The operation was aborted.", "AbortError");
+}
+
 export async function fetchJson<T>(
   path: string,
   options: FetchJsonOptions = {}
 ): Promise<T> {
   const { timeoutMs = 15000, headers, signal, ...rest } = options;
+
+  if (signal?.aborted) {
+    throw signal.reason !== undefined ? signal.reason : createAbortError();
+  }
+
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
-  const cancel = () => controller.abort();
-  if (signal?.aborted) cancel();
-  signal?.addEventListener('abort', cancel, { once: true });
+  let timedOut = false;
+
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException("Request timeout", "TimeoutError"));
+  }, timeoutMs);
+
+  const onExternalAbort = () => {
+    controller.abort(signal?.reason);
+  };
+  signal?.addEventListener("abort", onExternalAbort, { once: true });
 
   try {
     const response = await fetch(buildUrl(path), {
@@ -48,22 +68,85 @@ export async function fetchJson<T>(
       },
       signal: controller.signal,
     });
-    reportReachable();
+
+    // Only report reachable on non-5xx responses so upstream 503s don't oscillate connection state.
+    if (response.status < 500) {
+      reportReachable();
+    }
 
     const contentType = response.headers.get("content-type") ?? "";
-    const isJson = contentType.includes("application/json");
+    const isJson = isJsonContentType(contentType);
     let payload: unknown = null;
 
+    if (response.status === 204) {
+      if (!response.ok) {
+        throw new HttpError(
+          `Request failed with status ${response.status}`,
+          response.status,
+          null
+        );
+      }
+      return null as T;
+    }
+
     if (isJson) {
-      payload = await response.json();
+      try {
+        payload = await response.json();
+      } catch (parseError) {
+        if (timedOut) {
+          throw new HttpError("Request timeout", 408, null);
+        }
+        if (signal?.aborted) {
+          throw signal.reason !== undefined ? signal.reason : parseError;
+        }
+        if (!response.ok) {
+          throw new HttpError(
+            `Request failed with status ${response.status}`,
+            response.status,
+            null
+          );
+        }
+        throw new HttpError(
+          "Invalid JSON response",
+          response.status,
+          parseError instanceof Error ? parseError.message : null
+        );
+      }
     } else {
       const text = await response.text();
-      if (text) {
-        try {
-          payload = JSON.parse(text);
-        } catch {
-          payload = text;
+
+      if (!response.ok) {
+        if (text) {
+          try {
+            payload = JSON.parse(text);
+          } catch {
+            payload = text;
+          }
         }
+        throw new HttpError(
+          `Request failed with status ${response.status}`,
+          response.status,
+          payload
+        );
+      }
+
+      // Reject 2xx responses that explicitly declare a non-JSON content type (e.g. proxy/captive portal HTML).
+      if (contentType.trim() !== "") {
+        throw new HttpError(
+          `Expected JSON response, got "${contentType}"`,
+          response.status,
+          text
+        );
+      }
+
+      if (!text) {
+        throw new HttpError("Invalid JSON response", response.status, null);
+      }
+
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        throw new HttpError("Invalid JSON response", response.status, text);
       }
     }
 
@@ -77,8 +160,14 @@ export async function fetchJson<T>(
 
     return payload as T;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (error instanceof HttpError) {
+      throw error;
+    }
+    if (timedOut) {
       throw new HttpError("Request timeout", 408, null);
+    }
+    if (signal?.aborted) {
+      throw signal.reason !== undefined ? signal.reason : error;
     }
     // fetch rejects with a TypeError when the server cannot be reached at all.
     if (error instanceof TypeError) {
@@ -87,7 +176,7 @@ export async function fetchJson<T>(
     }
     throw error;
   } finally {
-    window.clearTimeout(timeoutId);
-    signal?.removeEventListener('abort', cancel);
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener("abort", onExternalAbort);
   }
 }
