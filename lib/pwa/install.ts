@@ -22,9 +22,16 @@ let deferred: InstallPromptEvent | null = null;
 let installed = false;
 let snapshot: InstallState = { kind: "unavailable" };
 
+const NON_SAFARI_IOS = /CriOS|FxiOS|EdgiOS|OPiOS|GSA|DuckDuckGo|FBAN|FBAV|Instagram/;
+
 function isStandalone(): boolean {
   const nav = navigator as Navigator & { standalone?: boolean };
-  return window.matchMedia("(display-mode: standalone)").matches || nav.standalone === true;
+  return (
+    (typeof window.matchMedia === "function" &&
+      (window.matchMedia("(display-mode: standalone)").matches ||
+        window.matchMedia("(display-mode: minimal-ui)").matches)) ||
+    nav.standalone === true
+  );
 }
 
 function isIos(): boolean {
@@ -36,8 +43,8 @@ function isIos(): boolean {
 function compute(): InstallState {
   if (installed || isStandalone()) return { kind: "installed" };
   if (deferred) return { kind: "prompt" };
-  // Safari on iOS only; other iOS browsers cannot add web apps to the home screen.
-  if (isIos() && /Safari/.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent)) return { kind: "ios" };
+  // Safari on iOS only; other iOS browsers and in-app webviews cannot add web apps to the home screen.
+  if (isIos() && /Safari/.test(navigator.userAgent) && !NON_SAFARI_IOS.test(navigator.userAgent)) return { kind: "ios" };
   return { kind: "unavailable" };
 }
 
@@ -82,11 +89,14 @@ export async function promptInstall(): Promise<boolean> {
   if (!deferred) return false;
   const event = deferred;
   deferred = null;
-  await event.prompt();
-  const { outcome } = await event.userChoice;
-  if (outcome === "accepted") installed = true;
-  refresh();
-  return outcome === "accepted";
+  try {
+    await event.prompt();
+    const { outcome } = await event.userChoice;
+    if (outcome === "accepted") installed = true;
+    return outcome === "accepted";
+  } finally {
+    refresh();
+  }
 }
 
 export function wasDismissedRecently(): boolean {

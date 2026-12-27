@@ -8,42 +8,44 @@ const barlow = Barlow({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   display: "swap",
+  variable: "--font-barlow",
 });
 
 const themeScript = `
 (function() {
   try {
-    var theme = localStorage.getItem('transporte-df-theme') || 'system';
-    var resolved = theme;
-    if (theme === 'system') {
-      resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
+    var stored = localStorage.getItem('transporte-df-theme');
+    var resolved = (stored === 'light' || stored === 'dark')
+      ? stored
+      : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.classList.add(resolved);
-  } catch(e) {}
+  } catch (e) {}
 })();
 `;
 
 const swScript = `
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function() {
-      if (${process.env.NODE_ENV !== 'production'}) {
-        navigator.serviceWorker.getRegistrations().then(function(registrations) {
-          registrations.forEach(function(registration) {
-            if (registration.active && registration.active.scriptURL === location.origin + '/sw.js') registration.unregister();
-          });
+(function() {
+  if (!('serviceWorker' in navigator)) return;
+  var setup = function() {
+    if (${process.env.NODE_ENV !== "production"}) {
+      navigator.serviceWorker.getRegistrations().then(function(registrations) {
+        registrations.forEach(function(registration) {
+          var worker = registration.active || registration.waiting || registration.installing;
+          if (!worker || worker.scriptURL === location.origin + '/sw.js') {
+            registration.unregister().catch(function() {});
+          }
         });
-        return;
-      }
-      navigator.serviceWorker.register('/sw.js').then(
-        function(registration) {
-          console.log('ServiceWorker registration successful');
-        },
-        function(err) {
-          console.log('ServiceWorker registration failed: ', err);
-        }
-      );
-    });
+      }).catch(function() {});
+      return;
+    }
+    navigator.serviceWorker.register('/sw.js').catch(function() {});
+  };
+  if (document.readyState !== 'loading') {
+    setup();
+  } else {
+    document.addEventListener('DOMContentLoaded', setup, { once: true });
   }
+})();
 `;
 
 export const metadata: Metadata = {
@@ -107,7 +109,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html lang="pt-BR" className={barlow.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: swScript }} />
