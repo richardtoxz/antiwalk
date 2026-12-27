@@ -1,6 +1,12 @@
 "use client";
 
-import { ArrowDownUp, Loader2 } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { ArrowDownUp, Briefcase, Home, Loader2 } from "lucide-react";
+import {
+  readSavedPlaces,
+  readSavedPlacesOnServer,
+  subscribeSavedPlaces,
+} from "@/lib/navigation/saved-places";
 import type { Place } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
@@ -62,14 +68,55 @@ export default function JourneyForm({
   onTurnstileError,
   onSubmit,
 }: JourneyFormProps) {
+  const savedPlaces = useSyncExternalStore(
+    subscribeSavedPlaces,
+    readSavedPlaces,
+    readSavedPlacesOnServer,
+  );
   const canSubmit =
     Boolean(origin && destination) &&
     !isSubmitting &&
     !autoLocating &&
     (!TURNSTILE_ENABLED || Boolean(turnstileToken));
 
+  const applySavedShortcut = (place: Place) => {
+    const isCurrentDest =
+      destination &&
+      destination.lat === place.lat &&
+      destination.lng === place.lng;
+    if (isCurrentDest) {
+      onOriginChange(place);
+    } else {
+      onDestinationChange(place);
+    }
+  };
+
   return (
     <>
+      {(savedPlaces.home || savedPlaces.work) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Atalhos rápidos de destino">
+          {savedPlaces.home && (
+            <button
+              type="button"
+              onClick={() => applySavedShortcut(savedPlaces.home!)}
+              className="glass-pill glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Home className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>Ir para Casa</span>
+            </button>
+          )}
+          {savedPlaces.work && (
+            <button
+              type="button"
+              onClick={() => applySavedShortcut(savedPlaces.work!)}
+              className="glass-pill glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <Briefcase className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>Ir para Trabalho</span>
+            </button>
+          )}
+        </div>
+      )}
       <div
         className={cn(
           CARD_SURFACE,

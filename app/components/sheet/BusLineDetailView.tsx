@@ -430,7 +430,7 @@ export default function BusLineDetailView({
                       />
                     </button>
                     {isSelected && currentRouteData && (
-                      <ArrivalPanel routeId={currentRouteData.route.routeId} stop={stop} />
+                      <ArrivalPanel routeId={currentRouteData.route.routeId} stop={stop} now={now} />
                     )}
                   </li>
                 );
