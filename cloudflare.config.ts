@@ -1,7 +1,7 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 
 export default defineConfig({
-  accountId: "3a7c359f12ed928e14672d0dee4df91b",
+  accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "3a7c359f12ed928e14672d0dee4df91b",
   worker: defineWorker({
     name: "app",
     entrypoint: "vinext/server/fetch-handler",

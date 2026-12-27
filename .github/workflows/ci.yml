@@ -30,3 +30,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # Re-check after build to guarantee generated outputs (.cloudflare, .vinext, dist) stay excluded.
+      # Switch to `npx eslint . --max-warnings=0` once existing react-hooks warnings are cleared.
+      - run: npm run typecheck
+      - run: npm run lint
