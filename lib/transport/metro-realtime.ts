@@ -92,6 +92,190 @@ export function normalizeMetroRealtime(payload: unknown): RawTrainArrival[] {
   return arrivals;
 }
 
+function resolveValidIsoTimestamp(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return Number.isFinite(Date.parse(trimmed)) ? trimmed : undefined;
+}
+
+function normalizePlatformKey(raw: unknown): string | null {
+  if (typeof raw === "number" && Number.isSafeInteger(raw)) {
+    return String(raw);
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  return trimmed.startsWith("platform_")
+    ? trimmed.slice("platform_".length).trim() || null
+    : trimmed;
+}
+
+function resolveHttpTrainLine(
+  rawLine: unknown,
+  stationLine: "Ceilândia" | "Samambaia" | "Comum",
+  direction: string,
+  rawMeta?: { servico?: unknown; direcao?: unknown }
+): string {
+  if (typeof rawLine === "string" && rawLine.trim()) {
+    return rawLine.trim();
+  }
+  const servico = typeof rawMeta?.servico === "string" ? rawMeta.servico.trim() : "";
+  const direcao = typeof rawMeta?.direcao === "string" ? rawMeta.direcao.trim() : "";
+  if (direction === "Sentido Central") {
+    if (servico === "S") return "Samambaia";
+    if (servico === "C") return "Ceilândia";
+  }
+  if (stationLine === "Comum") {
+    return direcao === "C" ? "Ceilândia" : direcao === "S" ? "Samambaia" : "Ceilândia";
+  }
+  return stationLine;
+}
+
+/**
+ * Converts the HTTP fallback response from `GET /api/metro/trens/all`
+ * (`Record<stationCode, Record<`platform_${n}`, MetroTrainsResponse>>`)
+ * into the same `RawTrainArrival[]` format consumed by the map train layer.
+ */
+export function normalizeAllMetroTrainsHttp(
+  payload: unknown,
+  fallbackFetchedAt?: string
+): RawTrainArrival[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return [];
+  }
+
+  const fallbackTs = resolveValidIsoTimestamp(fallbackFetchedAt);
+  const arrivals: RawTrainArrival[] = [];
+
+  for (const [stationKey, platformsRecord] of Object.entries(
+    payload as Record<string, unknown>
+  )) {
+    if (
+      !platformsRecord ||
+      typeof platformsRecord !== "object" ||
+      Array.isArray(platformsRecord)
+    ) {
+      continue;
+    }
+
+    for (const [platformRecordKey, platformPayload] of Object.entries(
+      platformsRecord as Record<string, unknown>
+    )) {
+      if (
+        !platformPayload ||
+        typeof platformPayload !== "object" ||
+        Array.isArray(platformPayload)
+      ) {
+        continue;
+      }
+
+      const record = platformPayload as {
+        estacao?: unknown;
+        plataforma?: unknown;
+        info?: { codigo?: unknown; plataforma_consultada?: unknown; sentido?: unknown };
+        trens?: unknown;
+        fetchedAt?: unknown;
+        updatedAt?: unknown;
+      };
+
+      const candidateStation =
+        typeof record.estacao === "string" && record.estacao.trim()
+          ? record.estacao.trim()
+          : typeof record.info?.codigo === "string" && record.info.codigo.trim()
+            ? record.info.codigo.trim()
+            : stationKey;
+
+      if (!Object.hasOwn(METRO_STATIONS_MAP, candidateStation)) continue;
+      const station = METRO_STATIONS_MAP[candidateStation];
+
+      const platformKey =
+        normalizePlatformKey(record.plataforma) ??
+        normalizePlatformKey(record.info?.plataforma_consultada) ??
+        normalizePlatformKey(platformRecordKey);
+
+      if (!platformKey || !Object.hasOwn(station.platforms, platformKey)) {
+        continue;
+      }
+
+      if (!Array.isArray(record.trens)) continue;
+
+      const defaultDirection = station.platforms[platformKey];
+      const fetchedAt =
+        resolveValidIsoTimestamp(record.fetchedAt) ??
+        resolveValidIsoTimestamp(record.updatedAt) ??
+        fallbackTs;
+
+      for (const rawTrain of record.trens) {
+        if (!rawTrain || typeof rawTrain !== "object" || Array.isArray(rawTrain)) {
+          continue;
+        }
+        const train = rawTrain as {
+          id_trem?: unknown;
+          chegada_em_minutos?: unknown;
+          linha?: unknown;
+          sentido?: unknown;
+          destino_final?: unknown;
+          raw?: { servico?: unknown; direcao?: unknown };
+        };
+
+        const rawId =
+          typeof train.id_trem === "string"
+            ? train.id_trem.trim()
+            : typeof train.id_trem === "number" && Number.isFinite(train.id_trem)
+              ? String(train.id_trem)
+              : "";
+        if (!rawId) continue;
+
+        if (
+          train.chegada_em_minutos === null ||
+          train.chegada_em_minutos === undefined ||
+          (typeof train.chegada_em_minutos === "string" &&
+            train.chegada_em_minutos.trim() === "")
+        ) {
+          continue;
+        }
+        const parsedMinutes = Number(train.chegada_em_minutos);
+        if (!Number.isFinite(parsedMinutes) || parsedMinutes < 0) continue;
+
+        const sentido =
+          typeof train.sentido === "string" && train.sentido.trim()
+            ? train.sentido.trim()
+            : typeof record.info?.sentido === "string" && record.info.sentido.trim()
+              ? record.info.sentido.trim()
+              : defaultDirection;
+
+        const linha = resolveHttpTrainLine(
+          train.linha,
+          station.linha,
+          sentido,
+          train.raw
+        );
+
+        const destinoFinal =
+          typeof train.destino_final === "string" && train.destino_final.trim()
+            ? train.destino_final.trim()
+            : sentido.toLowerCase().includes("central")
+              ? "Central"
+              : `Terminal ${linha}`;
+
+        arrivals.push({
+          id_trem: rawId,
+          chegada_em_minutos: parsedMinutes,
+          linha,
+          sentido,
+          destino_final: destinoFinal,
+          station: station.code,
+          platform: platformKey,
+          ...(fetchedAt !== undefined ? { fetchedAt } : {}),
+        });
+      }
+    }
+  }
+
+  return arrivals;
+}
+
 /**
  * Groups and processes raw train arrivals, selecting the closest upcoming station arrival
  * for each unique train, and calculates its interpolated coordinate.

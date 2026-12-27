@@ -10,6 +10,13 @@ import { cn } from "@/lib/utils";
 import ConnectionBanner, { useConnection } from "../ConnectionBanner";
 import RidePanel, { type RideCandidate } from "../RidePanel";
 import { useTransientStatus } from "../sheet/useTransientStatus";
+import MapLayersMenu from "./MapLayersMenu";
+import type {
+  BikeStationFilter,
+  MobilityLayerKey,
+  MobilityLayersState,
+  MobilityLayerStatus,
+} from "./useMobilityMapLayers";
 import type { PickingTarget } from "./useTransitSelection";
 
 const JourneyPanel = lazy(() => import("../JourneyPanel"));
@@ -47,6 +54,12 @@ export interface ShellOverlaysProps {
   isOpenExplore: boolean;
   isNearbyActive: boolean;
   onToggleNearby: () => void;
+  mobilityLayers: MobilityLayersState;
+  bikeFilter: BikeStationFilter;
+  mobilityLayerStatus: Record<MobilityLayerKey, MobilityLayerStatus>;
+  onToggleMobilityLayer: (key: MobilityLayerKey) => void;
+  onChangeBikeFilter: (filter: BikeStationFilter) => void;
+  onClearMobilityLayers: () => void;
   picking: PickingTarget | null;
   onCancelPicking: () => void;
   rideCandidate: RideCandidate | null;
@@ -71,6 +84,12 @@ export default function ShellOverlays({
   isOpenExplore,
   isNearbyActive,
   onToggleNearby,
+  mobilityLayers,
+  bikeFilter,
+  mobilityLayerStatus,
+  onToggleMobilityLayer,
+  onChangeBikeFilter,
+  onClearMobilityLayers,
   picking,
   onCancelPicking,
   rideCandidate,
@@ -118,6 +137,17 @@ export default function ShellOverlays({
           <ConnectionBanner className="mb-0" />
         </aside>
       )}
+
+      <MapLayersMenu
+        layers={mobilityLayers}
+        bikeFilter={bikeFilter}
+        layerStatus={mobilityLayerStatus}
+        onToggleLayer={onToggleMobilityLayer}
+        onChangeBikeFilter={onChangeBikeFilter}
+        onClearAll={onClearMobilityLayers}
+        isOpenExplore={isOpenExplore}
+        hidden={plannerOpen || Boolean(picking)}
+      />
 
       {!plannerOpen && !picking && (
         <button

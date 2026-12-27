@@ -1,36 +1,142 @@
 import { fetchJson } from "./http.ts";
+import type { NetworkCoverage } from "./journeys.ts";
+
+export type NearbyKind =
+  | "bus"
+  | "metro"
+  | "bike"
+  | "rack"
+  | "sba"
+  | "terminal"
+  | "poi"
+  | "all";
+
+export interface NearbyProviders {
+  bus?: string;
+  metro?: string;
+  bikes?: string;
+  dftransExtras?: string;
+  idedf?: string;
+}
 
 export interface NearbyPlace {
   id: string;
   name: string;
   lat: number;
   lng: number;
-  kind: "bus" | "metro" | (string & {});
+  kind: NearbyKind | (string & {});
   stopId?: number;
   stationCode?: string;
   distanceMeters: number;
-  lines: string[];
+  lines?: string[];
+  // Bike Brasília fields
+  stationId?: string;
+  bikesAvailable?: number;
+  electricBikesAvailable?: number;
+  mechanicalBikesAvailable?: number;
+  docksAvailable?: number;
+  capacity?: number | null;
+  isChargingStation?: boolean;
+  isRenting?: boolean;
+  isReturning?: boolean;
+  // SBA fields
+  sellsCard?: boolean;
+  issuesCard?: boolean;
+  // Terminal fields
+  stationType?: "R" | "B" | "M" | null;
+  typeLabel?: string;
+  code?: string | null;
+  // POI / general fields
+  category?: string;
+  categoryLabel?: string;
+  address?: string | null;
 }
 
-/** Bus stops and metro stations around a point, closest first. */
+export interface NearbyPlacesOptions {
+  radius?: number;
+  limit?: number;
+  kinds?: readonly NearbyKind[];
+}
+
+export interface NearbyPlacesResponse {
+  places: NearbyPlace[];
+  coverage?: NetworkCoverage;
+  providers?: NearbyProviders;
+}
+
+const DEFAULT_KINDS: readonly NearbyKind[] = ["bus", "metro"];
+const DEFAULT_RADIUS = 700;
+const DEFAULT_LIMIT = 8;
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "aborted" in value &&
+    typeof (value as AbortSignal).aborted === "boolean"
+  );
+}
+
+/** Places (transit stops, metro stations, bikes, SBA, terminals, POIs) around a point, closest first. */
 export function getNearbyPlaces(
   lat: number,
   lng: number,
   signal?: AbortSignal
-) {
+): Promise<NearbyPlacesResponse>;
+export function getNearbyPlaces(
+  lat: number,
+  lng: number,
+  options?: NearbyPlacesOptions,
+  signal?: AbortSignal
+): Promise<NearbyPlacesResponse>;
+export function getNearbyPlaces(
+  lat: number,
+  lng: number,
+  optionsOrSignal?: NearbyPlacesOptions | AbortSignal,
+  maybeSignal?: AbortSignal
+): Promise<NearbyPlacesResponse> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     return Promise.reject(
       new RangeError("Invalid coordinates for nearby places")
     );
   }
+
+  const options = isAbortSignal(optionsOrSignal) ? undefined : optionsOrSignal;
+  const signal = isAbortSignal(optionsOrSignal) ? optionsOrSignal : maybeSignal;
+
+  const radius =
+    options?.radius !== undefined &&
+    Number.isFinite(options.radius) &&
+    options.radius > 0
+      ? Math.round(options.radius)
+      : DEFAULT_RADIUS;
+
+  const limit =
+    options?.limit !== undefined &&
+    Number.isFinite(options.limit) &&
+    options.limit > 0
+      ? Math.round(options.limit)
+      : DEFAULT_LIMIT;
+
+  const normalizedKinds =
+    options?.kinds && options.kinds.length > 0
+      ? [...new Set(options.kinds.map((k) => k.trim()).filter(Boolean))]
+      : [...DEFAULT_KINDS];
+
+  const kindsParam =
+    normalizedKinds.length > 0
+      ? normalizedKinds.join(",")
+      : DEFAULT_KINDS.join(",");
+
   const query = new URLSearchParams({
     lat: lat.toFixed(5),
     lng: lng.toFixed(5),
-    radius: "700",
-    limit: "8",
-    kinds: "bus,metro",
+    radius: String(radius),
+    limit: String(limit),
+    kinds: kindsParam,
   });
-  return fetchJson<{ places: NearbyPlace[] }>(`/places/nearby?${query}`, {
+
+  return fetchJson<NearbyPlacesResponse>(`/places/nearby?${query}`, {
     signal,
   });
 }

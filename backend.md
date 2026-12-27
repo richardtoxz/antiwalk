@@ -1,6 +1,6 @@
 # API usada pelo Antiwalk
 
-O frontend consome a API do projeto `websocket-serverDF`, que reúne os dados do Metrô-DF, dos ônibus (Mobilibus) e da busca de endereços e caminhadas (Geoapify). O endereço da API vem de `NEXT_PUBLIC_API_URL`; o WebSocket usa o mesmo host (`wss` quando a API usa `https`).
+O frontend consome a API do projeto `websocket-serverDF`, que reúne os dados do Metrô-DF, dos ônibus (Mobilibus), da mobilidade complementar do DF (Bike Brasília/GBFS, DFTrans e IDE-DF) e da busca de endereços e caminhadas (Geoapify). O endereço da API vem de `NEXT_PUBLIC_API_URL`; o WebSocket usa o mesmo host (`wss` quando a API usa `https`).
 
 Este documento lista só o que o frontend usa. A referência completa da API fica no repositório dela.
 
@@ -9,6 +9,7 @@ Este documento lista só o que o frontend usa. A referência completa da API fic
 | Método | Caminho | Uso no app |
 |---|---|---|
 | GET | `/health` | Sonda usada pelo monitor de conexão (`cache: "no-store"`) para detectar quando o backend volta a responder |
+| GET | `/journeys/status` | Cobertura da base de rotas (`state`, `indexed`, `total`, `failed`, `stale`) exibida em Configurações |
 
 ## Metrô
 
@@ -17,6 +18,7 @@ Este documento lista só o que o frontend usa. A referência completa da API fic
 | GET | `/api/metro/estacoes` | Estações e plataformas, para a busca e o mapa |
 | GET | `/api/metro/schedule` | Horário de funcionamento do dia |
 | GET | `/api/metro/trens/:estacao/:plataforma` | Próximos trens de uma plataforma |
+| GET | `/api/metro/trens/all` | Fallback HTTP global com previsões de todas as estações e plataformas para manter os trens no mapa quando o WebSocket cair |
 
 ### WebSocket do Metrô
 
@@ -31,6 +33,8 @@ Tópicos usados:
 - `metro:trains`: previsões de todas as plataformas, usadas para estimar a posição dos trens. Cada mensagem recebida tem `{ "topic": "metro:trains", "data": [{ "station": "CTL", "platform": "1", "lista": "minutos,servico,id,,,destino;...", "fetchedAt": "<ISO-8601>" }] }`.
 - `metro:schedule`: atualizações do horário de funcionamento do dia (`{ "topic": "metro:schedule", "data": [...] }`).
 
+Quando o WebSocket estiver desconectado e a aba visível, o cliente faz polling leve em `GET /api/metro/trens/all` (a cada 30 s) e normaliza o mapa `Record<stationCode, Record<platform_N, MetroTrainsResponse>>` para o mesmo formato usado pelo mapa.
+
 ## Ônibus
 
 | Método | Caminho | Uso no app |
@@ -41,7 +45,8 @@ Tópicos usados:
 | GET | `/routes/:routeId/vehicles` | Posições atuais da frota (usado quando o tempo real cai) |
 | POST | `/monitor/:routeId` | Pede ao servidor para acompanhar a linha |
 | GET | `/api/monitor/sse/:ids` | Posições ao vivo por SSE, para os IDs separados por vírgula |
-| GET | `/stops/:stopId/arrivals?routeId=` | Próximas chegadas em uma parada, ao vivo ou programadas |
+| GET | `/stops/:stopId/arrivals` | Painel multi-linha da parada: próximas chegadas de todas as linhas que passam no ponto |
+| GET | `/stops/:stopId/arrivals?routeId=` | Próximas chegadas de uma linha específica em uma parada, ao vivo ou programadas |
 
 Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes` e `tripId`. A interface classifica a posição pela idade do GPS e descarta as que passam de dois minutos.
 
@@ -69,16 +74,28 @@ A resposta usa `Content-Type: text/event-stream`. Cada evento JSON no campo `dat
   ```
   (ou erro associado ao `identifier`: `{ "identifier": "123", "error": "..." }`).
 
+## Ecossistema de mobilidade DF (camadas do mapa e proximidade)
+
+| Método | Caminho | Uso no app |
+|---|---|---|
+| GET | `/bikes/stations?availableOnly=1&docksOnly=1&electricOnly=1&lat=&lng=&radius=&limit=` | Estações Bike Brasília ao vivo (bikes comuns, elétricas, vagas livres e estado operacional), sem cache longo |
+| GET | `/bikes/racks?lat=&lng=&radius=&limit=` | Bicicletários públicos (DFTrans), com cache longo quando consultados globalmente |
+| GET | `/bikes/lanes?bbox=minLng,minLat,maxLng,maxLat` | Malha cicloviária do DF (IDE-DF) em GeoJSON `FeatureCollection` (`LineString` / `MultiLineString`) |
+| GET | `/services/sba?issuanceOnly=1&lat=&lng=&radius=&limit=` | Postos do Cartão Mobilidade (SBA) com flags `sellsCard` e `issuesCard` |
+| GET | `/transit/terminals?includeMetro=0&lat=&lng=&radius=&limit=` | Terminais rodoviários e estações BRT (`stationType`: `"R"`, `"B"`, `"M"`) |
+| GET | `/transit/integration-areas` | Polígonos das áreas de integração do DF (`Polygon` / `MultiPolygon`) |
+| GET | `/places/pois?category=health\|park\|market\|culture\|school&lat=&lng=&radius=&limit=` | Locais públicos de interesse no DF por categoria |
+
 ## Planejamento de viagem
 
 | Método | Caminho | Uso no app |
 |---|---|---|
 | GET | `/journeys/location-services` | Diz se a busca de endereços e as caminhadas pelas ruas estão ativas |
-| GET | `/journeys/places?q=` | Lugares, paradas e estações para a busca e para origem e destino |
-| GET | `/places/nearby?lat=&lng=&radius=&limit=&kinds=` | Paradas de ônibus e estações próximas |
-| POST | `/journeys` | Opções de viagem entre dois pontos, com limite de caminhada |
+| GET | `/journeys/places?q=` | Lugares, paradas, estações, terminais e locais públicos para busca e origem/destino |
+| GET | `/places/nearby?lat=&lng=&radius=&limit=&kinds=` | Pontos próximos filtráveis por `kinds` (`bus`, `metro`, `bike`, `rack`, `sba`, `terminal`, `poi`, `all`; padrão `bus,metro`) |
+| POST | `/journeys` | Opções de viagem entre dois pontos, com limite de caminhada e horário de partida opcional |
 
-O corpo de `POST /journeys` é `{ origin, destination, maxWalkMeters }` — incluindo `"cf-turnstile-response": "<token>"` quando o Cloudflare Turnstile estiver ativo —, onde origem e destino são lugares devolvidos por `/journeys/places` ou pontos escolhidos no mapa. Cada opção traz duração, horário de chegada, trocas, metros a pé, tarifa somada e os trechos (`walk`, `bus` ou `metro`) com seus traçados.
+O corpo de `POST /journeys` é `{ origin, destination, maxWalkMeters, departureAt? }` — incluindo `"cf-turnstile-response": "<token>"` quando o Cloudflare Turnstile estiver ativo —, onde origem e destino são lugares devolvidos por `/journeys/places` ou pontos escolhidos no mapa, e `departureAt` (ISO-8601 opcional) permite planejar a saída para outro horário. Cada opção traz duração, horário de chegada, trocas, metros a pé, tarifa somada e os trechos (`walk`, `bus` ou `metro`) com seus traçados.
 
 ## Viagem compartilhada
 
@@ -95,4 +112,4 @@ No fluxo SSE `GET /rides/:token/stream` (`Content-Type: text/event-stream`), cad
 
 ## Erros
 
-A API responde 400 para entradas inválidas, 401/403 para autorização ou verificação Turnstile inválida, 404 para linhas, paradas ou viagens desconhecidas, 408/429 para timeout ou limite de requisições e 503 quando um fornecedor está indisponível. O frontend não repete automaticamente erros 4xx permanentes (exceto 408 e 429) e, no caso dos ônibus, passa a consultar as posições periodicamente até o tempo real voltar.
+A API responde 400 para entradas inválidas, 401/403 para autorização ou verificação Turnstile inválida, 404 para linhas, paradas ou viagens desconhecidas, 408/429 para timeout ou limite de requisições e 503 quando um fornecedor está indisponível. O frontend não repete automaticamente erros 4xx permanentes (exceto 408 e 429) e, no caso dos ônibus e do metrô, passa a consultar as posições periodicamente por HTTP até o tempo real voltar.

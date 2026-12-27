@@ -167,6 +167,15 @@ export default function BottomSheet(props: BottomSheetProps) {
     },
     [onOpenStopBoard, setNearbyOpen],
   );
+  const focusNearbyLocation = useCallback(
+    (lat: number, lng: number) => {
+      if (!isDesktop) {
+        setNearbyOpen(false);
+      }
+      onFocusStopLocation?.(lat, lng);
+    },
+    [isDesktop, onFocusStopLocation, setNearbyOpen],
+  );
   const openNearbyStation = useCallback(
     (code: string, name: string) => { closePanel(); onOpenNearbyStation?.(code, name); },
     [closePanel, onOpenNearbyStation],
@@ -303,7 +312,14 @@ export default function BottomSheet(props: BottomSheetProps) {
             </div>
             {onOpenNearbyLine && onOpenNearbyStation && (
               <div className="mt-3">
-                <NearbyPanel hideHeading onOpenLine={openNearbyLine} onOpenStation={openNearbyStation} />
+                <NearbyPanel
+                  hideHeading
+                  onOpenLine={openNearbyLine}
+                  onOpenStation={openNearbyStation}
+                  onOpenStopBoard={onOpenStopBoard ? openSavedStopBoard : undefined}
+                  onFocusLocation={onFocusStopLocation ? focusNearbyLocation : undefined}
+                  onPlanToPlace={onPlanToPlace}
+                />
               </div>
             )}
           </div>

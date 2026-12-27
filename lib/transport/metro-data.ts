@@ -20,6 +20,7 @@ export type {
 
 export {
   normalizeMetroRealtime,
+  normalizeAllMetroTrainsHttp,
   parseActiveTrains,
   getMetroTrainsGeoJSON,
 } from "./metro-realtime.ts";
