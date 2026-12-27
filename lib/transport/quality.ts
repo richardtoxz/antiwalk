@@ -1,20 +1,65 @@
-import type { BusVehicle } from './types';
+import type { BusRouteDetailsResponse, BusVehicle } from "./types";
 
-export type PositionQuality = 'fresh' | 'stale' | 'expired' | 'unknown';
-export function positionQuality(vehicle: BusVehicle, now = Date.now()): PositionQuality {
+export type PositionQuality = "fresh" | "stale" | "expired" | "unknown";
+
+export interface CachedRouteEntry {
+  data: BusRouteDetailsResponse;
+  expiresAt: number;
+}
+
+export function positionQuality<T extends Pick<BusVehicle, "observedAt">>(
+  vehicle: T,
+  now = Date.now()
+): PositionQuality {
   const observed = vehicle.observedAt ? Date.parse(vehicle.observedAt) : NaN;
-  if (!Number.isFinite(observed) || observed > now + 60000) return 'unknown';
+  if (!Number.isFinite(observed) || observed > now + 60000) return "unknown";
   const age = Math.max(0, now - observed);
-  return age <= 45000 ? 'fresh' : age <= 120000 ? 'stale' : 'expired';
+  return age <= 45000 ? "fresh" : age <= 120000 ? "stale" : "expired";
 }
-export function positionAgeLabel(vehicle: BusVehicle, now = Date.now()): string {
-  if (positionQuality(vehicle, now) === 'unknown') return 'Horário da posição não confirmado';
-  const seconds = Math.max(0, Math.floor((now - Date.parse(vehicle.observedAt!)) / 1000));
-  return seconds < 60 ? `Posição recebida há ${seconds}s` : `Posição recebida há ${Math.floor(seconds / 60)} min`;
+
+export function positionAgeLabel<T extends Pick<BusVehicle, "observedAt">>(
+  vehicle: T,
+  now = Date.now()
+): string {
+  if (positionQuality(vehicle, now) === "unknown") {
+    return "Horário da posição não confirmado";
+  }
+  const seconds = Math.max(
+    0,
+    Math.floor((now - Date.parse(vehicle.observedAt!)) / 1000)
+  );
+  return seconds < 60
+    ? `Posição recebida há ${seconds}s`
+    : `Posição recebida há ${Math.floor(seconds / 60)} min`;
 }
-export function isUsableRouteCache(entry: unknown, now = Date.now()): boolean {
-  if (!entry || typeof entry !== 'object') return false;
-  const cached = entry as { expiresAt?: number; data?: { route?: { routeId?: number }; trips?: unknown[] } };
-  return typeof cached.expiresAt === 'number' && Number.isFinite(cached.expiresAt) && cached.expiresAt > now
-    && Number.isSafeInteger(cached.data?.route?.routeId) && Array.isArray(cached.data?.trips);
+
+export function isUsableRouteDetails(
+  data: unknown
+): data is BusRouteDetailsResponse {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+  const candidate = data as {
+    route?: { routeId?: unknown };
+    trips?: unknown;
+    directions?: unknown;
+  };
+  return (
+    typeof candidate.route?.routeId === "number" &&
+    Number.isSafeInteger(candidate.route.routeId) &&
+    Array.isArray(candidate.trips) &&
+    Array.isArray(candidate.directions)
+  );
+}
+
+export function isUsableRouteCache(
+  entry: unknown,
+  now = Date.now()
+): entry is CachedRouteEntry {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+  const cached = entry as { expiresAt?: unknown; data?: unknown };
+  return (
+    typeof cached.expiresAt === "number" &&
+    Number.isFinite(cached.expiresAt) &&
+    cached.expiresAt > now &&
+    isUsableRouteDetails(cached.data)
+  );
 }
