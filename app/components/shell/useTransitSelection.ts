@@ -1,0 +1,561 @@
+"use client";
+
+import { useCallback, useReducer } from "react";
+import type { LinkTarget } from "@/lib/navigation/share-link";
+import type { SavedPlaceSlot } from "@/lib/navigation/saved-places";
+import type { JourneyOption, Place } from "@/lib/transport/journeys";
+import type { OwnRide } from "@/lib/transport/rides";
+import type { BusRouteDetailsResponse, MetroStation, SearchSelection } from "@/lib/transport/types";
+import type { NavTab } from "../BottomNav";
+
+export type PickingTarget = "origin" | "destination" | "saved-home" | "saved-work";
+
+export interface TransitSelectionState {
+  hydratedFromUrl: boolean;
+  selectedLines: string[];
+  focusedLine: string | null;
+  lineDirections: Record<string, number>;
+  selectedStationCode: string | null;
+  selectedPlatform: string | null;
+  selectedStopId: number | null;
+  routeOverrides: Record<string, number>;
+  activeTab: NavTab;
+  nearbyOpen: boolean;
+  plannerOpen: boolean;
+  plannerMounted: boolean;
+  origin: Place | null;
+  destination: Place | null;
+  autoPlanKey: number;
+  picking: PickingTarget | null;
+  journey: JourneyOption | null;
+}
+
+export type TransitSelectionAction =
+  | {
+      type: "HYDRATE_FROM_URL";
+      target: LinkTarget;
+      openPlanner: boolean;
+      ride: OwnRide | null;
+    }
+  | { type: "SELECT_RESULT"; result: SearchSelection; stopId?: number | null }
+  | { type: "SELECT_STATION_CODE"; code: string | null }
+  | { type: "SELECT_FOCUSED_LINE"; line: string | null }
+  | { type: "REMOVE_LINE"; line: string }
+  | { type: "CHANGE_LINE_DIRECTION"; line: string; directionId: number }
+  | { type: "SELECT_PLATFORM"; platform: string | null }
+  | { type: "SELECT_STOP"; stopId: number | null; lineShortName?: string }
+  | { type: "SELECT_JOURNEY"; option: JourneyOption }
+  | { type: "CLEAR_JOURNEY" }
+  | { type: "OPEN_PLANNER_TO"; destination: Place }
+  | { type: "SET_PLANNER_OPEN"; open: boolean }
+  | { type: "SET_ORIGIN"; place: Place | null }
+  | { type: "SET_DESTINATION"; place: Place | null }
+  | { type: "START_PICKING"; target: PickingTarget }
+  | { type: "CANCEL_PICKING" }
+  | { type: "COMPLETE_PICKING"; place: Place }
+  | { type: "SELECT_NAV_TAB"; tab: NavTab }
+  | { type: "SET_ACTIVE_TAB"; tab: NavTab }
+  | { type: "SET_NEARBY_OPEN"; open: boolean };
+
+export const INITIAL_TRANSIT_SELECTION_STATE: TransitSelectionState = {
+  hydratedFromUrl: false,
+  selectedLines: [],
+  focusedLine: null,
+  lineDirections: {},
+  selectedStationCode: null,
+  selectedPlatform: null,
+  selectedStopId: null,
+  routeOverrides: {},
+  activeTab: "explore",
+  nearbyOpen: false,
+  plannerOpen: false,
+  plannerMounted: false,
+  origin: null,
+  destination: null,
+  autoPlanKey: 0,
+  picking: null,
+  journey: null,
+};
+
+function parseValidRouteId(raw: number | string | undefined | null): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+export function transitSelectionReducer(
+  state: TransitSelectionState,
+  action: TransitSelectionAction,
+): TransitSelectionState {
+  switch (action.type) {
+    case "HYDRATE_FROM_URL": {
+      if (state.hydratedFromUrl) return state;
+      const next: TransitSelectionState = {
+        ...state,
+        hydratedFromUrl: true,
+        plannerOpen: action.openPlanner || state.plannerOpen,
+        plannerMounted: action.openPlanner || state.plannerMounted,
+      };
+      if (action.target.line) {
+        const line = action.target.line;
+        next.selectedLines = state.selectedLines.includes(line)
+          ? state.selectedLines
+          : [...state.selectedLines, line];
+        next.focusedLine = line;
+        next.lineDirections = {
+          ...state.lineDirections,
+          [line]: action.target.direction ?? state.lineDirections[line] ?? 0,
+        };
+      } else if (action.target.station) {
+        next.selectedStationCode = action.target.station;
+        next.focusedLine = null;
+        next.selectedPlatform = null;
+      } else if (action.ride) {
+        const line = action.ride.line;
+        next.selectedLines = state.selectedLines.includes(line)
+          ? state.selectedLines
+          : [...state.selectedLines, line];
+        next.focusedLine = line;
+        next.lineDirections = {
+          ...state.lineDirections,
+          [line]: action.ride.directionId,
+        };
+      }
+      return next;
+    }
+
+    case "SELECT_RESULT": {
+      const base: TransitSelectionState = {
+        ...state,
+        selectedStopId: action.stopId ?? null,
+        nearbyOpen: false,
+        activeTab: "explore",
+        plannerOpen: false,
+        picking: null,
+      };
+      if (action.result.type === "station") {
+        const changedStation = state.selectedStationCode !== action.result.stationCode;
+        return {
+          ...base,
+          selectedStationCode: action.result.stationCode,
+          focusedLine: null,
+          selectedPlatform: changedStation ? null : state.selectedPlatform,
+        };
+      }
+      const line = action.result.shortName;
+      const selectedLines = state.selectedLines.includes(line)
+        ? state.selectedLines
+        : [...state.selectedLines, line];
+      const lineDirections =
+        state.lineDirections[line] !== undefined
+          ? state.lineDirections
+          : { ...state.lineDirections, [line]: 0 };
+      return {
+        ...base,
+        selectedLines,
+        focusedLine: line,
+        lineDirections,
+      };
+    }
+
+    case "SELECT_STATION_CODE": {
+      if (action.code === null) {
+        // Closing station automatically refocuses the most recently selected bus line (prevents zombie lines).
+        const nextFocused =
+          state.focusedLine !== null
+            ? state.focusedLine
+            : state.selectedLines.length > 0
+              ? state.selectedLines[state.selectedLines.length - 1]
+              : null;
+        return {
+          ...state,
+          selectedStationCode: null,
+          selectedPlatform: null,
+          focusedLine: nextFocused,
+        };
+      }
+      const changedStation = state.selectedStationCode !== action.code;
+      return {
+        ...state,
+        selectedStationCode: action.code,
+        selectedPlatform: changedStation ? null : state.selectedPlatform,
+        focusedLine: null,
+        activeTab: "explore",
+        nearbyOpen: false,
+      };
+    }
+
+    case "SELECT_FOCUSED_LINE": {
+      if (action.line === state.focusedLine) return state;
+      return {
+        ...state,
+        focusedLine: action.line,
+        selectedStopId: null,
+      };
+    }
+
+    case "REMOVE_LINE": {
+      const remaining = state.selectedLines.filter((l) => l !== action.line);
+      const nextDirections = { ...state.lineDirections };
+      delete nextDirections[action.line];
+      const nextOverrides = { ...state.routeOverrides };
+      delete nextOverrides[action.line];
+      const removedFocused = state.focusedLine === action.line;
+      return {
+        ...state,
+        selectedLines: remaining,
+        lineDirections: nextDirections,
+        routeOverrides: nextOverrides,
+        focusedLine: removedFocused
+          ? remaining.length > 0
+            ? remaining[remaining.length - 1]
+            : null
+          : state.focusedLine,
+        selectedStopId: removedFocused ? null : state.selectedStopId,
+      };
+    }
+
+    case "CHANGE_LINE_DIRECTION": {
+      if (state.lineDirections[action.line] === action.directionId) return state;
+      return {
+        ...state,
+        lineDirections: {
+          ...state.lineDirections,
+          [action.line]: action.directionId,
+        },
+        selectedStopId: action.line === state.focusedLine ? null : state.selectedStopId,
+      };
+    }
+
+    case "SELECT_PLATFORM": {
+      return { ...state, selectedPlatform: action.platform };
+    }
+
+    case "SELECT_STOP": {
+      if (action.lineShortName) {
+        const line = action.lineShortName;
+        const selectedLines = state.selectedLines.includes(line)
+          ? state.selectedLines
+          : [...state.selectedLines, line];
+        return {
+          ...state,
+          selectedLines,
+          focusedLine: line,
+          selectedStopId: action.stopId,
+          activeTab: "explore",
+          nearbyOpen: false,
+        };
+      }
+      return { ...state, selectedStopId: action.stopId };
+    }
+
+    case "SELECT_JOURNEY": {
+      const busLegs = action.option.legs.filter(
+        (leg): leg is typeof leg & { line: string } =>
+          leg.mode === "bus" && typeof leg.line === "string" && leg.line.trim().length > 0,
+      );
+      const nextLines = [...new Set(busLegs.map((leg) => leg.line.trim()))];
+      const nextOverrides: Record<string, number> = {};
+      const nextDirections: Record<string, number> = {};
+
+      for (const leg of busLegs) {
+        const line = leg.line.trim();
+        const routeId = parseValidRouteId(leg.routeId);
+        if (routeId !== null) {
+          nextOverrides[line] = routeId;
+        }
+        nextDirections[line] = leg.directionId ?? 0;
+      }
+
+      const metroLeg = action.option.legs.find((leg) => leg.mode === "metro");
+      const rawMetroCode = metroLeg?.from.id?.startsWith("metro:")
+        ? metroLeg.from.id.split(":")[1]?.trim().toUpperCase()
+        : "";
+      const nextStationCode = rawMetroCode || null;
+
+      return {
+        ...state,
+        journey: action.option,
+        plannerOpen: false,
+        nearbyOpen: false,
+        picking: null,
+        activeTab: "explore",
+        selectedLines: nextLines,
+        routeOverrides: nextOverrides,
+        lineDirections: nextDirections,
+        focusedLine: nextLines[0] ?? null,
+        selectedStationCode: nextStationCode,
+        selectedPlatform: null,
+        selectedStopId: null,
+      };
+    }
+
+    case "CLEAR_JOURNEY": {
+      return { ...state, journey: null };
+    }
+
+    case "OPEN_PLANNER_TO": {
+      return {
+        ...state,
+        destination: action.destination,
+        autoPlanKey: state.autoPlanKey + 1,
+        plannerOpen: true,
+        plannerMounted: true,
+        nearbyOpen: false,
+        picking: null,
+      };
+    }
+
+    case "SET_PLANNER_OPEN": {
+      return {
+        ...state,
+        plannerOpen: action.open,
+        plannerMounted: state.plannerMounted || action.open,
+        picking: action.open ? null : state.picking,
+      };
+    }
+
+    case "SET_ORIGIN": {
+      return { ...state, origin: action.place };
+    }
+
+    case "SET_DESTINATION": {
+      return { ...state, destination: action.place };
+    }
+
+    case "START_PICKING": {
+      return {
+        ...state,
+        picking: action.target,
+        plannerOpen: false,
+        nearbyOpen: false,
+        activeTab:
+          action.target === "saved-home" || action.target === "saved-work"
+            ? "explore"
+            : state.activeTab,
+      };
+    }
+
+    case "CANCEL_PICKING": {
+      if (state.picking === "origin" || state.picking === "destination") {
+        return {
+          ...state,
+          picking: null,
+          plannerOpen: true,
+          plannerMounted: true,
+        };
+      }
+      if (state.picking === "saved-home" || state.picking === "saved-work") {
+        return {
+          ...state,
+          picking: null,
+          activeTab: "saved",
+        };
+      }
+      return { ...state, picking: null };
+    }
+
+    case "COMPLETE_PICKING": {
+      if (state.picking === "origin") {
+        return {
+          ...state,
+          origin: action.place,
+          picking: null,
+          plannerOpen: true,
+          plannerMounted: true,
+        };
+      }
+      if (state.picking === "destination") {
+        return {
+          ...state,
+          destination: action.place,
+          picking: null,
+          plannerOpen: true,
+          plannerMounted: true,
+        };
+      }
+      if (state.picking === "saved-home" || state.picking === "saved-work") {
+        return {
+          ...state,
+          picking: null,
+          activeTab: "saved",
+        };
+      }
+      return { ...state, picking: null };
+    }
+
+    case "SELECT_NAV_TAB": {
+      return {
+        ...state,
+        plannerOpen: false,
+        picking: null,
+        nearbyOpen: false,
+        activeTab: state.activeTab === action.tab && action.tab !== "explore" ? "explore" : action.tab,
+      };
+    }
+
+    case "SET_ACTIVE_TAB": {
+      return { ...state, activeTab: action.tab };
+    }
+
+    case "SET_NEARBY_OPEN": {
+      return { ...state, nearbyOpen: action.open };
+    }
+
+    default:
+      return state;
+  }
+}
+
+/** Derives a valid platform key from station metadata without needing a setState effect. */
+export function resolveEffectivePlatform(
+  station: MetroStation | undefined,
+  selectedPlatform: string | null,
+): string | null {
+  if (!station) return null;
+  const platforms = Object.keys(station.plataformas ?? {});
+  if (platforms.length === 0) return null;
+  if (selectedPlatform && platforms.includes(selectedPlatform)) return selectedPlatform;
+  return platforms[0] ?? null;
+}
+
+/** Derives valid direction IDs per selected line without needing a setState effect. */
+export function resolveEffectiveDirections(
+  selectedLines: string[],
+  lineDirections: Record<string, number>,
+  activeBusRoutesData: Record<string, BusRouteDetailsResponse>,
+): Record<string, number> {
+  const resolved: Record<string, number> = {};
+  for (const line of selectedLines) {
+    const stored = lineDirections[line];
+    const directions = activeBusRoutesData[line]?.directions;
+    if (directions && directions.length > 0) {
+      const isValid = stored !== undefined && directions.some((d) => d.directionId === stored);
+      resolved[line] = isValid ? stored : directions[0].directionId;
+    } else {
+      resolved[line] = stored ?? 0;
+    }
+  }
+  return resolved;
+}
+
+export function useTransitSelection() {
+  const [state, dispatch] = useReducer(transitSelectionReducer, INITIAL_TRANSIT_SELECTION_STATE);
+
+  const hydrateFromUrl = useCallback(
+    (payload: { target: LinkTarget; openPlanner: boolean; ride: OwnRide | null }) => {
+      dispatch({ type: "HYDRATE_FROM_URL", ...payload });
+    },
+    [],
+  );
+
+  const selectResult = useCallback((result: SearchSelection, stopId?: number | null) => {
+    dispatch({ type: "SELECT_RESULT", result, stopId });
+  }, []);
+
+  const selectStationCode = useCallback((code: string | null) => {
+    dispatch({ type: "SELECT_STATION_CODE", code });
+  }, []);
+
+  const selectFocusedLine = useCallback((line: string | null) => {
+    dispatch({ type: "SELECT_FOCUSED_LINE", line });
+  }, []);
+
+  const removeLine = useCallback((line: string) => {
+    dispatch({ type: "REMOVE_LINE", line });
+  }, []);
+
+  const changeLineDirection = useCallback((line: string, directionId: number) => {
+    dispatch({ type: "CHANGE_LINE_DIRECTION", line, directionId });
+  }, []);
+
+  const selectPlatform = useCallback((platform: string | null) => {
+    dispatch({ type: "SELECT_PLATFORM", platform });
+  }, []);
+
+  const selectStop = useCallback((stopId: number | null, lineShortName?: string) => {
+    dispatch({ type: "SELECT_STOP", stopId, lineShortName });
+  }, []);
+
+  const selectJourney = useCallback((option: JourneyOption) => {
+    dispatch({ type: "SELECT_JOURNEY", option });
+  }, []);
+
+  const clearJourney = useCallback(() => {
+    dispatch({ type: "CLEAR_JOURNEY" });
+  }, []);
+
+  const openPlannerTo = useCallback((destination: Place) => {
+    dispatch({ type: "OPEN_PLANNER_TO", destination });
+  }, []);
+
+  const setPlannerOpen = useCallback((open: boolean) => {
+    dispatch({ type: "SET_PLANNER_OPEN", open });
+  }, []);
+
+  const closePlanner = useCallback(() => {
+    dispatch({ type: "SET_PLANNER_OPEN", open: false });
+  }, []);
+
+  const setOrigin = useCallback((place: Place | null) => {
+    dispatch({ type: "SET_ORIGIN", place });
+  }, []);
+
+  const setDestination = useCallback((place: Place | null) => {
+    dispatch({ type: "SET_DESTINATION", place });
+  }, []);
+
+  const startPicking = useCallback((target: PickingTarget) => {
+    dispatch({ type: "START_PICKING", target });
+  }, []);
+
+  const startPickingSavedPlace = useCallback((slot: SavedPlaceSlot) => {
+    dispatch({ type: "START_PICKING", target: slot === "home" ? "saved-home" : "saved-work" });
+  }, []);
+
+  const cancelPicking = useCallback(() => {
+    dispatch({ type: "CANCEL_PICKING" });
+  }, []);
+
+  const completePicking = useCallback((place: Place) => {
+    dispatch({ type: "COMPLETE_PICKING", place });
+  }, []);
+
+  const selectNavTab = useCallback((tab: NavTab) => {
+    dispatch({ type: "SELECT_NAV_TAB", tab });
+  }, []);
+
+  const setActiveTab = useCallback((tab: NavTab) => {
+    dispatch({ type: "SET_ACTIVE_TAB", tab });
+  }, []);
+
+  const setNearbyOpen = useCallback((open: boolean) => {
+    dispatch({ type: "SET_NEARBY_OPEN", open });
+  }, []);
+
+  return {
+    state,
+    hydrateFromUrl,
+    selectResult,
+    selectStationCode,
+    selectFocusedLine,
+    removeLine,
+    changeLineDirection,
+    selectPlatform,
+    selectStop,
+    selectJourney,
+    clearJourney,
+    openPlannerTo,
+    setPlannerOpen,
+    closePlanner,
+    setOrigin,
+    setDestination,
+    startPicking,
+    startPickingSavedPlace,
+    cancelPicking,
+    completePicking,
+    selectNavTab,
+    setActiveTab,
+    setNearbyOpen,
+  };
+}
