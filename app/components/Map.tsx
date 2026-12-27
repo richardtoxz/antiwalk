@@ -16,11 +16,19 @@ import { buildMapStyle, mapTilesAbsoluteUrl } from "@/lib/map/style";
 import { BUS_ICON_PREFIX, drawBusIcon } from "@/lib/map/bus-icon";
 import { useTheme } from "./ThemeProvider";
 
-
 // Lets MapLibre read tiles straight from a PMTiles archive with range requests.
-let pmtilesRegistered = false;
+let registeredPmtilesUrl: string | null = null;
+
+function unregisterPmtiles() {
+  if (!registeredPmtilesUrl) return;
+  maplibregl.removeProtocol("pmtiles");
+  registeredPmtilesUrl = null;
+}
+
 function registerPmtiles() {
-  if (pmtilesRegistered) return;
+  const url = mapTilesAbsoluteUrl();
+  if (registeredPmtilesUrl === url) return;
+  unregisterPmtiles();
   const protocol = new Protocol();
   // Map areas already seen are kept on the device, so the map still draws without a connection.
   const storeReady = createIndexedDbByteStore().catch(() => null);
@@ -29,26 +37,42 @@ function registerPmtiles() {
     set: async (key, value) => { await (await storeReady)?.set(key, value); },
     clear: async () => { await (await storeReady)?.clear(); },
   };
-  const url = mapTilesAbsoluteUrl();
   protocol.add(new PMTiles(new CachedSource(url, store)));
   maplibregl.addProtocol("pmtiles", protocol.tile);
-  pmtilesRegistered = true;
+  registeredPmtilesUrl = url;
+}
+
+const hmr = (import.meta as ImportMeta & { hot?: { dispose(callback: () => void): void } }).hot;
+if (hmr) {
+  hmr.dispose(() => {
+    unregisterPmtiles();
+  });
 }
 
 interface MapProps {
   onMapReady?: (map: maplibregl.Map) => void;
+  onMapDestroy?: () => void;
 }
 
-export default function Map({ onMapReady }: MapProps) {
+export default function Map({ onMapReady, onMapDestroy }: MapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const { resolvedTheme } = useTheme();
   const themeRef = useRef(resolvedTheme);
   const readyRef = useRef(onMapReady);
+  const destroyRef = useRef(onMapDestroy);
+
   useEffect(() => {
     themeRef.current = resolvedTheme;
+  }, [resolvedTheme]);
+
+  useEffect(() => {
     readyRef.current = onMapReady;
-  });
+  }, [onMapReady]);
+
+  useEffect(() => {
+    destroyRef.current = onMapDestroy;
+  }, [onMapDestroy]);
 
   const currentThemeRef = useRef(resolvedTheme);
 
@@ -79,7 +103,9 @@ export default function Map({ onMapReady }: MapProps) {
     });
 
     // Development-only handle for inspecting the map from the browser console.
-    if (import.meta.env.DEV) (window as unknown as { __antiwalkMap?: maplibregl.Map }).__antiwalkMap = map.current;
+    if (import.meta.env.DEV) {
+      (window as unknown as { __antiwalkMap?: maplibregl.Map }).__antiwalkMap = map.current;
+    }
 
     map.current.on("styleimagemissing", (event) => {
       if (!map.current || map.current.hasImage(event.id)) {
@@ -109,7 +135,7 @@ export default function Map({ onMapReady }: MapProps) {
         showCompass: false,
         visualizePitch: false,
       }),
-      "bottom-right"
+      "bottom-right",
     );
 
     // Add geolocation control
@@ -120,7 +146,7 @@ export default function Map({ onMapReady }: MapProps) {
         },
         trackUserLocation: true,
       }),
-      "bottom-right"
+      "bottom-right",
     );
 
     // Attribution control in a better position
@@ -128,19 +154,13 @@ export default function Map({ onMapReady }: MapProps) {
       new maplibregl.AttributionControl({
         compact: true,
       }),
-      "bottom-left"
+      "bottom-left",
     );
 
     map.current.on("load", () => {
-      console.log("[Map] Map 'load' event fired. Style is loaded:", map.current?.isStyleLoaded());
       if (readyRef.current && map.current) {
-        console.log("[Map] Calling onMapReady");
         readyRef.current(map.current);
       }
-    });
-
-    map.current.on("style.load", () => {
-      console.log("[Map] Style loaded event fired. Style URL:", map.current?.getStyle()?.name || "unknown");
     });
   }, []);
 
@@ -148,9 +168,17 @@ export default function Map({ onMapReady }: MapProps) {
     initializeMap();
 
     return () => {
-      console.log("[Map] Cleaning up map instance");
-      map.current?.remove();
+      const instance = map.current;
       map.current = null;
+      if (import.meta.env.DEV) {
+        const debugWindow = window as unknown as { __antiwalkMap?: maplibregl.Map };
+        if (debugWindow.__antiwalkMap === instance) debugWindow.__antiwalkMap = undefined;
+      }
+      try {
+        instance?.remove();
+      } finally {
+        destroyRef.current?.();
+      }
     };
   }, [initializeMap]);
 
@@ -167,10 +195,9 @@ export default function Map({ onMapReady }: MapProps) {
   return (
     <div
       ref={mapContainer}
-      className="w-full h-full min-h-dvh touch-pan-x touch-pan-y"
+      className="w-full h-full min-h-dvh"
       role="application"
       aria-label="Mapa interativo de transporte público"
-      tabIndex={0}
     />
   );
 }
