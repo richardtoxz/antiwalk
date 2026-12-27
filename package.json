@@ -54,5 +54,10 @@
   "type": "module",
   "engines": {
     "node": ">=22.18"
+  },
+  "overrides": {
+    "satori": {
+      "fflate": "0.7.5"
+    }
   }
 }
