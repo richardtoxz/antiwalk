@@ -1,18 +1,58 @@
 import { fetchEventSource } from "@microsoft/fetch-event-source";
-import { BACKEND_BASE_URL } from "./config";
+import { BACKEND_BASE_URL } from "./config.ts";
+import { reportReachable, reportUnreachable } from "./connection.ts";
 
 export type SseMessageListener = (payload: unknown) => void;
 export type FallbackChangeListener = (isFallback: boolean) => void;
 
-class SseTransportClient {
+export interface SseClientOptions {
+  baseUrl?: string;
+  eventSourceFn?: typeof fetchEventSource;
+  random?: () => number;
+}
+
+class SseHttpError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "SseHttpError";
+    this.status = status;
+  }
+}
+
+function isPermanentClientStatus(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+function normalizeRouteIds(routeIds: number[]): number[] {
+  const unique = new Set<number>();
+  for (const id of routeIds) {
+    if (Number.isSafeInteger(id) && id > 0) {
+      unique.add(id);
+    }
+  }
+  return Array.from(unique).sort((a, b) => a - b);
+}
+
+export class SseTransportClient {
   private activeRouteIds: number[] = [];
   private abortController: AbortController | null = null;
   private isFallbackState = false;
   private failureCount = 0;
-  private reconnectTimer: number | null = null;
-  
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
   private messageListeners = new Set<SseMessageListener>();
   private fallbackListeners = new Set<FallbackChangeListener>();
+  private readonly baseUrl: string;
+  private readonly customEventSourceFn?: typeof fetchEventSource;
+  private readonly random: () => number;
+
+  constructor(options: SseClientOptions = {}) {
+    this.baseUrl = options.baseUrl ?? BACKEND_BASE_URL;
+    this.customEventSourceFn = options.eventSourceFn;
+    this.random = options.random ?? Math.random;
+  }
 
   subscribe(listener: SseMessageListener): () => void {
     this.messageListeners.add(listener);
@@ -33,113 +73,155 @@ class SseTransportClient {
     return this.isFallbackState;
   }
 
-  private setFallback(value: boolean) {
+  private setFallback(value: boolean): void {
     if (this.isFallbackState !== value) {
       this.isFallbackState = value;
-      this.fallbackListeners.forEach((listener) => listener(value));
+      for (const listener of [...this.fallbackListeners]) {
+        try {
+          listener(value);
+        } catch {
+          // Isolate listener errors.
+        }
+      }
     }
   }
 
   setMonitoredRoutes(routeIds: number[]): void {
-    const sortedNew = [...routeIds].sort().join(",");
-    const sortedOld = [...this.activeRouteIds].sort().join(",");
+    const normalized = normalizeRouteIds(routeIds);
+    const nextKey = normalized.join(",");
+    const prevKey = this.activeRouteIds.join(",");
 
-    if (sortedNew === sortedOld) {
+    if (nextKey === prevKey) {
       return;
     }
 
-    this.activeRouteIds = [...routeIds];
+    this.activeRouteIds = normalized;
+    this.failureCount = 0;
+    this.setFallback(false);
     this.disconnect();
 
-    if (routeIds.length > 0) {
-      this.failureCount = 0; // Reset failure count on explicit route change
+    if (normalized.length > 0) {
       this.connect();
     }
   }
 
   private connect(): void {
-    if (typeof window === "undefined" || this.activeRouteIds.length === 0) {
+    if (this.activeRouteIds.length === 0) {
+      return;
+    }
+    if (!this.customEventSourceFn && typeof window === "undefined") {
       return;
     }
 
     this.disconnectOnlyConnection();
 
-    this.abortController = new AbortController();
-    const currentSignal = this.abortController.signal;
+    const controller = new AbortController();
+    this.abortController = controller;
+    const currentSignal = controller.signal;
     const routeIdsStr = this.activeRouteIds.join(",");
-    const url = `${BACKEND_BASE_URL}/api/monitor/sse/${routeIdsStr}`;
+    const url = `${this.baseUrl}/api/monitor/sse/${routeIdsStr}`;
+    const eventSource = this.customEventSourceFn ?? fetchEventSource;
 
-    console.log(`[SSE] Connecting to ${url}...`);
-
-    fetchEventSource(url, {
+    void eventSource(url, {
       method: "GET",
       signal: currentSignal,
       openWhenHidden: false,
-      async onopen(response) {
-        if (response.ok && response.headers.get("content-type")?.includes("text/event-stream")) {
-          console.log("[SSE] Connection established successfully");
+      onopen: async (response) => {
+        if (currentSignal.aborted) return;
+
+        if (response.status < 500) {
+          reportReachable();
+        }
+
+        if (
+          response.ok &&
+          response.headers.get("content-type")?.includes("text/event-stream")
+        ) {
+          this.failureCount = 0;
+          this.setFallback(false);
           return;
         }
-        throw new Error(`SSE handshaking failed with status ${response.status}`);
+
+        throw new SseHttpError(
+          `SSE handshaking failed with status ${response.status}`,
+          response.status
+        );
       },
       onmessage: (msg) => {
         if (currentSignal.aborted) return;
-        
+
         if (this.failureCount > 0) {
-          console.log("[SSE] Message received. Resetting failure count.");
           this.failureCount = 0;
         }
         this.setFallback(false);
 
+        if (!msg.data) return;
+
+        let payload: unknown;
         try {
-          if (msg.data) {
-            const payload = JSON.parse(msg.data);
-            this.messageListeners.forEach((listener) => listener(payload));
+          payload = JSON.parse(msg.data);
+        } catch {
+          return;
+        }
+
+        for (const listener of [...this.messageListeners]) {
+          try {
+            listener(payload);
+          } catch {
+            // Isolate listener errors so other subscribers still receive updates.
           }
-        } catch (err) {
-          console.error("[SSE] Failed to parse message:", err);
         }
       },
       onclose: () => {
         if (currentSignal.aborted) return;
-        console.warn("[SSE] Server closed connection unexpectedly.");
         this.handleConnectionFailure();
       },
       onerror: (err) => {
-        if (currentSignal.aborted) return;
-        console.error("[SSE] Connection error:", err);
+        if (currentSignal.aborted) {
+          throw err;
+        }
+        if (err instanceof TypeError) {
+          reportUnreachable();
+        }
+        if (err instanceof SseHttpError && isPermanentClientStatus(err.status)) {
+          this.disconnect();
+          throw err;
+        }
         this.handleConnectionFailure();
         throw err;
       },
-    }).catch((err) => {
-      if (!currentSignal.aborted) {
-        console.error("[SSE] fetchEventSource promise rejected:", err);
-      }
+    }).catch(() => {
+      // Handled via onerror / reconnect scheduling.
     });
   }
 
   private handleConnectionFailure(): void {
+    if (this.activeRouteIds.length === 0) {
+      return;
+    }
+
     this.failureCount += 1;
-    console.warn(`[SSE] Connection failure count: ${this.failureCount}`);
 
     if (this.failureCount >= 3) {
-      console.warn("[SSE] 3 consecutive failures. Switching to fallback polling mode.");
       this.setFallback(true);
     }
 
-    if (this.reconnectTimer) {
-      window.clearTimeout(this.reconnectTimer);
+    if (this.reconnectTimer !== null) {
+      globalThis.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
 
     const baseDelay = 1000;
     const maxDelay = 16000;
-    const expDelay = Math.min(maxDelay, baseDelay * Math.pow(2, this.failureCount));
-    const jitter = Math.random() * 1000;
+    const expDelay = Math.min(maxDelay, baseDelay * 2 ** this.failureCount);
+    const jitter = this.random() * 1000;
     const reconnectDelay = expDelay + jitter;
 
-    console.log(`[SSE] Reconnecting in ${Math.round(reconnectDelay)}ms...`);
-    this.reconnectTimer = window.setTimeout(() => {
-      this.connect();
+    this.reconnectTimer = globalThis.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.activeRouteIds.length > 0) {
+        this.connect();
+      }
     }, reconnectDelay);
   }
 
@@ -152,8 +234,8 @@ class SseTransportClient {
 
   disconnect(): void {
     this.disconnectOnlyConnection();
-    if (this.reconnectTimer) {
-      window.clearTimeout(this.reconnectTimer);
+    if (this.reconnectTimer !== null) {
+      globalThis.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
   }
