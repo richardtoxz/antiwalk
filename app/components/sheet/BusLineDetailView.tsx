@@ -1,10 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertCircle, Check, ChevronDown, Share2, Star } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { AlertCircle, AlertTriangle, Bus, Check, ChevronDown, Clock, LayoutList, Share2, Star } from "lucide-react";
+import type { LngLat } from "@/lib/geo/route-geometry";
+import {
+  readFavoriteStops,
+  readFavoriteStopsOnServer,
+  subscribeFavoriteStops,
+  toggleFavoriteStop,
+  type FavoriteStop,
+} from "@/lib/navigation/favorite-stops";
 import { lineSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
 import { positionQuality } from "@/lib/transport/quality";
 import type { BusDataStatus } from "@/lib/transport/realtime";
+import {
+  analyzeLineHeadway,
+  projectVehiclesOntoStops,
+  stopsAwayFrom,
+  type ProjectedVehicle,
+} from "@/lib/transport/stop-board";
 import type { BusRouteDetailsResponse, BusVehicle, SearchSelection } from "@/lib/transport/types";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -44,6 +58,14 @@ const DATA_LABELS: Record<string, string> = {
   unavailable: "Dados ao vivo indisponíveis agora",
   empty: "Nenhum ônibus no mapa para este sentido agora",
 };
+
+function formatDistanceCompact(meters: number): string {
+  if (!Number.isFinite(meters) || meters <= 120) return "Chegando";
+  if (meters >= 1000) {
+    return `${(meters / 1000).toFixed(1).replace(".", ",")} km da próx.`;
+  }
+  return `${Math.max(50, Math.round(meters / 10) * 10)} m da próx.`;
+}
 
 function BusLoadingSkeleton() {
   return (
@@ -85,6 +107,8 @@ export interface BusLineDetailViewProps {
   isFavorite: boolean;
   onToggleFavorite?: (item: SearchSelection) => ToggleFavoriteResult | void;
   onShare?: () => Promise<"shared" | "copied" | "failed">;
+  routeLine?: LngLat[];
+  onOpenStopBoard?: (stop: FavoriteStop) => void;
   now?: number;
 }
 
@@ -108,10 +132,17 @@ export default function BusLineDetailView({
   isFavorite,
   onToggleFavorite,
   onShare,
+  routeLine,
+  onOpenStopBoard,
   now: nowProp,
 }: BusLineDetailViewProps) {
   const clockNow = useVisibleClock();
   const now = nowProp ?? clockNow;
+  const favoriteStops = useSyncExternalStore(
+    subscribeFavoriteStops,
+    readFavoriteStops,
+    readFavoriteStopsOnServer,
+  );
   const { message: actionStatus, announce: announceStatus } = useTransientStatus();
   const [expandedStopsKey, setExpandedStopsKey] = useState<string | null>(null);
 
@@ -133,11 +164,53 @@ export default function BusLineDetailView({
   }, [selectedStopId]);
 
   const currentDirection = currentRouteData?.directions.find((d) => d.directionId === currentDirectionId);
-  const routeStops = currentDirection?.tripDetails.stops ?? [];
+  const routeStops = useMemo(
+    () => currentDirection?.tripDetails.stops ?? [],
+    [currentDirection],
+  );
+  const effectiveRouteLine = useMemo<LngLat[]>(() => {
+    if (routeLine && routeLine.length >= 2) return routeLine;
+    const coords = currentDirection?.tripDetails.coordinates;
+    if (!coords || coords.length < 2) return [];
+    return coords.map(([lat, lng]) => [lng, lat] as LngLat);
+  }, [routeLine, currentDirection]);
 
   const rawRouteColor = currentRouteData?.route.color;
   const hasRouteColor = Boolean(rawRouteColor && HEX_COLOR_RE.test(rawRouteColor));
   const lineAccentColor = hasRouteColor ? rawRouteColor! : "var(--muted)";
+  const lineBadgeBg = hasRouteColor ? rawRouteColor! : "var(--cta)";
+  const lineBadgeFg = hasRouteColor ? readableOn(rawRouteColor!) : "var(--cta-foreground)";
+
+  const projectedVehicles = useMemo(
+    () =>
+      disconnected
+        ? []
+        : projectVehiclesOntoStops(focusedBusVehicles, routeStops, effectiveRouteLine, now),
+    [disconnected, focusedBusVehicles, routeStops, effectiveRouteLine, now],
+  );
+
+  const vehiclesByAfterStop = useMemo(() => {
+    const grouped = new Map<number, ProjectedVehicle[]>();
+    for (const vehicle of projectedVehicles) {
+      const bucket = grouped.get(vehicle.afterStopIndex);
+      if (bucket) {
+        bucket.push(vehicle);
+      } else {
+        grouped.set(vehicle.afterStopIndex, [vehicle]);
+      }
+    }
+    return grouped;
+  }, [projectedVehicles]);
+
+  const headway = useMemo(
+    () => analyzeLineHeadway(focusedBusVehicles, effectiveRouteLine, now),
+    [focusedBusVehicles, effectiveRouteLine, now],
+  );
+
+  const selectedStopIndex = useMemo(
+    () => (selectedStopId !== null ? routeStops.findIndex((s) => s.stopId === selectedStopId) : -1),
+    [routeStops, selectedStopId],
+  );
 
   const freshCount = focusedBusVehicles.filter((v) => positionQuality(v, now) === "fresh").length;
   const computedQuality = (() => {
@@ -184,6 +257,79 @@ export default function BusLineDetailView({
     const result = await onShare();
     if (result === "copied") announceStatus("Link copiado!");
     else if (result === "failed") announceStatus("Não foi possível copiar o link");
+  };
+
+  const handleToggleFavoriteStop = (stop: { stopId: number; name: string; lat: number; lng: number }) => {
+    const result = toggleFavoriteStop({
+      stopId: stop.stopId,
+      name: stop.name,
+      lat: stop.lat,
+      lng: stop.lng,
+      lines: [focusedLine],
+    });
+    if (!result.persisted) {
+      announceStatus(
+        result.saved
+          ? "Ponto salvo apenas nesta sessão (armazenamento indisponível)"
+          : "Ponto removido apenas nesta sessão",
+      );
+      return;
+    }
+    if (result.saved && result.evicted) {
+      announceStatus(`Ponto salvo (${result.evicted.name} saiu de Meus Pontos)`);
+      return;
+    }
+    announceStatus(result.saved ? "Salvo em Meus Pontos" : "Removido de Meus Pontos");
+  };
+
+  const renderVehicleMarker = (vehicle: ProjectedVehicle, index: number) => {
+    const away = selectedStopIndex >= 0 ? stopsAwayFrom(vehicle, selectedStopIndex) : undefined;
+    const isFresh = vehicle.quality === "fresh";
+    const statusBadge =
+      away === 0 ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-cta px-2 py-0.5 text-[11px] font-bold text-cta-foreground">
+          {isFresh && (
+            <span className="relative flex h-1.5 w-1.5" aria-hidden>
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta-foreground opacity-65 motion-reduce:hidden" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-cta-foreground" />
+            </span>
+          )}
+          <span>Chegando</span>
+        </span>
+      ) : typeof away === "number" && away > 0 ? (
+        <span className="inline-flex items-center rounded-full bg-foreground/[0.08] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-foreground dark:bg-white/[0.12]">
+          {away === 1 ? "1 parada antes" : `${away} paradas antes`}
+        </span>
+      ) : away === null ? (
+        <span className="text-[11px] font-medium text-foreground/65">Já passou</span>
+      ) : vehicle.nextStopIndex !== null ? (
+        <span className="text-[11px] font-medium tabular-nums text-foreground/75">
+          {formatDistanceCompact(vehicle.distanceToNextStopMeters)}
+        </span>
+      ) : (
+        <span className="text-[11px] font-medium text-foreground/65">Fim do trajeto</span>
+      );
+
+    return (
+      <li key={`bus:${vehicle.vehicleId}:${vehicle.afterStopIndex}:${index}`} className="relative py-1.5 pl-6">
+        <span
+          className="absolute left-[-4px] top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full shadow-xs ring-2 ring-card"
+          style={{ backgroundColor: lineBadgeBg, color: lineBadgeFg }}
+          aria-hidden
+        >
+          <Bus className="h-3 w-3" aria-hidden />
+        </span>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-foreground/[0.05] px-2.5 py-1.5 text-xs dark:bg-white/[0.07]">
+          <span className="font-semibold tabular-nums text-foreground">Ônibus {vehicle.vehicleId}</span>
+          {statusBadge}
+          {vehicle.delayMinutes !== null && vehicle.delayMinutes >= 3 && (
+            <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-950 dark:text-amber-200">
+              +{vehicle.delayMinutes} min
+            </span>
+          )}
+        </div>
+      </li>
+    );
   };
 
   return (
@@ -331,6 +477,24 @@ export default function BusLineDetailView({
         </p>
       )}
 
+      {headway && !disconnected && (
+        <div className="mt-2.5" role="status">
+          {headway.bunched ? (
+            <p className="flex items-start gap-2 rounded-xl border border-amber-700/30 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                <strong className="font-bold">Comboio:</strong> {headway.summary}
+              </span>
+            </p>
+          ) : (
+            <p className="glass-pill inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium tabular-nums text-foreground/85">
+              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{headway.summary}</span>
+            </p>
+          )}
+        </div>
+      )}
+
       {isBusLoading && <BusLoadingSkeleton />}
 
       {busError && !disconnected && (
@@ -367,9 +531,11 @@ export default function BusLineDetailView({
               aria-hidden
             />
             <ol>
+              {(vehiclesByAfterStop.get(-1) ?? []).map(renderVehicleMarker)}
               {routeStops.map((stop, index) => {
                 const isEdge = index === 0 || index === routeStops.length - 1;
                 const isSelected = stop.stopId === selectedStopId;
+                const isStopFavorite = favoriteStops.some((item) => item.stopId === stop.stopId);
 
                 if (!showAllStops && !isEdge && !isSelected) {
                   const previousShown = index - 1 === 0 || routeStops[index - 1]?.stopId === selectedStopId;
@@ -378,61 +544,119 @@ export default function BusLineDetailView({
                   for (let i = index; i < routeStops.length - 1 && routeStops[i].stopId !== selectedStopId; i++) {
                     hidden++;
                   }
+                  const gapEnd = index + hidden - 1;
+                  const gapVehicles: ProjectedVehicle[] = [];
+                  for (let seg = index - 1; seg <= gapEnd; seg++) {
+                    const segVehicles = vehiclesByAfterStop.get(seg);
+                    if (segVehicles) gapVehicles.push(...segVehicles);
+                  }
                   return (
-                    <li key={`gap:${index}`} className="relative pl-6">
+                    <Fragment key={`gap:${index}`}>
+                      {gapVehicles.map(renderVehicleMarker)}
+                      <li className="relative pl-6">
+                        <span
+                          className="absolute left-[2px] top-[20px] h-2 w-2 rounded-full"
+                          style={{ backgroundColor: lineAccentColor }}
+                          aria-hidden
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAllStops(true)}
+                          className="flex min-h-12 w-full items-center gap-2 border-b border-border/70 text-left text-sm text-foreground/75 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span className="flex-1 tabular-nums">
+                            {hidden === 1 ? "Mais 1 parada intermediária" : `Mais ${hidden} paradas intermediárias`}
+                          </span>
+                          <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
+                        </button>
+                      </li>
+                    </Fragment>
+                  );
+                }
+
+                const nextStopIsVisible =
+                  index === routeStops.length - 1 ||
+                  showAllStops ||
+                  index + 1 === routeStops.length - 1 ||
+                  routeStops[index + 1]?.stopId === selectedStopId;
+                const vehiclesAfterThisStop = nextStopIsVisible
+                  ? (vehiclesByAfterStop.get(index) ?? [])
+                  : [];
+
+                return (
+                  <Fragment key={`${stop.stopId}:${index}`}>
+                    <li className="relative pl-6" data-stop-id={stop.stopId}>
                       <span
-                        className="absolute left-[2px] top-[20px] h-2 w-2 rounded-full"
-                        style={{ backgroundColor: lineAccentColor }}
+                        className="absolute left-0 top-[18px] h-3 w-3 rounded-full border-2 bg-card"
+                        style={{
+                          borderColor: lineAccentColor,
+                          backgroundColor: isEdge || isSelected ? lineAccentColor : undefined,
+                        }}
                         aria-hidden
                       />
                       <button
                         type="button"
-                        onClick={() => setShowAllStops(true)}
-                        className="flex min-h-12 w-full items-center gap-2 border-b border-border/70 text-left text-sm text-foreground/75 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span className="flex-1 tabular-nums">
-                          {hidden === 1 ? "Mais 1 parada intermediária" : `Mais ${hidden} paradas intermediárias`}
-                        </span>
-                        <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
-                      </button>
-                    </li>
-                  );
-                }
-
-                return (
-                  <li key={`${stop.stopId}:${index}`} className="relative pl-6" data-stop-id={stop.stopId}>
-                    <span
-                      className="absolute left-0 top-[18px] h-3 w-3 rounded-full border-2 bg-card"
-                      style={{
-                        borderColor: lineAccentColor,
-                        backgroundColor: isEdge || isSelected ? lineAccentColor : undefined,
-                      }}
-                      aria-hidden
-                    />
-                    <button
-                      type="button"
-                      onClick={() => onSelectStop(isSelected ? null : stop.stopId)}
-                      aria-expanded={isSelected}
-                      className={cn(
-                        "flex min-h-12 w-full items-center gap-2 text-left text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        !isSelected && "border-b border-border/70",
-                      )}
-                    >
-                      <span className={cn("min-w-0 flex-1 truncate text-sm", (isEdge || isSelected) && "font-semibold")}>
-                        {stop.name}
-                      </span>
-                      <ChevronDown
+                        onClick={() => onSelectStop(isSelected ? null : stop.stopId)}
+                        aria-expanded={isSelected}
                         className={cn(
-                          "h-4 w-4 shrink-0 text-foreground/75 transition-transform motion-reduce:transition-none",
-                          isSelected && "rotate-180",
+                          "flex min-h-12 w-full items-center gap-2 text-left text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          !isSelected && "border-b border-border/70",
                         )}
-                        aria-hidden
-                      />
-                    </button>
-                    {isSelected && currentRouteData && (
-                      <ArrivalPanel routeId={currentRouteData.route.routeId} stop={stop} now={now} />
-                    )}
-                  </li>
+                      >
+                        <span className={cn("min-w-0 flex-1 truncate text-sm", (isEdge || isSelected) && "font-semibold")}>
+                          {stop.name}
+                        </span>
+                        <ChevronDown
+                          className={cn(
+                            "h-4 w-4 shrink-0 text-foreground/75 transition-transform motion-reduce:transition-none",
+                            isSelected && "rotate-180",
+                          )}
+                          aria-hidden
+                        />
+                      </button>
+                      {isSelected && currentRouteData && (
+                        <>
+                          <div className="flex flex-wrap gap-2 pb-2 pt-1">
+                            <button
+                              type="button"
+                              aria-pressed={isStopFavorite}
+                              onClick={() => handleToggleFavoriteStop(stop)}
+                              className="glass-pill glass-interactive inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Star
+                                className={cn(
+                                  "h-3.5 w-3.5 shrink-0",
+                                  isStopFavorite && "fill-current text-amber-700 dark:text-cta",
+                                )}
+                                aria-hidden
+                              />
+                              <span>{isStopFavorite ? "Ponto favorito" : "Favoritar ponto"}</span>
+                            </button>
+                            {onOpenStopBoard && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenStopBoard({
+                                    stopId: stop.stopId,
+                                    name: stop.name,
+                                    lat: stop.lat,
+                                    lng: stop.lng,
+                                    lines: [focusedLine],
+                                  })
+                                }
+                                className="glass-pill glass-interactive inline-flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <LayoutList className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                <span>Ver todas as linhas neste ponto</span>
+                              </button>
+                            )}
+                          </div>
+                          <ArrivalPanel routeId={currentRouteData.route.routeId} stop={stop} now={now} />
+                        </>
+                      )}
+                    </li>
+                    {vehiclesAfterThisStop.map(renderVehicleMarker)}
+                  </Fragment>
                 );
               })}
             </ol>

@@ -4,6 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useQueryClient } from "@tanstack/react-query";
 import type * as GeoJSON from "geojson";
 import type * as maplibregl from "maplibre-gl";
+import type { LngLat } from "@/lib/geo/route-geometry";
+import {
+  readFavoriteStops,
+  readFavoriteStopsOnServer,
+  subscribeFavoriteStops,
+  type FavoriteStop,
+} from "@/lib/navigation/favorite-stops";
 import {
   lineSelection,
   readFavorites,
@@ -31,6 +38,7 @@ import type { RideCandidate } from "./RidePanel";
 import SearchBar from "./SearchBar";
 import { useTheme } from "./ThemeProvider";
 import ShellOverlays from "./shell/ShellOverlays";
+import { visibleMapPadding } from "./shell/map-padding";
 import { useBusLineData } from "./shell/useBusLineData";
 import { useMapLayers } from "./shell/useMapLayers";
 import { useMetroRealtime } from "./shell/useMetroRealtime";
@@ -75,6 +83,11 @@ export default function TransitShell() {
   const [rideCandidate, setRideCandidate] = useState<RideCandidate | null>(null);
   const ownRide = useSyncExternalStore(subscribeOwnRide, readOwnRide, readOwnRideOnServer);
   const favorites = useSyncExternalStore(subscribeFavorites, readFavorites, readFavoritesOnServer);
+  const favoriteStops = useSyncExternalStore(
+    subscribeFavoriteStops,
+    readFavoriteStops,
+    readFavoriteStopsOnServer,
+  );
   const closeRideCandidate = useCallback(() => setRideCandidate(null), []);
 
   const stationsQuery = useMetroStationsQuery();
@@ -126,7 +139,51 @@ export default function TransitShell() {
   });
 
   const { buildRideCandidate } = bus;
-  const { setActiveTab, selectJourney, selectResult } = selection;
+  const { setActiveTab, selectJourney, selectResult, openStopBoard } = selection;
+
+  const focusedRouteLine = useMemo<LngLat[]>(() => {
+    const effectiveLine =
+      state.focusedLine ??
+      (!state.selectedStationCode && state.selectedLines.length > 0
+        ? state.selectedLines[state.selectedLines.length - 1]
+        : null);
+    if (!effectiveLine) return [];
+    const routeData = bus.activeBusRoutesData[effectiveLine];
+    if (!routeData) return [];
+    const directionId = bus.effectiveLineDirections[effectiveLine] ?? 0;
+    const direction = routeData.directions.find((d) => d.directionId === directionId);
+    const coords = direction?.tripDetails.coordinates;
+    if (!coords || coords.length < 2) return [];
+    return coords.map(([lat, lng]) => [lng, lat] as LngLat);
+  }, [
+    state.focusedLine,
+    state.selectedStationCode,
+    state.selectedLines,
+    bus.activeBusRoutesData,
+    bus.effectiveLineDirections,
+  ]);
+
+  const focusMapLocation = useCallback(
+    (lat: number, lng: number) => {
+      if (!mapInstance || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+      const pad = visibleMapPadding(true, shellRef.current);
+      mapInstance.easeTo({
+        center: [lng, lat],
+        zoom: Math.max(mapInstance.getZoom(), 15.5),
+        offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2],
+        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
+      });
+    },
+    [mapInstance],
+  );
+
+  const handleOpenStopBoard = useCallback(
+    (stop: FavoriteStop) => {
+      openStopBoard(stop);
+      focusMapLocation(stop.lat, stop.lng);
+    },
+    [openStopBoard, focusMapLocation],
+  );
 
   const openRideCandidate = useCallback(
     (key: string) => {
@@ -213,7 +270,10 @@ export default function TransitShell() {
   }, []);
 
   const hasSelection =
-    state.focusedLine !== null || state.selectedLines.length > 0 || Boolean(state.selectedStationCode);
+    state.focusedLine !== null ||
+    state.selectedLines.length > 0 ||
+    Boolean(state.selectedStationCode) ||
+    Boolean(state.selectedStopBoard);
   const isNearbyActive = state.activeTab === "explore" && state.nearbyOpen;
   const isOpenExplore = state.activeTab === "explore" && !hasSelection && !state.nearbyOpen;
   const desktopDrawerOpen =
@@ -310,6 +370,11 @@ export default function TransitShell() {
           onChangeLineDirection={selection.changeLineDirection}
           activeBusRoutesData={bus.activeBusRoutesData}
           busVehicles={bus.focusedBusVehicles}
+          routeLine={focusedRouteLine}
+          selectedStopBoard={state.selectedStopBoard}
+          onOpenStopBoard={handleOpenStopBoard}
+          onCloseStopBoard={selection.closeStopBoard}
+          onFocusStopLocation={focusMapLocation}
           onSelectResult={selection.selectResult}
           isRealtimeFallback={bus.isSseFallback}
           hasCachedRoutes={bus.hasFocusedCachedRoute}
@@ -336,7 +401,7 @@ export default function TransitShell() {
         <BottomNav
           activeTab={state.activeTab}
           onChangeTab={selection.selectNavTab}
-          favoritesCount={favorites.length}
+          favoritesCount={favorites.length + favoriteStops.length}
         />
       </div>
     </main>

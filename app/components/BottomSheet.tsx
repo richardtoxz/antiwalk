@@ -2,8 +2,10 @@
 
 import { useCallback, useState } from "react";
 import { X } from "lucide-react";
+import type { LngLat } from "@/lib/geo/route-geometry";
 import type { BusRenderMode } from "@/lib/map/render-mode";
-import type { ToggleFavoriteResult } from "@/lib/navigation/favorites";
+import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
+import { lineSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
 import type { SavedPlaceSlot } from "@/lib/navigation/saved-places";
 import type { Place } from "@/lib/transport/journeys";
 import type { BusDataStatus } from "@/lib/transport/realtime";
@@ -26,6 +28,7 @@ import SettingsPanel from "./SettingsPanel";
 import BusLineDetailView from "./sheet/BusLineDetailView";
 import MetroStationDetailView from "./sheet/MetroStationDetailView";
 import SelectionChipBar from "./sheet/SelectionChipBar";
+import StopBoardPanel from "./sheet/StopBoardPanel";
 import { SNAP_POINTS, useDraggableSheet, useIsDesktop } from "./sheet/useDraggableSheet";
 
 export interface BottomSheetProps {
@@ -58,6 +61,11 @@ export interface BottomSheetProps {
   onChangeLineDirection: (line: string, directionId: number) => void;
   activeBusRoutesData: Record<string, BusRouteDetailsResponse>;
   busVehicles: BusVehicle[];
+  routeLine?: LngLat[];
+  selectedStopBoard?: FavoriteStop | null;
+  onOpenStopBoard?: (stop: FavoriteStop) => void;
+  onCloseStopBoard?: () => void;
+  onFocusStopLocation?: (lat: number, lng: number) => void;
   onSelectResult: (result: SearchSelection) => void;
   isRealtimeFallback?: boolean;
   hasCachedRoutes?: boolean;
@@ -87,6 +95,7 @@ export default function BottomSheet(props: BottomSheetProps) {
     selectedStopId, onSelectStop, socketState, selectedLines, focusedLine,
     onSelectFocusedLine, onRemoveLine, selectedStationCode, onSelectStationCode,
     lineDirections, onChangeLineDirection, activeBusRoutesData, busVehicles,
+    routeLine, selectedStopBoard = null, onOpenStopBoard, onCloseStopBoard, onFocusStopLocation,
     onSelectResult, isRealtimeFallback = false, hasCachedRoutes = false,
     busMode = "auto", onBusModeChange, uses3D = false, slow3DActive, onResetSlow3D,
     favorites = [], onToggleFavorite, onShare, onOpenNearbyLine, onOpenNearbyStation,
@@ -103,8 +112,13 @@ export default function BottomSheet(props: BottomSheetProps) {
 
   const disconnected = useConnection().status !== "online";
   const isDesktop = useIsDesktop();
-  const hasSelection = focusedLine !== null || selectedLines.length > 0 || Boolean(selectedStationCode);
+  const hasSelection =
+    focusedLine !== null ||
+    selectedLines.length > 0 ||
+    Boolean(selectedStationCode) ||
+    Boolean(selectedStopBoard);
   const isNearbyActive = activeTab === "explore" && isNearbyOpen;
+  const isStopBoardActive = activeTab === "explore" && !isNearbyOpen && Boolean(selectedStopBoard);
   const isOpenExplore = activeTab === "explore" && !hasSelection && !isNearbyOpen;
   const isMobileDraggable = !isDesktop && activeTab === "explore" && hasSelection;
 
@@ -123,7 +137,7 @@ export default function BottomSheet(props: BottomSheetProps) {
   } = useDraggableSheet({
     isDesktop,
     isMobileDraggable,
-    selectionKey: `${focusedLine ?? ""}|${selectedStationCode ?? ""}|${selectedStopId ?? ""}`,
+    selectionKey: `${focusedLine ?? ""}|${selectedStationCode ?? ""}|${selectedStopId ?? ""}|${selectedStopBoard?.stopId ?? ""}`,
   });
 
   const closePanel = useCallback(() => {
@@ -134,6 +148,24 @@ export default function BottomSheet(props: BottomSheetProps) {
   const openNearbyLine = useCallback(
     (line: string, stopId?: number) => { closePanel(); onOpenNearbyLine?.(line, stopId); },
     [closePanel, onOpenNearbyLine],
+  );
+  const openStopBoardLine = useCallback(
+    (line: string, stopId?: number) => {
+      closePanel();
+      if (onOpenNearbyLine) {
+        onOpenNearbyLine(line, stopId);
+      } else {
+        onSelectResult(lineSelection(line));
+      }
+    },
+    [closePanel, onOpenNearbyLine, onSelectResult],
+  );
+  const openSavedStopBoard = useCallback(
+    (stop: FavoriteStop) => {
+      setNearbyOpen(false);
+      onOpenStopBoard?.(stop);
+    },
+    [onOpenStopBoard, setNearbyOpen],
   );
   const openNearbyStation = useCallback(
     (code: string, name: string) => { closePanel(); onOpenNearbyStation?.(code, name); },
@@ -162,7 +194,15 @@ export default function BottomSheet(props: BottomSheetProps) {
     focusedLine ?? (!selectedStationCode && selectedLines.length > 0 ? selectedLines[selectedLines.length - 1] : null);
   const currentDirectionId = effectiveLine ? (lineDirections[effectiveLine] ?? 0) : 0;
   const panelLabel =
-    activeTab === "saved" ? "Salvos" : activeTab === "settings" ? "Configurações" : isNearbyActive ? "Perto de você" : "Painel de navegação";
+    activeTab === "saved"
+      ? "Salvos"
+      : activeTab === "settings"
+        ? "Configurações"
+        : isNearbyActive
+          ? "Perto de você"
+          : isStopBoardActive && selectedStopBoard
+            ? `Painel de ${selectedStopBoard.name}`
+            : "Painel de navegação";
   const isFavoriteId = (id: string) => favorites.some((f) => f.id === id);
 
   return (
@@ -227,6 +267,7 @@ export default function BottomSheet(props: BottomSheetProps) {
             onSelectResult={selectSavedResult}
             onToggleFavorite={onToggleFavorite}
             onOpenNearby={onOpenNearbyLine && onOpenNearbyStation ? openNearbyFromSaved : undefined}
+            onOpenStopBoard={onOpenStopBoard ? openSavedStopBoard : undefined}
             onPlanToPlace={onPlanToPlace}
             onPickSavedPlace={onPickSavedPlace}
             onClose={closePanel}
@@ -271,58 +312,72 @@ export default function BottomSheet(props: BottomSheetProps) {
         {activeTab === "explore" && !isNearbyOpen && hasSelection && (
           <>
             <ConnectionBanner />
-            <SelectionChipBar
-              selectedLines={selectedLines}
-              focusedLine={effectiveLine}
-              selectedStationCode={selectedStationCode}
-              selectedStation={selectedStation}
-              onSelectFocusedLine={onSelectFocusedLine}
-              onCloseLine={closeLine}
-              onCloseStation={closeStation}
-            />
-            {effectiveLine && (
-              <BusLineDetailView
-                focusedLine={effectiveLine}
-                currentDirectionId={currentDirectionId}
-                currentRouteData={activeBusRoutesData[effectiveLine]}
-                focusedBusVehicles={busVehicles}
-                busStatus={busStatus}
-                busDataQuality={busDataQuality}
-                busLastUpdate={busLastUpdate}
-                isBusLoading={isBusLoading}
-                busError={busError}
-                onRetryBus={onRetryBus}
-                selectedStopId={selectedStopId}
-                onSelectStop={onSelectStop}
-                onChangeLineDirection={onChangeLineDirection}
-                isRealtimeFallback={isRealtimeFallback}
-                hasCachedRoutes={hasCachedRoutes}
-                disconnected={disconnected}
-                isFavorite={isFavoriteId(`line-${effectiveLine}`)}
-                onToggleFavorite={onToggleFavorite}
-                onShare={onShare}
+            {selectedStopBoard ? (
+              <StopBoardPanel
+                stop={selectedStopBoard}
+                onClose={() => onCloseStopBoard?.()}
+                onSelectLine={openStopBoardLine}
+                onFocusLocation={onFocusStopLocation}
                 now={now}
               />
-            )}
-            {effectiveLine === null && selectedStationCode && (
-              <MetroStationDetailView
-                selectedStationCode={selectedStationCode}
-                selectedStation={selectedStation}
-                isStationsLoading={isStationsLoading}
-                selectedPlatform={selectedPlatform}
-                onSelectPlatform={onSelectPlatform}
-                metroTrains={metroTrains}
-                metroStatus={metroStatus}
-                metroRealtimeMode={metroRealtimeMode}
-                isMetroLoading={isMetroLoading}
-                metroError={metroError}
-                disconnected={disconnected}
-                isFavorite={isFavoriteId(`station-${selectedStationCode}`)}
-                onToggleFavorite={onToggleFavorite}
-                onShare={onShare}
-                onCloseStation={closeStation}
-                now={now}
-              />
+            ) : (
+              <>
+                <SelectionChipBar
+                  selectedLines={selectedLines}
+                  focusedLine={effectiveLine}
+                  selectedStationCode={selectedStationCode}
+                  selectedStation={selectedStation}
+                  onSelectFocusedLine={onSelectFocusedLine}
+                  onCloseLine={closeLine}
+                  onCloseStation={closeStation}
+                />
+                {effectiveLine && (
+                  <BusLineDetailView
+                    focusedLine={effectiveLine}
+                    currentDirectionId={currentDirectionId}
+                    currentRouteData={activeBusRoutesData[effectiveLine]}
+                    focusedBusVehicles={busVehicles}
+                    busStatus={busStatus}
+                    busDataQuality={busDataQuality}
+                    busLastUpdate={busLastUpdate}
+                    isBusLoading={isBusLoading}
+                    busError={busError}
+                    onRetryBus={onRetryBus}
+                    selectedStopId={selectedStopId}
+                    onSelectStop={onSelectStop}
+                    onChangeLineDirection={onChangeLineDirection}
+                    isRealtimeFallback={isRealtimeFallback}
+                    hasCachedRoutes={hasCachedRoutes}
+                    disconnected={disconnected}
+                    isFavorite={isFavoriteId(`line-${effectiveLine}`)}
+                    onToggleFavorite={onToggleFavorite}
+                    onShare={onShare}
+                    routeLine={routeLine}
+                    onOpenStopBoard={onOpenStopBoard}
+                    now={now}
+                  />
+                )}
+                {effectiveLine === null && selectedStationCode && (
+                  <MetroStationDetailView
+                    selectedStationCode={selectedStationCode}
+                    selectedStation={selectedStation}
+                    isStationsLoading={isStationsLoading}
+                    selectedPlatform={selectedPlatform}
+                    onSelectPlatform={onSelectPlatform}
+                    metroTrains={metroTrains}
+                    metroStatus={metroStatus}
+                    metroRealtimeMode={metroRealtimeMode}
+                    isMetroLoading={isMetroLoading}
+                    metroError={metroError}
+                    disconnected={disconnected}
+                    isFavorite={isFavoriteId(`station-${selectedStationCode}`)}
+                    onToggleFavorite={onToggleFavorite}
+                    onShare={onShare}
+                    onCloseStation={closeStation}
+                    now={now}
+                  />
+                )}
+              </>
             )}
           </>
         )}

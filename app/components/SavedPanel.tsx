@@ -18,6 +18,13 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import {
+  readFavoriteStops,
+  readFavoriteStopsOnServer,
+  removeFavoriteStop,
+  subscribeFavoriteStops,
+  type FavoriteStop,
+} from "@/lib/navigation/favorite-stops";
 import type { ToggleFavoriteResult } from "@/lib/navigation/favorites";
 import {
   clearSavedPlace,
@@ -38,6 +45,7 @@ export interface SavedPanelProps {
   onSelectResult: (result: SearchSelection) => void;
   onToggleFavorite?: (item: SearchSelection) => ToggleFavoriteResult | void;
   onOpenNearby?: () => void;
+  onOpenStopBoard?: (stop: FavoriteStop) => void;
   onPlanToPlace?: (place: Place) => void;
   onPickSavedPlace?: (slot: SavedPlaceSlot) => void;
   onClose?: () => void;
@@ -243,12 +251,18 @@ export default function SavedPanel({
   onSelectResult,
   onToggleFavorite,
   onOpenNearby,
+  onOpenStopBoard,
   onPlanToPlace,
   onPickSavedPlace,
   onClose,
 }: SavedPanelProps) {
   const recents = useSyncExternalStore(recentsStore.subscribe, recentsStore.read, recentsStore.readOnServer).slice(0, 6);
   const savedPlaces = useSyncExternalStore(subscribeSavedPlaces, readSavedPlaces, readSavedPlacesOnServer);
+  const favoriteStops = useSyncExternalStore(
+    subscribeFavoriteStops,
+    readFavoriteStops,
+    readFavoriteStopsOnServer,
+  );
   const { message: statusMessage, announce: announceStatus } = useTransientStatus();
   const [editingSlot, setEditingSlot] = useState<SavedPlaceSlot | null>(null);
 
@@ -286,6 +300,15 @@ export default function SavedPanel({
       return;
     }
     announceStatus(`${item.title} removido dos favoritos`);
+  };
+
+  const handleRemoveFavoriteStop = (stop: FavoriteStop) => {
+    const persisted = removeFavoriteStop(stop.stopId);
+    announceStatus(
+      persisted
+        ? `${stop.name} removido de Meus Pontos`
+        : `${stop.name} removido apenas nesta sessão`,
+    );
   };
 
   return (
@@ -402,6 +425,61 @@ export default function SavedPanel({
             }
             onCancel={() => setEditingSlot(null)}
           />
+        )}
+      </section>
+
+      <section className="mt-5" aria-label="Meus Pontos">
+        <h3 className="mb-2 text-xs font-semibold text-foreground/75">Meus Pontos</h3>
+        {favoriteStops.length === 0 ? (
+          <div className="glass-card flex items-start gap-3 rounded-[1.25rem] p-3.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground dark:bg-white/[0.1]">
+              <MapPin className="h-4 w-4" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-foreground">Nenhum ponto salvo</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-foreground/75">
+                Toque em uma parada na lista de uma linha e favorite o ponto para abrir todas as chegadas em 1 toque.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <ul className="glass-card divide-y divide-border/60 overflow-hidden rounded-[1.25rem]">
+            {favoriteStops.map((stop) => {
+              const previewLines = stop.lines.slice(0, 4);
+              const extraLines = stop.lines.length - previewLines.length;
+              const subtitle =
+                previewLines.length > 0
+                  ? `${previewLines.join(" · ")}${extraLines > 0 ? ` +${extraLines}` : ""}`
+                  : "Ver painel de chegadas";
+              return (
+                <li key={stop.stopId} className="flex items-center gap-1 pr-1.5">
+                  <button
+                    type="button"
+                    disabled={!onOpenStopBoard}
+                    onClick={() => onOpenStopBoard?.(stop)}
+                    className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] disabled:cursor-default dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cta/20 text-foreground">
+                      <MapPin className="h-4 w-4" aria-hidden />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-foreground">{stop.name}</span>
+                      <span className="block truncate text-xs tabular-nums text-foreground/75">{subtitle}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveFavoriteStop(stop)}
+                    aria-label={`Remover ${stop.name} de Meus Pontos`}
+                    title="Remover de Meus Pontos"
+                    className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/70 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
