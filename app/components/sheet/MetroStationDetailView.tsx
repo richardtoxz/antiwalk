@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertCircle, Check, Radio, Share2, Star, TrainFront } from "lucide-react";
+import { AlertCircle, Check, Clock, Radio, Share2, Star, TrainFront } from "lucide-react";
 import { stationSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
+import { evaluateMetroClosing } from "@/lib/transport/metro-closing";
 import type {
   MetroRealtimeMode,
   MetroScheduleEntry,
@@ -149,6 +150,7 @@ export default function MetroStationDetailView({
 
   const platforms = selectedStation ? Object.entries(selectedStation.plataformas) : [];
   const isLiveWs = !disconnected && metroRealtimeMode === "ws";
+  const metroClosing = now > 0 ? evaluateMetroClosing(metroStatus, now) : null;
 
   return (
     <div>
@@ -194,6 +196,16 @@ export default function MetroStationDetailView({
           )}
         </div>
       </div>
+
+      {metroClosing?.status === "closing-soon" && metroClosing.label && (
+        <p
+          role="status"
+          className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-amber-700/30 bg-amber-500/15 px-3 py-1 text-xs font-semibold tabular-nums text-amber-950 dark:border-amber-300/30 dark:bg-amber-400/15 dark:text-amber-200"
+        >
+          <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span>{metroClosing.label}</span>
+        </p>
+      )}
 
       {actionStatus && (
         <p
