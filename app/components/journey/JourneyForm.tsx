@@ -1,0 +1,244 @@
+"use client";
+
+import { ArrowDownUp, Loader2 } from "lucide-react";
+import type { Place } from "@/lib/transport/journeys";
+import { cn } from "@/lib/utils";
+import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
+import PlacePicker from "./PlacePicker";
+
+const WALK_OPTIONS = [
+  { value: 400, label: "Pouco", hint: "até 400 m" },
+  { value: 800, label: "Normal", hint: "até 800 m" },
+  { value: 1500, label: "Mais opções", hint: "até 1,5 km" },
+] as const;
+
+const CARD_SURFACE =
+  "glass-card border-foreground/15 shadow-sm [@media(prefers-reduced-transparency:reduce)]:bg-card";
+
+export interface JourneyFormProps {
+  origin: Place | null;
+  destination: Place | null;
+  maxWalk: number;
+  addressesEnabled: boolean;
+  addressesExplicitlyDisabled: boolean;
+  disconnected: boolean;
+  autoLocating: boolean;
+  autoLocateError: string | null;
+  isSubmitting: boolean;
+  turnstileToken: string;
+  turnstileResetKey: number;
+  turnstileError: string | null;
+  onOriginChange: (place: Place | null) => void;
+  onDestinationChange: (place: Place | null) => void;
+  onSwap: () => void;
+  onPickOrigin: () => void;
+  onPickDestination: () => void;
+  onMaxWalkChange: (walk: number) => void;
+  onTurnstileToken: (token: string) => void;
+  onTurnstileError: (message: string) => void;
+  onSubmit: () => void;
+}
+
+export default function JourneyForm({
+  origin,
+  destination,
+  maxWalk,
+  addressesEnabled,
+  addressesExplicitlyDisabled,
+  disconnected,
+  autoLocating,
+  autoLocateError,
+  isSubmitting,
+  turnstileToken,
+  turnstileResetKey,
+  turnstileError,
+  onOriginChange,
+  onDestinationChange,
+  onSwap,
+  onPickOrigin,
+  onPickDestination,
+  onMaxWalkChange,
+  onTurnstileToken,
+  onTurnstileError,
+  onSubmit,
+}: JourneyFormProps) {
+  const canSubmit =
+    Boolean(origin && destination) &&
+    !isSubmitting &&
+    !autoLocating &&
+    (!TURNSTILE_ENABLED || Boolean(turnstileToken));
+
+  return (
+    <>
+      <div
+        className={cn(
+          CARD_SURFACE,
+          "rounded-[1.25rem] p-3 transition-colors focus-within:border-foreground/35",
+        )}
+      >
+        <div className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2.5">
+          <div className="flex flex-col items-center" aria-hidden="true">
+            <span className="mt-[2.375rem] h-3 w-3 shrink-0 rounded-full border-2 border-foreground bg-background" />
+            <span className="mt-1.5 w-0 flex-1 border-l-2 border-dotted border-foreground/35" />
+          </div>
+          <div className="min-w-0">
+            <PlacePicker
+              id="journey-origin"
+              label="De onde você sai?"
+              mapButtonLabel="Escolher origem no mapa"
+              value={origin}
+              onChange={onOriginChange}
+              onMap={onPickOrigin}
+              addressesEnabled={addressesEnabled}
+              showCurrentLocation
+            />
+          </div>
+
+          <div className="flex justify-center" aria-hidden="true">
+            <span className="h-full w-0 border-l-2 border-dotted border-foreground/35" />
+          </div>
+          <div className="flex items-center gap-2 py-2">
+            <div className="h-px flex-1 bg-foreground/15" aria-hidden="true" />
+            <button
+              type="button"
+              aria-label="Inverter origem e destino"
+              disabled={!origin && !destination}
+              onClick={onSwap}
+              className="glass-pill glass-interactive touch-target inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <ArrowDownUp className="h-4 w-4 shrink-0" aria-hidden />
+              <span>Inverter</span>
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center" aria-hidden="true">
+            <span className="h-[2.375rem] w-0 border-l-2 border-dotted border-foreground/35" />
+            <span className="h-3 w-3 shrink-0 rounded-full bg-cta ring-4 ring-cta/25" />
+          </div>
+          <div className="min-w-0">
+            <PlacePicker
+              id="journey-destination"
+              label="Para onde vai?"
+              mapButtonLabel="Escolher destino no mapa"
+              value={destination}
+              onChange={onDestinationChange}
+              onMap={onPickDestination}
+              addressesEnabled={addressesEnabled}
+            />
+          </div>
+        </div>
+      </div>
+
+      {autoLocateError && (
+        <p
+          role="alert"
+          className="mt-2.5 rounded-xl border border-amber-700/25 bg-amber-500/15 px-3 py-2 text-xs font-medium leading-relaxed text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200"
+        >
+          {autoLocateError}
+        </p>
+      )}
+
+      {disconnected && (
+        <p
+          role="status"
+          className={cn(
+            CARD_SURFACE,
+            "mt-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground",
+          )}
+        >
+          O cálculo de rotas depende do servidor, que está sem conexão agora.
+          Você ainda pode marcar origem e destino no mapa; as opções aparecem
+          quando a conexão voltar.
+        </p>
+      )}
+
+      {addressesExplicitlyDisabled && (
+        <p className="mt-2.5 text-xs leading-relaxed text-foreground/80">
+          A busca de endereços está indisponível. Paradas, estações e a escolha
+          no mapa continuam funcionando.
+        </p>
+      )}
+
+      <fieldset className="mt-4">
+        <legend className="text-xs font-semibold text-foreground/85">
+          Caminhada máxima por trecho
+        </legend>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {WALK_OPTIONS.map((option) => {
+            const selected = maxWalk === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onMaxWalkChange(option.value)}
+                className={cn(
+                  "glass-interactive flex min-h-12 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center leading-tight transition-colors sm:px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  selected
+                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                    : cn(
+                        CARD_SURFACE,
+                        "rounded-xl text-foreground hover:bg-card/85",
+                      ),
+                )}
+              >
+                <span className="text-[13px] font-semibold sm:text-sm">
+                  {option.label}
+                </span>
+                <span
+                  className={cn(
+                    "mt-0.5 text-[11px] tabular-nums sm:text-xs",
+                    selected
+                      ? "text-primary-foreground/85"
+                      : "text-foreground/75",
+                  )}
+                >
+                  {option.hint}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <TurnstileWidget
+        action="journeys"
+        onToken={onTurnstileToken}
+        resetKey={turnstileResetKey}
+        onError={onTurnstileError}
+      />
+      {TURNSTILE_ENABLED && !turnstileToken && !turnstileError && (
+        <p className="mt-2 text-xs text-foreground/80">
+          Verificando segurança…
+        </p>
+      )}
+
+      <button
+        type="button"
+        disabled={!canSubmit}
+        onClick={onSubmit}
+        className="glass-interactive mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-base font-semibold text-primary-foreground shadow-sm disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        {(isSubmitting || autoLocating) && (
+          <Loader2
+            className="h-4 w-4 animate-spin motion-reduce:animate-none"
+            aria-hidden
+          />
+        )}
+        <span>
+          {autoLocating
+            ? "Localizando sua origem…"
+            : isSubmitting
+              ? "Buscando rotas…"
+              : "Mostrar melhores rotas"}
+        </span>
+      </button>
+
+      {(!origin || !destination) && !autoLocating && (
+        <p className="mt-2 text-xs leading-relaxed text-foreground/80">
+          Escolha a origem e o destino para comparar as melhores rotas.
+        </p>
+      )}
+    </>
+  );
+}
