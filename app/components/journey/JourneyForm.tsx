@@ -1,7 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { ArrowDownUp, Briefcase, Home, Loader2 } from "lucide-react";
+import { ArrowDownUp, Briefcase, History, Home, Loader2, X } from "lucide-react";
+import {
+  readRecentJourneys,
+  readRecentJourneysOnServer,
+  removeRecentJourney,
+  subscribeRecentJourneys,
+} from "@/lib/navigation/recent-journeys";
 import {
   readSavedPlaces,
   readSavedPlacesOnServer,
@@ -10,6 +16,9 @@ import {
 import type { Place } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
+import DepartureTimePicker, {
+  isDepartureWithinBackendWindow,
+} from "./DepartureTimePicker";
 import PlacePicker from "./PlacePicker";
 
 const WALK_OPTIONS = [
@@ -25,6 +34,8 @@ export interface JourneyFormProps {
   origin: Place | null;
   destination: Place | null;
   maxWalk: number;
+  departureAt: string | null;
+  now?: number;
   addressesEnabled: boolean;
   addressesExplicitlyDisabled: boolean;
   disconnected: boolean;
@@ -40,6 +51,7 @@ export interface JourneyFormProps {
   onPickOrigin: () => void;
   onPickDestination: () => void;
   onMaxWalkChange: (walk: number) => void;
+  onDepartureAtChange: (departureAt: string | null) => void;
   onTurnstileToken: (token: string) => void;
   onTurnstileError: (message: string) => void;
   onSubmit: () => void;
@@ -49,6 +61,8 @@ export default function JourneyForm({
   origin,
   destination,
   maxWalk,
+  departureAt,
+  now = 0,
   addressesEnabled,
   addressesExplicitlyDisabled,
   disconnected,
@@ -64,6 +78,7 @@ export default function JourneyForm({
   onPickOrigin,
   onPickDestination,
   onMaxWalkChange,
+  onDepartureAtChange,
   onTurnstileToken,
   onTurnstileError,
   onSubmit,
@@ -73,8 +88,15 @@ export default function JourneyForm({
     readSavedPlaces,
     readSavedPlacesOnServer,
   );
+  const recentJourneys = useSyncExternalStore(
+    subscribeRecentJourneys,
+    readRecentJourneys,
+    readRecentJourneysOnServer,
+  );
+  const departureValid = isDepartureWithinBackendWindow(departureAt, now);
   const canSubmit =
     Boolean(origin && destination) &&
+    departureValid &&
     !isSubmitting &&
     !autoLocating &&
     (!TURNSTILE_ENABLED || Boolean(turnstileToken));
@@ -205,6 +227,59 @@ export default function JourneyForm({
           no mapa continuam funcionando.
         </p>
       )}
+
+      {(!origin || !destination) && recentJourneys.length > 0 && (
+        <section className="mt-3.5" aria-label="Rotas recentes">
+          <h3 className="text-xs font-semibold text-foreground/85">
+            Rotas recentes
+          </h3>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {recentJourneys.map((item) => (
+              <li
+                key={item.id}
+                className="glass-pill inline-flex max-w-full items-center overflow-hidden rounded-full border border-foreground/15"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOriginChange(item.origin);
+                    onDestinationChange(item.destination);
+                  }}
+                  className="glass-interactive inline-flex min-h-11 min-w-0 items-center gap-1.5 pl-3 pr-2 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                >
+                  <History
+                    className="h-3.5 w-3.5 shrink-0 text-foreground/70"
+                    aria-hidden
+                  />
+                  <span className="max-w-[9.5rem] truncate">
+                    {item.origin.name}
+                  </span>
+                  <span className="shrink-0 text-foreground/60" aria-hidden>
+                    →
+                  </span>
+                  <span className="max-w-[9.5rem] truncate">
+                    {item.destination.name}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeRecentJourney(item.id)}
+                  aria-label={`Remover rota recente de ${item.origin.name} para ${item.destination.name}`}
+                  className="glass-interactive flex h-11 w-9 shrink-0 items-center justify-center border-l border-foreground/12 text-foreground/65 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <DepartureTimePicker
+        departureAt={departureAt}
+        onChange={onDepartureAtChange}
+        now={now}
+      />
 
       <fieldset className="mt-4">
         <legend className="text-xs font-semibold text-foreground/85">

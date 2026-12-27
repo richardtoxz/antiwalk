@@ -1,13 +1,15 @@
 "use client";
 
 import { lazy, Suspense } from "react";
-import { BusFront, MapPin, X } from "lucide-react";
+import { BusFront, Check, MapPin, Share2, X } from "lucide-react";
+import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import type { JourneyOption, Place } from "@/lib/transport/journeys";
 import type { OwnRide } from "@/lib/transport/rides";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ConnectionBanner, { useConnection } from "../ConnectionBanner";
 import RidePanel, { type RideCandidate } from "../RidePanel";
+import { useTransientStatus } from "../sheet/useTransientStatus";
 import type { PickingTarget } from "./useTransitSelection";
 
 const JourneyPanel = lazy(() => import("../JourneyPanel"));
@@ -89,6 +91,22 @@ export default function ShellOverlays({
   onPickJourneyField,
 }: ShellOverlaysProps) {
   const disconnected = useConnection().status !== "online";
+  const { message: journeyShareFeedback, announce: announceJourneyShare } =
+    useTransientStatus();
+
+  const handleShareActiveJourney = async () => {
+    if (!journey) return;
+    const result = await shareJourneyOption(
+      journey,
+      origin?.name,
+      destination?.name,
+    );
+    if (result === "copied") {
+      announceJourneyShare("Resumo copiado!");
+    } else if (result === "failed") {
+      announceJourneyShare("Não foi possível compartilhar agora.");
+    }
+  };
 
   return (
     <>
@@ -160,7 +178,7 @@ export default function ShellOverlays({
               ? "Há caminhadas aproximadas. Confira os acessos a pé."
               : "Tempos estimados. Os traçados do transporte são aproximados."}
           </p>
-          <div className="mt-3 flex flex-col gap-2 min-[340px]:flex-row">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={onOpenPlanner}
@@ -170,12 +188,33 @@ export default function ShellOverlays({
             </button>
             <button
               type="button"
+              onClick={handleShareActiveJourney}
+              className="glass-pill glass-interactive inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Share2 className="h-4 w-4 shrink-0" aria-hidden />
+              <span>Compartilhar</span>
+            </button>
+            <button
+              type="button"
               onClick={onClearJourney}
               className="glass-interactive min-h-11 rounded-xl px-3.5 text-sm font-semibold text-foreground/80 hover:bg-accent/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Fechar rota
             </button>
           </div>
+          {journeyShareFeedback && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="glass-pill mt-2 inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-foreground"
+            >
+              <Check
+                className="h-3.5 w-3.5 shrink-0 text-amber-900 dark:text-cta"
+                aria-hidden
+              />
+              <span>{journeyShareFeedback}</span>
+            </p>
+          )}
         </div>
       )}
 
