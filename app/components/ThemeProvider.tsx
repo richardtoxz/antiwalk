@@ -22,13 +22,17 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-const STORAGE_KEY = "transporte-df-theme";
+const THEME_KEY = "transporte-df-theme";
 const THEME_EVENT = "transporte-df-theme";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
+// Fallback when localStorage is blocked (e.g. private browsing) so theme changes still work in-session.
+let memoryTheme: Theme | null = null;
+
 function readTheme(): Theme {
+  if (memoryTheme !== null) return memoryTheme;
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(THEME_KEY);
     return stored === "light" || stored === "dark" ? stored : "system";
   } catch {
     return "system";
@@ -36,11 +40,16 @@ function readTheme(): Theme {
 }
 
 function subscribeTheme(notify: () => void) {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== null && e.key !== THEME_KEY) return;
+    memoryTheme = null;
+    notify();
+  };
   window.addEventListener(THEME_EVENT, notify);
-  window.addEventListener("storage", notify);
+  window.addEventListener("storage", onStorage);
   return () => {
     window.removeEventListener(THEME_EVENT, notify);
-    window.removeEventListener("storage", notify);
+    window.removeEventListener("storage", onStorage);
   };
 }
 
@@ -67,10 +76,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setTheme = useCallback((next: Theme) => {
     try {
-      if (next === "system") localStorage.removeItem(STORAGE_KEY);
-      else localStorage.setItem(STORAGE_KEY, next);
+      if (next === "system") localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, next);
+      memoryTheme = null;
     } catch {
-      // Without storage the choice cannot persist; the event still updates this page.
+      // Without storage the choice cannot persist across reloads; keep it in memory for this session.
+      memoryTheme = next;
     }
     window.dispatchEvent(new Event(THEME_EVENT));
   }, []);
@@ -79,7 +90,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setTheme(resolvedTheme === "dark" ? "light" : "dark");
   }, [resolvedTheme, setTheme]);
 
-  const value = useMemo(() => ({ theme, resolvedTheme, setTheme, toggleTheme }), [theme, resolvedTheme, setTheme, toggleTheme]);
+  const value = useMemo(
+    () => ({ theme, resolvedTheme, setTheme, toggleTheme }),
+    [theme, resolvedTheme, setTheme, toggleTheme],
+  );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

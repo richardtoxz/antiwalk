@@ -1,45 +1,87 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback, useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft,
-  Bus,
-  MapPin,
-  Search,
-  TrainFront,
-  X,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import type { MetroStationsResponse, SearchSelection } from "@/lib/transport/types";
-import { getPlaces, placeKindLabel, type Place } from "@/lib/transport/journeys";
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+  useMemo,
+  useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Bus, MapPin, Search, TrainFront, X } from "lucide-react";
+import { lineSelection, stationSelection } from "@/lib/navigation/favorites";
 import { recentsStore, rememberSearch } from "@/lib/navigation/selection-store";
+import { getPlaces, placeKindLabel, type Place } from "@/lib/transport/journeys";
+import { transportQueryKeys } from "@/lib/transport/query-keys";
+import type { MetroStationsResponse, SearchSelection } from "@/lib/transport/types";
+import { cn } from "@/lib/utils";
 import ThemeToggle from "./ThemeToggle";
 
-function ResultRow({ icon, title, subtitle, trailing, onClick }: {
-  icon: ReactNode; title: string; subtitle: string; trailing?: string; onClick: () => void;
+const MAX_STATION_RESULTS = 4;
+const MAX_LINE_RESULTS = 6;
+
+function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase();
+}
+
+type SearchOption =
+  | { optionId: string; kind: "selection"; selection: SearchSelection }
+  | { optionId: string; kind: "place"; place: Place };
+
+function OptionRow({
+  id,
+  active,
+  icon,
+  title,
+  subtitle,
+  trailing,
+  onSelect,
+  onHover,
+}: {
+  id: string;
+  active: boolean;
+  icon: ReactNode;
+  title: string;
+  subtitle: string;
+  trailing?: string;
+  onSelect: () => void;
+  onHover: () => void;
 }) {
   return (
-    <li>
-      <button
-        type="button"
-        onClick={onClick}
-        className="glass-interactive flex min-h-12 w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground dark:bg-white/[0.1]">
-          {icon}
+    <div
+      id={id}
+      role="option"
+      aria-selected={active}
+      onMouseEnter={onHover}
+      onMouseDown={(e) => {
+        // Keep focus on the combobox input while allowing click selection.
+        e.preventDefault();
+      }}
+      onClick={onSelect}
+      className={cn(
+        "glass-interactive flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-1.5 text-left select-none",
+        active && "bg-foreground/[0.09] ring-1 ring-foreground/20 dark:bg-white/[0.12] dark:ring-white/25",
+      )}
+    >
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground dark:bg-white/[0.1]">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold text-foreground">{title}</span>
+        <span className="block truncate text-xs text-foreground/75">{subtitle}</span>
+      </span>
+      {trailing && (
+        <span className="glass-pill shrink-0 px-2.5 py-1 text-xs font-semibold text-foreground">
+          {trailing}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-foreground">{title}</span>
-          <span className="block truncate text-xs text-foreground/75">{subtitle}</span>
-        </span>
-        {trailing && (
-          <span className="glass-pill shrink-0 px-2.5 py-1 text-xs font-semibold text-foreground">
-            {trailing}
-          </span>
-        )}
-      </button>
-    </li>
+      )}
+    </div>
   );
 }
 
@@ -60,7 +102,10 @@ function SearchSkeleton({ rows, label }: { rows: number; label: string }) {
   );
 }
 
-const MAX_RESULTS = 20;
+interface IndexedSelection {
+  selection: SearchSelection;
+  haystack: string;
+}
 
 interface SearchBarProps {
   lines: string[];
@@ -79,101 +124,91 @@ export default function SearchBar({
 }: SearchBarProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [query, setQuery] = useState("");
+  const [placeTerm, setPlaceTerm] = useState("");
   const [isFocused, setIsFocused] = useState(false);
-  const recentSearches = useSyncExternalStore(recentsStore.subscribe, recentsStore.read, recentsStore.readOnServer);
+  const [activeIndex, setActiveIndex] = useState(-1);
+
+  const recentSearches = useSyncExternalStore(
+    recentsStore.subscribe,
+    recentsStore.read,
+    recentsStore.readOnServer,
+  );
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const focusTimerRef = useRef<number | null>(null);
 
-  const searchableItems = useMemo<SearchSelection[]>(() => {
-    const stationItems: SearchSelection[] = Object.entries(stations ?? {}).map(
-      ([stationCode, station]) => ({
-        id: `station-${stationCode}`,
-        type: "station",
-        title: station.nome,
-        subtitle: `Metrô DF - Linha ${station.linha}`,
-        stationCode,
-      })
-    );
+  const indexedStations = useMemo<IndexedSelection[]>(() => {
+    return Object.entries(stations ?? {}).map(([stationCode, station]) => {
+      const selection = stationSelection(stationCode, station.nome, station.linha);
+      return {
+        selection,
+        haystack: normalizeText(`${selection.title} ${selection.subtitle} ${stationCode}`),
+      };
+    });
+  }, [stations]);
 
-    const lineItems: SearchSelection[] = lines.map((line) => ({
-      id: `line-${line}`,
-      type: "line",
-      title: `Linha ${line}`,
-      subtitle: "Ônibus DF",
-      shortName: line,
-    }));
+  const indexedLines = useMemo<IndexedSelection[]>(() => {
+    return lines.map((line) => {
+      const selection = lineSelection(line);
+      return {
+        selection,
+        haystack: normalizeText(`${selection.title} ${selection.subtitle} ${line}`),
+      };
+    });
+  }, [lines]);
 
-    return [...stationItems, ...lineItems];
-  }, [lines, stations]);
+  const trimmedQuery = query.trim();
+  const normalizedQuery = useMemo(() => normalizeText(trimmedQuery), [trimmedQuery]);
 
-  const filteredResults = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) {
-      return [];
+  // Filter stations and lines independently so neither category can starve the other.
+  const lineResults = useMemo(() => {
+    if (!normalizedQuery) return [];
+    const matches: SearchSelection[] = [];
+    for (const item of indexedLines) {
+      if (item.haystack.includes(normalizedQuery)) {
+        matches.push(item.selection);
+        if (matches.length >= MAX_LINE_RESULTS) break;
+      }
     }
+    return matches;
+  }, [indexedLines, normalizedQuery]);
 
-    return searchableItems
-      .filter(
-        (item) =>
-          item.title.toLowerCase().includes(normalizedQuery) ||
-          item.subtitle.toLowerCase().includes(normalizedQuery)
-      )
-      .slice(0, MAX_RESULTS);
-  }, [query, searchableItems]);
+  const stationResults = useMemo(() => {
+    if (!normalizedQuery) return [];
+    const matches: SearchSelection[] = [];
+    for (const item of indexedStations) {
+      if (item.haystack.includes(normalizedQuery)) {
+        matches.push(item.selection);
+        if (matches.length >= MAX_STATION_RESULTS) break;
+      }
+    }
+    return matches;
+  }, [indexedStations, normalizedQuery]);
 
+  // Synchronous focus inside click handler so iOS Safari opens the virtual keyboard reliably.
   const handleExpand = useCallback(() => {
     setIsExpanded(true);
-    if (focusTimerRef.current !== null) {
-      window.clearTimeout(focusTimerRef.current);
-    }
-    focusTimerRef.current = window.setTimeout(() => {
-      focusTimerRef.current = null;
-      inputRef.current?.focus();
-    }, 60);
+    setIsFocused(true);
+    inputRef.current?.focus();
   }, []);
 
   const handleCollapse = useCallback(() => {
-    if (focusTimerRef.current !== null) {
-      window.clearTimeout(focusTimerRef.current);
-      focusTimerRef.current = null;
-    }
     setIsExpanded(false);
     setQuery("");
+    setPlaceTerm("");
     setIsFocused(false);
+    setActiveIndex(-1);
     inputRef.current?.blur();
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (focusTimerRef.current !== null) {
-        window.clearTimeout(focusTimerRef.current);
-      }
-    };
-  }, []);
-
-  const handleResultClick = useCallback(
-    (result: SearchSelection) => {
-      onSelectResult(result);
-      rememberSearch(result);
-      handleCollapse();
-    },
-    [handleCollapse, onSelectResult]
-  );
-
-  const trimmedQuery = query.trim();
-  const lineResults = filteredResults.filter((item) => item.type === "line").slice(0, 6);
-  const stationResults = filteredResults.filter((item) => item.type === "station").slice(0, 4);
-
   // Places come from the server and cost quota, so wait for typing to settle.
-  const [placeTerm, setPlaceTerm] = useState("");
   useEffect(() => {
+    if (!isExpanded) return;
     const timer = window.setTimeout(() => setPlaceTerm(trimmedQuery), 500);
     return () => window.clearTimeout(timer);
-  }, [trimmedQuery]);
+  }, [isExpanded, trimmedQuery]);
 
   const placesQuery = useQuery({
-    queryKey: ["journey", "places", placeTerm],
+    queryKey: transportQueryKeys.journey.places(placeTerm),
     queryFn: ({ signal }) => getPlaces(placeTerm, signal),
     enabled: isExpanded && placeTerm.length >= 3 && placeTerm.length <= 100,
     staleTime: 300000,
@@ -183,49 +218,141 @@ export default function SearchBar({
   const placesPending = placeTerm !== trimmedQuery || placesQuery.isFetching;
 
   // Keep room for addresses: the server lists stops first and they would fill the list.
-  const allPlaces = placesQuery.data?.places ?? [];
-  const places = [
-    ...allPlaces.filter((place) => place.kind !== "address").slice(0, 4),
-    ...allPlaces.filter((place) => place.kind === "address").slice(0, 3),
-  ];
+  const places = useMemo(() => {
+    const allPlaces = placesQuery.data?.places ?? [];
+    return [
+      ...allPlaces.filter((place) => place.kind !== "address").slice(0, 4),
+      ...allPlaces.filter((place) => place.kind === "address").slice(0, 3),
+    ];
+  }, [placesQuery.data]);
+
+  const handleResultClick = useCallback(
+    (result: SearchSelection) => {
+      onSelectResult(result);
+      rememberSearch(result);
+      handleCollapse();
+    },
+    [handleCollapse, onSelectResult],
+  );
 
   const handleGoTo = useCallback(
     (place: Place) => {
       onGoTo?.(place);
       handleCollapse();
     },
-    [handleCollapse, onGoTo]
+    [handleCollapse, onGoTo],
   );
 
   const handleSearch = useCallback((searchQuery: string) => {
     setQuery(searchQuery);
+    setActiveIndex(-1);
   }, []);
 
+  // Attach global listeners only while expanded, using pointerdown for unified touch/mouse handling.
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isExpanded) {
-        handleCollapse();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isExpanded, handleCollapse]);
+    if (!isExpanded) return;
 
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(e.target as Node) &&
-        isExpanded
-      ) {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
         handleCollapse();
       }
     };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+
+    const handlePointerDownOutside = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        handleCollapse();
+      }
+    };
+
+    document.addEventListener("keydown", handleGlobalKeyDown);
+    document.addEventListener("pointerdown", handlePointerDownOutside);
+    return () => {
+      document.removeEventListener("keydown", handleGlobalKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDownOutside);
+    };
   }, [isExpanded, handleCollapse]);
 
   const showDropdown = isExpanded && (trimmedQuery.length > 0 || isFocused);
+
+  // Build flat keyboard-navigable option list matching the rendered sections in order.
+  const navigableOptions = useMemo<SearchOption[]>(() => {
+    if (!showDropdown) return [];
+    if (trimmedQuery.length === 0) {
+      return recentSearches.map((selection, idx) => ({
+        optionId: `search-opt-recent-${idx}`,
+        kind: "selection",
+        selection,
+      }));
+    }
+    const list: SearchOption[] = [];
+    lineResults.forEach((selection, idx) => {
+      list.push({ optionId: `search-opt-line-${idx}`, kind: "selection", selection });
+    });
+    stationResults.forEach((selection, idx) => {
+      list.push({ optionId: `search-opt-station-${idx}`, kind: "selection", selection });
+    });
+    if (placeTerm.length >= 3 && !placesPending) {
+      places.forEach((place, idx) => {
+        list.push({ optionId: `search-opt-place-${idx}`, kind: "place", place });
+      });
+    }
+    return list;
+  }, [showDropdown, trimmedQuery.length, recentSearches, lineResults, stationResults, placeTerm.length, placesPending, places]);
+
+  const boundedActiveIndex =
+    activeIndex >= 0 && activeIndex < navigableOptions.length ? activeIndex : -1;
+  const activeOption = boundedActiveIndex >= 0 ? navigableOptions[boundedActiveIndex] : null;
+
+  useEffect(() => {
+    if (!activeOption) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(activeOption.optionId)?.scrollIntoView({
+      block: "nearest",
+      behavior: reduced ? "auto" : "smooth",
+    });
+  }, [activeOption]);
+
+  const handleInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (!showDropdown) return;
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      handleCollapse();
+      return;
+    }
+
+    if (navigableOptions.length === 0) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev < 0 ? 0 : (prev + 1) % navigableOptions.length));
+      return;
+    }
+
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((prev) =>
+        prev <= 0 ? navigableOptions.length - 1 : prev - 1,
+      );
+      return;
+    }
+
+    if (e.key === "Enter" && activeOption) {
+      e.preventDefault();
+      if (activeOption.kind === "selection") {
+        handleResultClick(activeOption.selection);
+      } else {
+        handleGoTo(activeOption.place);
+      }
+    }
+  };
+
+  const optionIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    navigableOptions.forEach((opt, index) => map.set(opt.optionId, index));
+    return map;
+  }, [navigableOptions]);
+
   const noMatchesYet =
     !isLoading &&
     lineResults.length === 0 &&
@@ -246,31 +373,32 @@ export default function SearchBar({
         onClick={handleCollapse}
         className={cn(
           "fixed inset-0 z-20 bg-foreground/20 backdrop-blur-sm transition-opacity duration-200 motion-reduce:transition-none md:hidden",
-          isExpanded ? "opacity-100" : "pointer-events-none opacity-0"
+          isExpanded ? "opacity-100" : "pointer-events-none opacity-0",
         )}
         aria-hidden="true"
       />
 
       <div
         ref={containerRef}
+        data-map-inset="search"
         className={cn(
           "fixed z-30 transition-all duration-200 ease-out motion-reduce:transition-none",
           isExpanded
             ? "inset-x-0 top-0 mx-0 md:inset-x-auto md:left-[96px] md:top-4 md:w-[360px] lg:w-[400px]"
-            : "top-[max(1rem,env(safe-area-inset-top))] left-1/2 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 md:left-[96px] md:top-4 md:w-[360px] md:max-w-none md:translate-x-0 lg:w-[400px]"
+            : "top-[max(1rem,env(safe-area-inset-top))] left-1/2 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 md:left-[96px] md:top-4 md:w-[360px] md:max-w-none md:translate-x-0 lg:w-[400px]",
         )}
       >
         <div
           className={cn(
             "glass-bar overflow-hidden transition-all duration-200 ease-out motion-reduce:transition-none",
-            isExpanded ? "rounded-b-[1.5rem] md:rounded-full" : "rounded-full"
+            isExpanded ? "rounded-b-[1.5rem] md:rounded-full" : "rounded-full",
           )}
         >
           <div className={isExpanded ? "safe-top md:pt-0" : undefined}>
             <div
               className={cn(
                 "flex items-center transition-all duration-200 motion-reduce:transition-none",
-                isExpanded ? "gap-1.5 px-2 py-2 md:py-1.5" : "gap-1 px-1.5 py-1.5"
+                isExpanded ? "gap-1.5 px-2 py-2 md:py-1.5" : "gap-1 px-1.5 py-1.5",
               )}
             >
               <button
@@ -290,11 +418,13 @@ export default function SearchBar({
                 <input
                   ref={inputRef}
                   type="text"
+                  maxLength={100}
                   value={query}
                   onChange={(e) => handleSearch(e.target.value)}
+                  onKeyDown={handleInputKeyDown}
                   onFocus={() => {
                     setIsFocused(true);
-                    if (!isExpanded) handleExpand();
+                    if (!isExpanded) setIsExpanded(true);
                   }}
                   placeholder={isExpanded ? "Buscar linha, estação ou lugar" : "Buscar linha ou lugar"}
                   autoComplete="off"
@@ -304,6 +434,7 @@ export default function SearchBar({
                   aria-label="Campo de busca"
                   aria-expanded={showDropdown}
                   aria-controls={showDropdown ? "search-results" : undefined}
+                  aria-activedescendant={activeOption?.optionId}
                   aria-autocomplete="list"
                   role="combobox"
                 />
@@ -314,6 +445,7 @@ export default function SearchBar({
                   type="button"
                   onClick={() => {
                     handleSearch("");
+                    setPlaceTerm("");
                     inputRef.current?.focus();
                   }}
                   className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -332,11 +464,17 @@ export default function SearchBar({
           <div
             id="search-results"
             role="listbox"
+            aria-label="Resultados da busca"
             className="glass-card-elevated mx-2 mt-2 max-h-[65dvh] overflow-y-auto rounded-[1.5rem] px-2.5 py-2.5 md:mx-0 md:max-h-[60dvh]"
           >
             {trimmedQuery.length === 0 ? (
-              <section aria-label="Buscas recentes">
-                <h3 className="px-2.5 pb-1.5 pt-0.5 text-xs font-semibold text-foreground/75">Recentes</h3>
+              <div role="group" aria-labelledby="search-group-recents">
+                <h3
+                  id="search-group-recents"
+                  className="px-2.5 pb-1.5 pt-0.5 text-xs font-semibold text-foreground/75"
+                >
+                  Recentes
+                </h3>
                 {recentSearches.length === 0 ? (
                   <div className="glass-card rounded-[1.25rem] px-3.5 py-3 text-sm text-foreground/80">
                     <p className="font-semibold text-foreground">
@@ -347,66 +485,102 @@ export default function SearchBar({
                     </p>
                   </div>
                 ) : (
-                  <ul className="space-y-0.5">
-                    {recentSearches.map((result) => (
-                      <ResultRow
-                        key={result.id}
-                        icon={
-                          result.type === "line" ? (
-                            <Bus className="h-4 w-4" aria-hidden />
-                          ) : (
-                            <TrainFront className="h-4 w-4" aria-hidden />
-                          )
-                        }
-                        title={result.title}
-                        subtitle={result.subtitle}
-                        onClick={() => handleResultClick(result)}
-                      />
-                    ))}
-                  </ul>
+                  <div className="space-y-0.5">
+                    {recentSearches.map((result, idx) => {
+                      const optionId = `search-opt-recent-${idx}`;
+                      const flatIndex = optionIndexById.get(optionId) ?? -1;
+                      return (
+                        <OptionRow
+                          key={result.id}
+                          id={optionId}
+                          active={flatIndex === boundedActiveIndex}
+                          icon={
+                            result.type === "line" ? (
+                              <Bus className="h-4 w-4" aria-hidden />
+                            ) : (
+                              <TrainFront className="h-4 w-4" aria-hidden />
+                            )
+                          }
+                          title={result.title}
+                          subtitle={result.subtitle}
+                          onHover={() => setActiveIndex(flatIndex)}
+                          onSelect={() => handleResultClick(result)}
+                        />
+                      );
+                    })}
+                  </div>
                 )}
-              </section>
+              </div>
             ) : (
               <div className="space-y-2.5">
                 {isLoading && <SearchSkeleton rows={2} label="Carregando linhas e estações…" />}
 
                 {lineResults.length > 0 && (
-                  <section aria-label="Linhas de ônibus">
-                    <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75">Linhas de ônibus</h3>
-                    <ul className="space-y-0.5">
-                      {lineResults.map((result) => (
-                        <ResultRow
-                          key={result.id}
-                          icon={<Bus className="h-4 w-4" aria-hidden />}
-                          title={result.title}
-                          subtitle={result.subtitle}
-                          onClick={() => handleResultClick(result)}
-                        />
-                      ))}
-                    </ul>
-                  </section>
+                  <div role="group" aria-labelledby="search-group-lines">
+                    <h3
+                      id="search-group-lines"
+                      className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
+                    >
+                      Linhas de ônibus
+                    </h3>
+                    <div className="space-y-0.5">
+                      {lineResults.map((result, idx) => {
+                        const optionId = `search-opt-line-${idx}`;
+                        const flatIndex = optionIndexById.get(optionId) ?? -1;
+                        return (
+                          <OptionRow
+                            key={result.id}
+                            id={optionId}
+                            active={flatIndex === boundedActiveIndex}
+                            icon={<Bus className="h-4 w-4" aria-hidden />}
+                            title={result.title}
+                            subtitle={result.subtitle}
+                            onHover={() => setActiveIndex(flatIndex)}
+                            onSelect={() => handleResultClick(result)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
 
                 {stationResults.length > 0 && (
-                  <section aria-label="Estações do metrô">
-                    <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75">Estações do metrô</h3>
-                    <ul className="space-y-0.5">
-                      {stationResults.map((result) => (
-                        <ResultRow
-                          key={result.id}
-                          icon={<TrainFront className="h-4 w-4" aria-hidden />}
-                          title={result.title}
-                          subtitle={result.subtitle}
-                          onClick={() => handleResultClick(result)}
-                        />
-                      ))}
-                    </ul>
-                  </section>
+                  <div role="group" aria-labelledby="search-group-stations">
+                    <h3
+                      id="search-group-stations"
+                      className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
+                    >
+                      Estações do metrô
+                    </h3>
+                    <div className="space-y-0.5">
+                      {stationResults.map((result, idx) => {
+                        const optionId = `search-opt-station-${idx}`;
+                        const flatIndex = optionIndexById.get(optionId) ?? -1;
+                        return (
+                          <OptionRow
+                            key={result.id}
+                            id={optionId}
+                            active={flatIndex === boundedActiveIndex}
+                            icon={<TrainFront className="h-4 w-4" aria-hidden />}
+                            title={result.title}
+                            subtitle={result.subtitle}
+                            onHover={() => setActiveIndex(flatIndex)}
+                            onSelect={() => handleResultClick(result)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
 
                 {placeTerm.length >= 3 && (
-                  <section aria-label="Lugares e paradas">
-                    <h3 className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75">Lugares e paradas</h3>
+                  <div role="group" aria-labelledby="search-group-places">
+                    <h3
+                      id="search-group-places"
+                      className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
+                    >
+                      Lugares e paradas
+                    </h3>
                     {placesPending && <SearchSkeleton rows={3} label="Buscando lugares…" />}
                     {!placesPending && placesQuery.error && (
                       <p role="status" className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">
@@ -414,29 +588,36 @@ export default function SearchBar({
                       </p>
                     )}
                     {!placesPending && places.length > 0 && (
-                      <ul className="space-y-0.5">
-                        {places.map((place, index) => (
-                          <ResultRow
-                            key={place.id ?? `${place.lat}:${place.lng}:${index}`}
-                            icon={
-                              place.kind === "metro" ? (
-                                <TrainFront className="h-4 w-4" aria-hidden />
-                              ) : (
-                                <MapPin className="h-4 w-4" aria-hidden />
-                              )
-                            }
-                            title={place.name}
-                            subtitle={placeKindLabel(place)}
-                            trailing="Traçar rota"
-                            onClick={() => handleGoTo(place)}
-                          />
-                        ))}
-                      </ul>
+                      <div className="space-y-0.5">
+                        {places.map((place, idx) => {
+                          const optionId = `search-opt-place-${idx}`;
+                          const flatIndex = optionIndexById.get(optionId) ?? -1;
+                          return (
+                            <OptionRow
+                              key={place.id ?? `${place.lat}:${place.lng}:${idx}`}
+                              id={optionId}
+                              active={flatIndex === boundedActiveIndex}
+                              icon={
+                                place.kind === "metro" ? (
+                                  <TrainFront className="h-4 w-4" aria-hidden />
+                                ) : (
+                                  <MapPin className="h-4 w-4" aria-hidden />
+                                )
+                              }
+                              title={place.name}
+                              subtitle={placeKindLabel(place)}
+                              trailing="Traçar rota"
+                              onHover={() => setActiveIndex(flatIndex)}
+                              onSelect={() => handleGoTo(place)}
+                            />
+                          );
+                        })}
+                      </div>
                     )}
                     {!placesPending && !placesQuery.error && places.length === 0 && !noResultsAnywhere && (
                       <p className="px-2.5 py-2 text-sm text-foreground/75">Nenhum lugar encontrado com esse nome.</p>
                     )}
-                  </section>
+                  </div>
                 )}
 
                 {noMatchesYet && (
