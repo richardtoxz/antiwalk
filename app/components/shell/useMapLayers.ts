@@ -53,9 +53,11 @@ const INTERACTIVE_LAYERS = [
   "metro-trains-layer",
 ] as const;
 
+export type ManagedPopupKind = "bus" | "stop" | "train" | "mobility";
+
 interface ActivePopupState {
   popup: maplibregl.Popup;
-  kind: "bus" | "stop" | "train";
+  kind: ManagedPopupKind;
   busKey?: string;
 }
 
@@ -210,7 +212,7 @@ export function useMapLayers({
 
   // Single popup controller: closes any open popup before attaching a new one.
   const openManagedPopup = useCallback(
-    (map: maplibregl.Map, popup: maplibregl.Popup, kind: ActivePopupState["kind"], busKey?: string) => {
+    (map: maplibregl.Map, popup: maplibregl.Popup, kind: ManagedPopupKind, busKey?: string) => {
       activePopupRef.current?.popup.remove();
       popup.addTo(map);
       activePopupRef.current = { popup, kind, busKey };
@@ -222,6 +224,13 @@ export function useMapLayers({
     },
     [],
   );
+
+  const closePopupByKind = useCallback((kind: ManagedPopupKind) => {
+    if (activePopupRef.current?.kind === kind) {
+      activePopupRef.current.popup.remove();
+      activePopupRef.current = null;
+    }
+  }, []);
 
   const syncBusPopupPosition = useCallback((positions: Map<string, { point: LngLat; heading: number }>) => {
     const active = activePopupRef.current;
@@ -842,5 +851,7 @@ export function useMapLayers({
     syncBusPopupPosition,
     refreshBusPopupHtml,
     fitJourneyBounds,
+    openManagedPopup,
+    closePopupByKind,
   };
 }

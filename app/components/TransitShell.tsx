@@ -42,6 +42,13 @@ import { visibleMapPadding } from "./shell/map-padding";
 import { useBusLineData } from "./shell/useBusLineData";
 import { useMapLayers } from "./shell/useMapLayers";
 import { useMetroRealtime } from "./shell/useMetroRealtime";
+import {
+  DEFAULT_MOBILITY_LAYERS,
+  useMobilityMapLayers,
+  type BikeStationFilter,
+  type MobilityLayerKey,
+  type MobilityLayersState,
+} from "./shell/useMobilityMapLayers";
 import { useTransit3DLayer } from "./shell/useTransit3DLayer";
 import { resolveEffectivePlatform, useTransitSelection } from "./shell/useTransitSelection";
 import { useUrlSync } from "./shell/useUrlSync";
@@ -81,6 +88,8 @@ export default function TransitShell() {
 
   const [mapInstance, setMapInstance] = useState<maplibregl.Map | null>(null);
   const [rideCandidate, setRideCandidate] = useState<RideCandidate | null>(null);
+  const [mobilityLayers, setMobilityLayers] = useState<MobilityLayersState>(DEFAULT_MOBILITY_LAYERS);
+  const [bikeFilter, setBikeFilter] = useState<BikeStationFilter>("all");
   const ownRide = useSyncExternalStore(subscribeOwnRide, readOwnRide, readOwnRideOnServer);
   const favorites = useSyncExternalStore(subscribeFavorites, readFavorites, readFavoritesOnServer);
   const favoriteStops = useSyncExternalStore(
@@ -89,6 +98,12 @@ export default function TransitShell() {
     readFavoriteStopsOnServer,
   );
   const closeRideCandidate = useCallback(() => setRideCandidate(null), []);
+  const toggleMobilityLayer = useCallback((key: MobilityLayerKey) => {
+    setMobilityLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+  const clearMobilityLayers = useCallback(() => {
+    setMobilityLayers(DEFAULT_MOBILITY_LAYERS);
+  }, []);
 
   const stationsQuery = useMetroStationsQuery();
   const scheduleQuery = useMetroScheduleQuery();
@@ -195,7 +210,13 @@ export default function TransitShell() {
     [buildRideCandidate, setActiveTab],
   );
 
-  const { syncBusPopupPosition, refreshBusPopupHtml, fitJourneyBounds } = useMapLayers({
+  const {
+    syncBusPopupPosition,
+    refreshBusPopupHtml,
+    fitJourneyBounds,
+    openManagedPopup,
+    closePopupByKind,
+  } = useMapLayers({
     mapInstance,
     shellRef,
     resolvedTheme,
@@ -218,6 +239,18 @@ export default function TransitShell() {
     onSelectStop: selection.selectStop,
     onOpenRideCandidate: openRideCandidate,
     onCompletePicking: selection.completePicking,
+  });
+
+  const { layerStatus: mobilityLayerStatus } = useMobilityMapLayers({
+    mapInstance,
+    resolvedTheme,
+    visible,
+    activeLayers: mobilityLayers,
+    bikeFilter,
+    picking: state.picking,
+    ensure3DLayerOnTop: transit3D.ensureLayerOnTop,
+    openManagedPopup,
+    closePopupByKind,
   });
 
   useVehicleAnimation({
@@ -317,6 +350,12 @@ export default function TransitShell() {
             selection.setNearbyOpen(true);
           }
         }}
+        mobilityLayers={mobilityLayers}
+        bikeFilter={bikeFilter}
+        mobilityLayerStatus={mobilityLayerStatus}
+        onToggleMobilityLayer={toggleMobilityLayer}
+        onChangeBikeFilter={setBikeFilter}
+        onClearMobilityLayers={clearMobilityLayers}
         picking={state.picking}
         onCancelPicking={selection.cancelPicking}
         rideCandidate={rideCandidate}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type KeyboardEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Box,
   Clock,
@@ -16,8 +17,10 @@ import {
 } from "lucide-react";
 import { clearSlow3D, isMarkedSlow, type BusRenderMode } from "@/lib/map/render-mode";
 import { evaluateMetroClosing } from "@/lib/transport/metro-closing";
+import { getJourneyNetworkStatus } from "@/lib/transport/mobility";
+import { transportQueryKeys } from "@/lib/transport/query-keys";
 import type { MetroScheduleEntry, SocketConnectionState } from "@/lib/transport/types";
-import { useVisibleClock } from "@/lib/transport/visibility";
+import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import InstallApp from "./InstallApp";
 import { useTheme } from "./ThemeProvider";
@@ -184,7 +187,35 @@ export default function SettingsPanel({
   const storedSlow3D = useSyncExternalStore(subscribeBusModeEvent, readSlow3D, readSlow3DOnServer);
   const isSlow3DActive = slow3DActive ?? storedSlow3D;
   const now = useVisibleClock(30_000);
+  const visible = usePageVisible();
   const metroClosing = now > 0 ? evaluateMetroClosing(metroStatus, now) : null;
+
+  const networkStatusQuery = useQuery({
+    queryKey: transportQueryKeys.journey.status(),
+    queryFn: ({ signal }) => getJourneyNetworkStatus(signal),
+    enabled: visible && !disconnected,
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const coverage = networkStatusQuery.data;
+  const coverageDotClass = disconnected || networkStatusQuery.isError
+    ? "bg-destructive"
+    : !coverage
+      ? "bg-foreground/40"
+      : coverage.stale || (coverage.total > 0 && coverage.indexed < coverage.total)
+        ? "bg-amber-600 dark:bg-amber-400"
+        : coverage.total > 0
+          ? "bg-emerald-600 dark:bg-emerald-400"
+          : "bg-foreground/45";
+  const coverageLabel = disconnected
+    ? "Sem conexão"
+    : networkStatusQuery.isLoading
+      ? "Verificando…"
+      : networkStatusQuery.isError || !coverage
+        ? "Indisponível"
+        : coverage.total > 0
+          ? `${coverage.indexed} / ${coverage.total} linhas`
+          : "Sem linhas indexadas";
 
   const activeThemeOption = THEME_OPTIONS.find((option) => option.id === theme) ?? THEME_OPTIONS[0];
   const activeBusModeOption = BUS_RENDER_OPTIONS.find((option) => option.id === busMode) ?? BUS_RENDER_OPTIONS[0];
@@ -339,6 +370,28 @@ export default function SettingsPanel({
               <span className={cn("h-2 w-2 rounded-full", socketStatus.dotClass)} aria-hidden />
               <span>{socketStatus.label}</span>
             </span>
+          </div>
+
+          <div className="border-t border-border/60 pt-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-foreground/75">Base de rotas</span>
+              <span
+                role="status"
+                className="glass-pill inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium tabular-nums text-foreground"
+              >
+                <span className={cn("h-2 w-2 rounded-full", coverageDotClass)} aria-hidden />
+                <span>{coverageLabel}</span>
+              </span>
+            </div>
+            {coverage && (coverage.stale || coverage.failed > 0) && (
+              <p className="mt-1.5 text-[11px] leading-snug text-foreground/70 tabular-nums">
+                {coverage.stale ? "Base em atualização" : ""}
+                {coverage.stale && coverage.failed > 0 ? " · " : ""}
+                {coverage.failed > 0
+                  ? `${coverage.failed} ${coverage.failed === 1 ? "linha sem resposta" : "linhas sem resposta"}`
+                  : ""}
+              </p>
+            )}
           </div>
         </div>
 

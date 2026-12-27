@@ -1,16 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { normalizeMetroRealtime, type RawTrainArrival } from "@/lib/transport/metro-data";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getAllMetroTrains } from "@/lib/transport/metro";
+import {
+  normalizeAllMetroTrainsHttp,
+  normalizeMetroRealtime,
+  type RawTrainArrival,
+} from "@/lib/transport/metro-data";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import type { MetroRealtimeMode, SocketConnectionState } from "@/lib/transport/types";
 import { transportSocketClient } from "@/lib/transport/websocket";
 
+const HTTP_ALL_TRAINS_POLL_INTERVAL_MS = 30_000;
+
 /**
  * Maintains ONE shared subscription to "metro:trains" on the transport websocket while the page is
- * visible. Switching stations or platforms updates a ref instead of re-subscribing or resetting the
- * realtime mode back to "probing".
+ * visible. When the WebSocket is disconnected, transparently polls `GET /api/metro/trens/all` so
+ * live metro trains remain visible on the map.
  */
 export function useMetroRealtime({
   visible,
@@ -23,7 +30,7 @@ export function useMetroRealtime({
 }) {
   const queryClient = useQueryClient();
   const [socketState, setSocketState] = useState<SocketConnectionState>("idle");
-  const [allMetroTrains, setAllMetroTrains] = useState<RawTrainArrival[]>([]);
+  const [wsMetroTrains, setWsMetroTrains] = useState<RawTrainArrival[]>([]);
   const [wsMode, setWsMode] = useState<MetroRealtimeMode>("probing");
 
   const watchdogRef = useRef<number | null>(null);
@@ -72,7 +79,7 @@ export function useMetroRealtime({
 
       const data = (payload as { data?: unknown } | null)?.data;
       if (Array.isArray(data)) {
-        setAllMetroTrains(normalizeMetroRealtime(data));
+        setWsMetroTrains(normalizeMetroRealtime(data));
       }
 
       const { stationCode, platform } = activeTargetRef.current;
@@ -91,7 +98,38 @@ export function useMetroRealtime({
     };
   }, [visible, queryClient]);
 
-  const metroRealtimeMode: MetroRealtimeMode = visible ? wsMode : "probing";
+  // Global HTTP fallback when WebSocket is disconnected (or silent past watchdog) and tab is visible.
+  const shouldPollAllTrains =
+    visible && (socketState !== "open" || wsMode === "polling");
+  const httpAllTrainsQuery = useQuery({
+    queryKey: transportQueryKeys.metro.allTrains(),
+    queryFn: async ({ signal }) => {
+      const payload = await getAllMetroTrains(signal);
+      return normalizeAllMetroTrainsHttp(payload, new Date().toISOString());
+    },
+    enabled: shouldPollAllTrains,
+    staleTime: 15_000,
+    refetchInterval: shouldPollAllTrains ? HTTP_ALL_TRAINS_POLL_INTERVAL_MS : false,
+    retry: 1,
+  });
+
+  const allMetroTrains = useMemo<RawTrainArrival[]>(() => {
+    if (socketState === "open" && wsMode === "ws" && wsMetroTrains.length > 0) {
+      return wsMetroTrains;
+    }
+    if (httpAllTrainsQuery.data && httpAllTrainsQuery.data.length > 0) {
+      return httpAllTrainsQuery.data;
+    }
+    return wsMetroTrains;
+  }, [socketState, wsMode, wsMetroTrains, httpAllTrainsQuery.data]);
+
+  const metroRealtimeMode: MetroRealtimeMode = !visible
+    ? "probing"
+    : wsMode === "ws" && socketState === "open"
+      ? "ws"
+      : socketState !== "open" && httpAllTrainsQuery.data !== undefined
+        ? "polling"
+        : wsMode;
 
   return {
     socketState,
