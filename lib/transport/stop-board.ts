@@ -1,0 +1,388 @@
+// Multi-line stop departure board client and pure commuter transit helpers
+// (catchability, live vehicle projection onto stop timelines, and headway / bus-bunching analysis).
+import { snapToRoute, type LngLat } from "../geo/route-geometry.ts";
+import { fetchJson } from "./http.ts";
+import type { Arrival, ArrivalsResponse } from "./journeys.ts";
+import { positionQuality, type PositionQuality } from "./quality.ts";
+import type { BusStop, BusVehicle } from "./types";
+
+const AVERAGE_URBAN_BUS_SPEED_MPM = 300;
+const WALKING_SPEED_MPM = 80;
+const STOP_SNAP_MAX_METERS = 150;
+const VEHICLE_SNAP_MAX_METERS = 120;
+const BUNCH_DISTANCE_METERS = 400;
+const BUNCH_GAP_MINUTES = 2;
+const LARGE_GAP_METERS = 2400;
+const LARGE_GAP_MINUTES = 10;
+const ARRIVAL_BUNCH_MINUTES = 2;
+const ARRIVAL_LARGE_GAP_MINUTES = 12;
+
+export interface StopBoardArrivalsResponse extends ArrivalsResponse {
+  stopId?: string | number;
+}
+
+export function stopBoardQueryKey(stopId: number) {
+  return ["bus", "stop-board", stopId] as const;
+}
+
+/**
+ * Fetches upcoming arrivals across ALL bus lines serving a stop (no routeId filter),
+ * matching websocket-serverDF GET /stops/:stopId/arrivals.
+ */
+export function getStopBoardArrivals(
+  stopId: number,
+  signal?: AbortSignal,
+): Promise<StopBoardArrivalsResponse> {
+  if (!Number.isSafeInteger(stopId) || stopId <= 0) {
+    return Promise.reject(new RangeError("Invalid stopId for stop board arrivals"));
+  }
+  return fetchJson<StopBoardArrivalsResponse>(`/stops/${stopId}/arrivals`, {
+    signal,
+    timeoutMs: 20000,
+  });
+}
+
+/** Walking time in minutes at ~80 m/min urban walking speed, or null for invalid input. */
+export function walkingMinutesFromMeters(
+  distanceMeters: number | null | undefined,
+): number | null {
+  if (distanceMeters == null || !Number.isFinite(distanceMeters) || distanceMeters < 0) {
+    return null;
+  }
+  return Math.round(distanceMeters / WALKING_SPEED_MPM);
+}
+
+export type CatchabilityResult =
+  | { status: "missed"; label: string }
+  | { status: "hurry"; label: string }
+  | { status: "leave-in"; leaveInMinutes: number; label: string }
+  | { status: "plenty"; label: string };
+
+/** Evaluates whether the rider can catch an arriving bus given walking time to the stop. */
+export function evaluateCatchability(
+  arrivalMinutes: number,
+  walkMinutes: number | null | undefined,
+): CatchabilityResult | null {
+  if (
+    walkMinutes == null ||
+    !Number.isFinite(walkMinutes) ||
+    walkMinutes < 0 ||
+    !Number.isFinite(arrivalMinutes)
+  ) {
+    return null;
+  }
+
+  if (arrivalMinutes < walkMinutes) {
+    return { status: "missed", label: "Não dá tempo" };
+  }
+
+  if (arrivalMinutes <= walkMinutes + 1) {
+    return { status: "hurry", label: "Saia agora" };
+  }
+
+  const slack = arrivalMinutes - walkMinutes;
+  if (slack <= 15) {
+    const leaveInMinutes = Math.max(1, Math.round(slack));
+    return {
+      status: "leave-in",
+      leaveInMinutes,
+      label: `Saia em ${leaveInMinutes} min`,
+    };
+  }
+
+  return { status: "plenty", label: "Dá tempo com folga" };
+}
+
+export interface ProjectedVehicle {
+  vehicleId: string;
+  along: number;
+  /** Index of the last stop the bus already passed, or -1 if before the first stop. */
+  afterStopIndex: number;
+  /** Index of the next stop ahead of the bus, or null if past the final stop. */
+  nextStopIndex: number | null;
+  distanceToNextStopMeters: number;
+  quality: PositionQuality;
+  delayMinutes: number | null;
+}
+
+type ProjectableStop = Pick<BusStop, "stopId" | "lat" | "lng" | "name">;
+type ProjectableVehicle = Pick<
+  BusVehicle,
+  "vehicleId" | "lat" | "lng" | "observedAt" | "delayMinutes" | "delaySeconds"
+>;
+
+function extractDelayMinutes(
+  vehicle: Pick<BusVehicle, "delayMinutes" | "delaySeconds">,
+): number | null {
+  if (typeof vehicle.delayMinutes === "number" && Number.isFinite(vehicle.delayMinutes)) {
+    return Math.round(vehicle.delayMinutes);
+  }
+  if (typeof vehicle.delaySeconds === "number" && Number.isFinite(vehicle.delaySeconds)) {
+    return Math.round(vehicle.delaySeconds / 60);
+  }
+  return null;
+}
+
+/**
+ * Projects non-expired buses and ordered route stops onto the route polyline ([lng, lat][]),
+ * mapping each bus into its exact segment of the vertical stop timeline.
+ */
+export function projectVehiclesOntoStops(
+  vehicles: readonly ProjectableVehicle[],
+  stops: readonly ProjectableStop[],
+  routeLine: LngLat[],
+  now = Date.now(),
+): ProjectedVehicle[] {
+  if (routeLine.length < 2 || stops.length === 0 || vehicles.length === 0) {
+    return [];
+  }
+
+  const projectedStops: { stopIndex: number; along: number }[] = [];
+  let previousAlong: number | undefined;
+  for (let i = 0; i < stops.length; i++) {
+    const stop = stops[i];
+    if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) continue;
+    const snap = snapToRoute(routeLine, [stop.lng, stop.lat], {
+      maxMeters: STOP_SNAP_MAX_METERS,
+      previousAlong,
+    });
+    if (!snap) continue;
+    const along =
+      previousAlong !== undefined ? Math.max(previousAlong, snap.along) : snap.along;
+    previousAlong = along;
+    projectedStops.push({ stopIndex: i, along });
+  }
+
+  if (projectedStops.length === 0) return [];
+
+  const projected: ProjectedVehicle[] = [];
+  for (const vehicle of vehicles) {
+    if (!Number.isFinite(vehicle.lat) || !Number.isFinite(vehicle.lng)) continue;
+    const quality = positionQuality(vehicle, now);
+    if (quality === "expired") continue;
+
+    const snap = snapToRoute(routeLine, [vehicle.lng, vehicle.lat], {
+      maxMeters: VEHICLE_SNAP_MAX_METERS,
+    });
+    if (!snap) continue;
+
+    let nextIdxInProjected = -1;
+    for (let k = 0; k < projectedStops.length; k++) {
+      if (projectedStops[k].along > snap.along) {
+        nextIdxInProjected = k;
+        break;
+      }
+    }
+
+    let afterStopIndex: number;
+    let nextStopIndex: number | null;
+    let distanceToNextStopMeters: number;
+
+    if (nextIdxInProjected === -1) {
+      afterStopIndex = projectedStops[projectedStops.length - 1].stopIndex;
+      nextStopIndex = null;
+      distanceToNextStopMeters = 0;
+    } else {
+      nextStopIndex = projectedStops[nextIdxInProjected].stopIndex;
+      afterStopIndex =
+        nextIdxInProjected > 0 ? projectedStops[nextIdxInProjected - 1].stopIndex : -1;
+      distanceToNextStopMeters = Math.max(
+        0,
+        Math.round(projectedStops[nextIdxInProjected].along - snap.along),
+      );
+    }
+
+    projected.push({
+      vehicleId: String(vehicle.vehicleId),
+      along: snap.along,
+      afterStopIndex,
+      nextStopIndex,
+      distanceToNextStopMeters,
+      quality,
+      delayMinutes: extractDelayMinutes(vehicle),
+    });
+  }
+
+  return projected.sort((a, b) => a.along - b.along);
+}
+
+/**
+ * Returns how many stops away the bus is from `selectedStopIndex`:
+ * - `0` when the bus is arriving directly at `selectedStopIndex`
+ * - `N > 0` when `N` stops remain before `selectedStopIndex`
+ * - `null` when the bus has already passed `selectedStopIndex` (or index is invalid)
+ */
+export function stopsAwayFrom(
+  vehicleProjection: Pick<ProjectedVehicle, "afterStopIndex" | "nextStopIndex">,
+  selectedStopIndex: number,
+): number | null {
+  if (!Number.isInteger(selectedStopIndex) || selectedStopIndex < 0) {
+    return null;
+  }
+  if (vehicleProjection.nextStopIndex === null) {
+    return null;
+  }
+  if (selectedStopIndex < vehicleProjection.nextStopIndex) {
+    return null;
+  }
+  return selectedStopIndex - vehicleProjection.nextStopIndex;
+}
+
+export interface HeadwayAnalysis {
+  vehicleCount: number;
+  bunched: boolean;
+  bunchedCount: number;
+  averageIntervalMinutes: number;
+  largestGapMinutes: number;
+  summary: string;
+}
+
+/**
+ * Analyzes fleet spacing along a route polyline to estimate average headway
+ * and detect bus bunching (convoys + service gaps).
+ */
+export function analyzeLineHeadway(
+  vehicles: readonly ProjectableVehicle[],
+  routeLine: LngLat[],
+  now = Date.now(),
+): HeadwayAnalysis | null {
+  if (routeLine.length < 2 || vehicles.length < 2) return null;
+
+  const alongs: number[] = [];
+  for (const vehicle of vehicles) {
+    if (!Number.isFinite(vehicle.lat) || !Number.isFinite(vehicle.lng)) continue;
+    if (positionQuality(vehicle, now) === "expired") continue;
+    const snap = snapToRoute(routeLine, [vehicle.lng, vehicle.lat], {
+      maxMeters: VEHICLE_SNAP_MAX_METERS,
+    });
+    if (!snap) continue;
+    alongs.push(snap.along);
+  }
+
+  if (alongs.length < 2) return null;
+  alongs.sort((a, b) => a - b);
+
+  const gaps = [];
+  for (let i = 0; i < alongs.length - 1; i++) {
+    const meters = Math.max(0, alongs[i + 1] - alongs[i]);
+    const minutes = Math.max(0, Math.round(meters / AVERAGE_URBAN_BUS_SPEED_MPM));
+    gaps.push({ index: i, meters, minutes });
+  }
+
+  const totalMeters = gaps.reduce((sum, gap) => sum + gap.meters, 0);
+  const averageIntervalMinutes = Math.round(
+    totalMeters / gaps.length / AVERAGE_URBAN_BUS_SPEED_MPM,
+  );
+  const largestGapMinutes = Math.max(...gaps.map((g) => g.minutes));
+
+  const hasTightPair = gaps.some((g) => g.meters <= BUNCH_DISTANCE_METERS);
+  const hasClosePair = gaps.some(
+    (g) => g.meters <= BUNCH_DISTANCE_METERS || g.minutes <= BUNCH_GAP_MINUTES,
+  );
+  const hasLargeGap = gaps.some(
+    (g) => g.meters >= LARGE_GAP_METERS || g.minutes >= LARGE_GAP_MINUTES,
+  );
+
+  const bunched = hasTightPair || (hasClosePair && hasLargeGap);
+  const bunchedVehicles = new Set<number>();
+  if (bunched) {
+    for (const gap of gaps) {
+      if (
+        gap.meters <= BUNCH_DISTANCE_METERS ||
+        (hasLargeGap && gap.minutes <= BUNCH_GAP_MINUTES)
+      ) {
+        bunchedVehicles.add(gap.index);
+        bunchedVehicles.add(gap.index + 1);
+      }
+    }
+  }
+
+  const bunchedCount = bunchedVehicles.size;
+  let summary: string;
+  if (bunched) {
+    summary = hasLargeGap
+      ? `${bunchedCount} ônibus circulando juntos — maior intervalo ~${largestGapMinutes} min`
+      : `${bunchedCount} ônibus circulando em comboio no mesmo trecho`;
+  } else {
+    const displayAvg = Math.max(1, averageIntervalMinutes);
+    summary = `Intervalo atual ~${displayAvg} min entre ônibus`;
+  }
+
+  return {
+    vehicleCount: alongs.length,
+    bunched,
+    bunchedCount,
+    averageIntervalMinutes,
+    largestGapMinutes,
+    summary,
+  };
+}
+
+type HeadwayArrival = Pick<Arrival, "minutes"> & { arrivalAt?: string };
+
+/**
+ * Analyzes headway for a sequence of arrivals of a single line at a stop,
+ * detecting bunching (arrivals <= 2 min apart paired with a gap >= 12 min).
+ */
+export function analyzeArrivalsHeadway(
+  arrivals: readonly HeadwayArrival[],
+): HeadwayAnalysis | null {
+  if (arrivals.length < 2) return null;
+
+  const parsedTimes = arrivals.map((a) =>
+    typeof a.arrivalAt === "string" ? Date.parse(a.arrivalAt) : Number.NaN,
+  );
+  const allHaveValidTimestamps = parsedTimes.every((ts) => Number.isFinite(ts));
+
+  let sortedMinutes: number[];
+  if (allHaveValidTimestamps) {
+    const sortedTs = [...parsedTimes].sort((a, b) => a - b);
+    const base = sortedTs[0];
+    sortedMinutes = sortedTs.map((ts) => (ts - base) / 60_000);
+  } else {
+    sortedMinutes = arrivals
+      .map((a) => a.minutes)
+      .filter((m) => Number.isFinite(m))
+      .sort((a, b) => a - b);
+  }
+
+  if (sortedMinutes.length < 2) return null;
+
+  const gaps: { index: number; minutes: number }[] = [];
+  for (let i = 0; i < sortedMinutes.length - 1; i++) {
+    const minutes = Math.max(0, Math.round(sortedMinutes[i + 1] - sortedMinutes[i]));
+    gaps.push({ index: i, minutes });
+  }
+
+  const totalMinutes = gaps.reduce((sum, gap) => sum + gap.minutes, 0);
+  const averageIntervalMinutes = Math.round(totalMinutes / gaps.length);
+  const largestGapMinutes = Math.max(...gaps.map((g) => g.minutes));
+
+  const hasClosePair = gaps.some((g) => g.minutes <= ARRIVAL_BUNCH_MINUTES);
+  const hasLargeGap = gaps.some((g) => g.minutes >= ARRIVAL_LARGE_GAP_MINUTES);
+  const bunched = hasClosePair && hasLargeGap;
+
+  const bunchedIndices = new Set<number>();
+  if (bunched) {
+    for (const gap of gaps) {
+      if (gap.minutes <= ARRIVAL_BUNCH_MINUTES) {
+        bunchedIndices.add(gap.index);
+        bunchedIndices.add(gap.index + 1);
+      }
+    }
+  }
+
+  const bunchedCount = bunchedIndices.size;
+  const summary = bunched
+    ? `Comboio previsto: ${bunchedCount} chegadas juntas e intervalo de até ~${largestGapMinutes} min`
+    : `Intervalo previsto ~${Math.max(1, averageIntervalMinutes)} min entre chegadas`;
+
+  return {
+    vehicleCount: sortedMinutes.length,
+    bunched,
+    bunchedCount,
+    averageIntervalMinutes,
+    largestGapMinutes,
+    summary,
+  };
+}
