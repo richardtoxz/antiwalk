@@ -316,3 +316,15 @@ test("os minutos de cada trecho batem com os horários mostrados ao lado", () =>
   assert.equal(ride("10:44:50", "10:46:10"), 2, "das 07:44 às 07:46");
   assert.equal(ride("10:44:05", "10:44:50"), 1, "nunca zero");
 });
+
+test("três veículos com duas conexões de 3 minutos não passam na frente de um ônibus direto", () => {
+  // From Ceilândia Centro to UnB on 28/12/2026, as the server answered.
+  const ride = (tightConnection: boolean) => leg("bus", "2026-12-28T10:48:00.000Z", "2026-12-28T11:21:00.000Z", { tightConnection });
+  const options = [
+    option("trocas", { durationMinutes: 57, transfers: 2, walkMeters: 12, tightConnection: true, legs: [ride(false), ride(true), ride(true)] }),
+    option("direto", { durationMinutes: 74, transfers: 0, walkMeters: 146, legs: [ride(false)] }),
+  ];
+  assert.deepEqual(sortJourneyOptions(options, "recommended").map(({ id }) => id), ["direto", "trocas"]);
+  const single = option("uma", { durationMinutes: 57, transfers: 1, walkMeters: 12, tightConnection: true, legs: [ride(false), ride(true)] });
+  assert.equal(sortJourneyOptions([options[1], single], "recommended")[0].id, "uma", "uma só ainda vale 17 minutos");
+});

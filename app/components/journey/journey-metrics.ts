@@ -327,7 +327,8 @@ export function recommendedScore(option: JourneyOption): number {
     option.durationMinutes +
     option.transfers * 5 +
     option.walkMeters / 200 +
-    (option.tightConnection ? 4 : 0)
+    // Each one can be missed, and what follows it is then lost too.
+    option.legs.filter((leg) => leg.tightConnection).length * 5
   );
 }
 
