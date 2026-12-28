@@ -305,6 +305,16 @@ export default function TransitShell() {
     [selectJourney],
   );
 
+  const alertAlighting = useCallback(
+    (busKey: string, stopId: number) => {
+      if (openRideCandidate(busKey, stopId)) return true;
+      // The line may have been closed or turned around: the next try finds the bus on the map.
+      if (state.journey) handleSelectJourney(state.journey);
+      return false;
+    },
+    [openRideCandidate, handleSelectJourney, state.journey],
+  );
+
   // After the effect that centers a station: a journey by metro must show whole.
   useEffect(() => {
     const journey = state.journey;
@@ -405,7 +415,7 @@ export default function TransitShell() {
         onCloseRideCandidate={closeRideCandidate}
         journey={state.journey}
         onOpenPlanner={() => selection.setPlannerOpen(true)}
-        onAlightAlert={openRideCandidate}
+        onAlightAlert={alertAlighting}
         onClearJourney={selection.clearJourney}
         plannerMounted={state.plannerMounted}
         plannerOpen={state.plannerOpen}
