@@ -25,6 +25,7 @@ import {
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { getErrorMessage } from "@/lib/transport/hooks";
+import { HttpError } from "@/lib/transport/http";
 import type { Place } from "@/lib/transport/journeys";
 import {
   getNearbyPlaces,
@@ -427,7 +428,12 @@ export default function NearbyPanel({
           role="alert"
           className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80"
         >
-          <p>{getErrorMessage(query.error)}</p>
+          <p>
+            {/* The server only refuses a point outside its area. */}
+            {query.error instanceof HttpError && query.error.status === 400
+              ? "Você está fora da área do Antiwalk, que atende o Distrito Federal. Busque uma linha ou parada no campo acima."
+              : getErrorMessage(query.error)}
+          </p>
           <button
             type="button"
             onClick={() => void query.refetch()}
