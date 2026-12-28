@@ -260,6 +260,15 @@ export default function JourneyPanel({
     },
   });
 
+  // The form fills a phone screen: without this, nobody sees that the routes arrived below it.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const { isPending } = journeyMutation;
+  useEffect(() => {
+    if (!isPending && !journeyData && !journeyError) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    resultsRef.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  }, [isPending, journeyData, journeyError]);
+
   const mutateJourneysRef = useRef(journeyMutation.mutate);
   useEffect(() => {
     mutateJourneysRef.current = journeyMutation.mutate;
@@ -757,6 +766,7 @@ export default function JourneyPanel({
           }}
         />
 
+        <div ref={resultsRef} className="scroll-mt-1" />
         {isLoading && (
           <div
             role="status"
