@@ -383,12 +383,13 @@ export default function SearchBar({
 
   const lineSection = lineResults.length > 0 && (
     <div role="group" aria-labelledby="search-group-lines">
-      <h3
+      <div
+        role="presentation"
         id="search-group-lines"
         className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
       >
         Linhas de ônibus
-      </h3>
+      </div>
       <div className="space-y-0.5">
         {lineResults.map((result, idx) => {
           const optionId = `search-opt-line-${idx}`;
@@ -530,12 +531,13 @@ export default function SearchBar({
           >
             {trimmedQuery.length === 0 ? (
               <div role="group" aria-labelledby="search-group-recents">
-                <h3
+                <div
+                  role="presentation"
                   id="search-group-recents"
                   className="px-2.5 pb-1.5 pt-0.5 text-xs font-semibold text-foreground/75"
                 >
                   Recentes
-                </h3>
+                </div>
                 {recentSearches.length === 0 ? (
                   <div className="glass-card rounded-[1.25rem] px-3.5 py-3 text-sm text-foreground/80">
                     <p className="font-semibold text-foreground">
@@ -580,12 +582,13 @@ export default function SearchBar({
 
                 {stationResults.length > 0 && (
                   <div role="group" aria-labelledby="search-group-stations">
-                    <h3
+                    <div
+                      role="presentation"
                       id="search-group-stations"
                       className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
                     >
                       Estações do metrô
-                    </h3>
+                    </div>
                     <div className="space-y-0.5">
                       {stationResults.map((result, idx) => {
                         const optionId = `search-opt-station-${idx}`;
@@ -609,12 +612,13 @@ export default function SearchBar({
 
                 {placeTerm.length >= 3 && (
                   <div role="group" aria-labelledby="search-group-places">
-                    <h3
+                    <div
+                      role="presentation"
                       id="search-group-places"
                       className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
                     >
                       Lugares e paradas
-                    </h3>
+                    </div>
                     {placesPending && <SearchSkeleton rows={3} label="Buscando lugares…" />}
                     {!placesPending && placesQuery.error && (
                       <p role="status" className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">

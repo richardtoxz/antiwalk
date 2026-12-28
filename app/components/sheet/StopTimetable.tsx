@@ -98,7 +98,6 @@ export default function StopTimetable({
                       <button
                         type="button"
                         onClick={() => onSelectLine(departure.line, stopId)}
-                        aria-label={`${localTime(departure.at)}, linha ${departure.line} para ${departure.headsign}. Abrir linha`}
                         className="glass-interactive flex min-h-11 w-full items-center gap-2.5 rounded-xl py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <time

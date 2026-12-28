@@ -12,7 +12,6 @@ import {
 import { getErrorMessage } from "@/lib/transport/hooks";
 import { localTime, timeWithDay } from "@/lib/transport/journeys";
 import { walkingLabel } from "@/lib/transport/nearby";
-import { wheelchairLabel } from "@/lib/transport/quality";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import {
   analyzeArrivalsHeadway,
@@ -406,14 +405,12 @@ export default function StopBoardPanel({
                 const minutes = minutesUntil(arrival, referenceNow);
                 const countdown = minutes <= 0 ? "Agora" : `em ${minutes} min`;
                 const catchability = evaluateCatchability(minutes, walkMinutes);
-                const access = wheelchairLabel(arrival.wheelchairAccessible);
 
                 return (
                   <li key={`${arrival.routeId}:${arrival.tripId}:${arrival.arrivalAt}:${index}`}>
                     <button
                       type="button"
                       onClick={() => onSelectLine(arrival.line, stop.stopId)}
-                      aria-label={`Abrir linha ${arrival.line} sentido ${arrival.headsign} focando ${stop.name}, ${countdown}${access ? `, ${access.toLowerCase()}` : ""}`}
                       className="glass-card glass-interactive flex min-h-16 w-full items-center gap-3 rounded-[1.25rem] px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="min-w-0 flex-1">
