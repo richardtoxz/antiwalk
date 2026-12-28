@@ -1,5 +1,5 @@
 import { BACKEND_BASE_URL } from "./config.ts";
-import { reportReachable, reportUnreachable } from "./connection.ts";
+import { reportReachable, reportTimeout, reportUnreachable } from "./connection.ts";
 
 /** Status used for requests that never reached the server. */
 export const NETWORK_ERROR_STATUS = 0;
@@ -51,6 +51,7 @@ export async function fetchJson<T>(
 
   const timeoutId = globalThis.setTimeout(() => {
     timedOut = true;
+    void reportTimeout();
     controller.abort(new DOMException("Request timeout", "TimeoutError"));
   }, timeoutMs);
 

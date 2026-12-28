@@ -170,3 +170,40 @@ test("network TypeError reports unreachable and throws HttpError with status 0",
   );
   assert.equal(readConnection().status, "server-down");
 });
+
+test("a request that times out makes the monitor check whether the server can be reached at all", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let healthy = true;
+  const asked: string[] = [];
+  mockFetch((input, init) => {
+    const path = new URL(String(input)).pathname;
+    asked.push(path);
+    if (path === "/health" && healthy) return Promise.resolve(new Response("{}"));
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+    });
+  });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const timeOut = async () => {
+    const answers = Promise.allSettled([fetchJson("/lines"), fetchJson("/alerts")]);
+    t.mock.timers.tick(15_000);
+    await answers;
+    await flush();
+  };
+
+  // Slow endpoints, with the server answering.
+  await timeOut();
+  assert.deepEqual(asked, ["/lines", "/alerts", "/health"]);
+  assert.equal(readConnection().status, "online");
+
+  // A connection that died without any event: only the monitor can tell when it is back.
+  healthy = false;
+  await timeOut();
+  t.mock.timers.tick(4_000);
+  await flush();
+  assert.equal(readConnection().status, "server-down");
+  healthy = true;
+  t.mock.timers.tick(7_000);
+  await flush();
+  assert.equal(readConnection().status, "online");
+});

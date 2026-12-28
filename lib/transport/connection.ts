@@ -199,6 +199,29 @@ export function reportUnreachable(): void {
   if (state.status === "online") scheduleRetry();
 }
 
+/**
+ * A request got no answer in time: either that endpoint is slow or the connection died without any event, which
+ * only the monitor can see coming back. /health tells them apart.
+ */
+export async function reportTimeout(): Promise<void> {
+  if (state.status !== "online" || activeController) return;
+  const myProbeId = ++activeProbeId;
+  const controller = new AbortController();
+  activeController = controller;
+  const timeout = globalThis.setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  let answered = true;
+  try {
+    await fetch(`${BACKEND_BASE_URL}/health`, { signal: controller.signal, cache: "no-store" });
+  } catch {
+    answered = false;
+  }
+  globalThis.clearTimeout(timeout);
+  // Meanwhile another request got through, or the browser said that it is offline.
+  if (myProbeId !== activeProbeId) return;
+  activeController = null;
+  if (!answered) reportUnreachable();
+}
+
 export function retryNow(): void {
   if (state.status === "online") return;
   if (isBrowserOffline() || isPageHidden()) {
