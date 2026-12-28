@@ -11,6 +11,7 @@ import {
   summarizeJourneyFare,
 } from "@/lib/navigation/journey-fare";
 import {
+  busToLeaveFor,
   journeyMoments,
   journeyStopsToWatch,
   watchedStop,
@@ -120,7 +121,9 @@ export default function JourneyGuide({
   const current = moments[index];
   const next = current && moments[index + 1];
   const boarding = [current, next].find((moment) => moment?.step === "board" && moment.until - now < BOARDING_ALERT_MS);
-  const boardStop = boarding && watchedStop(boarding.leg, "from");
+  const leaving = busToLeaveFor(journey, now);
+  const boardLeg = leaving?.leg ?? boarding?.leg;
+  const boardStop = boardLeg && watchedStop(boardLeg, "from");
   const alightStop = current?.step === "alight" ? watchedStop(current.leg, "to") : null;
   const ridingVehicle = alightStop && liveArrival(alightStop)?.vehicleId;
   const fare = summarizeJourneyFare(journey);
@@ -212,9 +215,12 @@ export default function JourneyGuide({
 
       {boardStop && (
         <BoardingAlerts
+          key={boardStop.stopId}
           stopId={boardStop.stopId}
-          arrivals={[{ routeId: Number(boardStop.routeId), line: boarding.leg.line ?? "" }]}
+          stopName={boardLeg.from.name}
+          arrivals={[{ routeId: Number(boardStop.routeId), line: boardLeg.line ?? "" }]}
           now={now}
+          planned={leaving?.planned}
         />
       )}
       {alightStop && ridingVehicle && (

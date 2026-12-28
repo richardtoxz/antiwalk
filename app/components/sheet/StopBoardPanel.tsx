@@ -287,7 +287,7 @@ export default function StopBoardPanel({
 
       <StopShelter stopId={stop.stopId} />
 
-      <BoardingAlerts key={stop.stopId} stopId={stop.stopId} arrivals={filteredArrivals} now={now} />
+      <BoardingAlerts key={stop.stopId} stopId={stop.stopId} stopName={stop.name} arrivals={filteredArrivals} now={now} />
 
       {query.isLoading && <StopBoardSkeleton />}
 

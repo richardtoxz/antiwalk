@@ -10,6 +10,7 @@ import {
   readBoardingAlerts,
   type BoardingAlert,
   type BoardingLine,
+  type PlannedBus,
 } from "@/lib/transport/boarding-alerts";
 import { useWebPush } from "@/lib/transport/hooks";
 import { pushErrorMessage } from "@/lib/transport/push";
@@ -18,11 +19,8 @@ import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
 
 const alertsKey = ["push", "boarding-alerts"] as const;
 
-export default function BoardingAlerts({ stopId, arrivals, now }: {
-  stopId: number;
-  arrivals: BoardingLine[];
-  now: number;
-}) {
+/** The alerts this device created, kept up to date as they fire. */
+export function useBoardingAlerts() {
   const push = useWebPush();
   const client = useQueryClient();
   const { data } = useQuery({
@@ -31,11 +29,6 @@ export default function BoardingAlerts({ stopId, arrivals, now }: {
     enabled: Boolean(push),
     refetchOnWindowFocus: true,
   });
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [token, setToken] = useState("");
-  const [resetKey, setResetKey] = useState(0);
 
   useEffect(() => {
     if (!push) return;
@@ -46,6 +39,24 @@ export default function BoardingAlerts({ stopId, arrivals, now }: {
     navigator.serviceWorker.addEventListener("message", onMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onMessage);
   }, [client, push]);
+
+  return { push, data, refresh: () => client.invalidateQueries({ queryKey: alertsKey }) };
+}
+
+export default function BoardingAlerts({ stopId, stopName, arrivals, now, planned }: {
+  stopId: number;
+  stopName?: string;
+  arrivals: BoardingLine[];
+  now: number;
+  /** Warns when to leave for this bus, instead of when any bus of the line is close. */
+  planned?: PlannedBus;
+}) {
+  const { push, data, refresh } = useBoardingAlerts();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [token, setToken] = useState("");
+  const [resetKey, setResetKey] = useState(0);
 
   if (!push || !data) return null;
 
@@ -64,8 +75,8 @@ export default function BoardingAlerts({ stopId, arrivals, now }: {
     setError(null);
     try {
       if (alert) await cancelBoardingAlert(alert);
-      else await createBoardingAlert(push, stopId, item, token);
-      await client.invalidateQueries({ queryKey: alertsKey });
+      else await createBoardingAlert(push, { ...item, stopId, stopName }, planned, token);
+      await refresh();
     } catch (failure) {
       setError(pushErrorMessage(failure));
     } finally {
@@ -87,14 +98,16 @@ export default function BoardingAlerts({ stopId, arrivals, now }: {
       >
         {active.length ? <BellRing className="h-4 w-4 text-amber-800 dark:text-cta" aria-hidden />
           : <Bell className="h-4 w-4" aria-hidden />}
-        Avisar 5 min antes do embarque
+        {planned ? "Avisar na hora de sair" : "Avisar 5 min antes do embarque"}
         {active.length > 0 && <span className="rounded-full bg-cta/25 px-2">{active.length}</span>}
         <ChevronDown className={cn("ml-auto h-4 w-4", open && "rotate-180")} aria-hidden />
       </button>
       {open && (
         <div className="pb-3">
           <p className="mb-2 text-xs text-foreground/75">
-            Escolha a linha. O aviso depende do GPS ao vivo e vale por até 1 hora.
+            {planned
+              ? `Avisamos ${planned.leadMinutes} min antes de o ônibus passar, pelo GPS dele ou, sem GPS, pela tabela.`
+              : "Escolha a linha. O aviso depende do GPS ao vivo e vale por até 1 hora."}
           </p>
           <div className="flex flex-wrap gap-1.5">
             {[...lines.values()].map((item) => {

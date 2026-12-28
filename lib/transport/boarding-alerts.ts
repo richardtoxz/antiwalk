@@ -8,6 +8,14 @@ export interface BoardingLine {
   line: string;
 }
 
+/** The bus of a planned journey: the alert tells when to leave for its stop. */
+export interface PlannedBus {
+  tripId: number;
+  /** When it should pass, in milliseconds. */
+  expectedAt: number;
+  leadMinutes: number;
+}
+
 interface AlertReceipt {
   id: string;
   ownerToken: string;
@@ -16,6 +24,9 @@ interface AlertReceipt {
 
 export interface BoardingAlert extends BoardingLine, AlertReceipt {
   stopId: number;
+  stopName?: string;
+  /** When the bus of a planned journey should pass, in milliseconds. */
+  expectedAt?: number;
 }
 
 // Separate from the route cache. The service worker also removes the one-shot
@@ -55,8 +66,8 @@ export async function readBoardingAlerts(now = Date.now()): Promise<BoardingAler
 
 export async function createBoardingAlert(
   push: WebPush,
-  stopId: number,
-  { routeId, line }: BoardingLine,
+  { stopId, stopName, routeId, line }: BoardingLine & Pick<BoardingAlert, "stopId" | "stopName">,
+  planned?: PlannedBus,
   turnstileToken?: string,
 ) {
   const subscription = await requestPushSubscription(push);
@@ -64,14 +75,15 @@ export async function createBoardingAlert(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      routeId, stopId, thresholdMinutes: 5, subscription,
+      routeId, stopId, thresholdMinutes: planned?.leadMinutes ?? 5, subscription,
+      ...(planned ? { tripId: planned.tripId, expectedAt: new Date(planned.expectedAt).toISOString() } : {}),
       ...(turnstileToken ? { "cf-turnstile-response": turnstileToken } : {}),
     }),
     timeoutMs: 20_000,
   });
   if (!validReceipt(receipt, Date.now())) throw new Error("Invalid boarding alert");
   const { id, ownerToken, expiresAt } = receipt;
-  const alert = { id, ownerToken, expiresAt, routeId, line, stopId };
+  const alert: BoardingAlert = { id, ownerToken, expiresAt, routeId, line, stopId, stopName, expectedAt: planned?.expectedAt };
   try {
     await set(id, alert, store);
   } catch {

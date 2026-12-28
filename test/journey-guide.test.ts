@@ -7,7 +7,7 @@ import {
 } from "../app/components/shell/useTransitSelection.ts";
 import type { LinkTarget } from "../lib/navigation/share-link.ts";
 import { getOptionTravelMinutes } from "../lib/navigation/journey-fare.ts";
-import { journeyMoments, journeyStopsToWatch } from "../lib/navigation/journey-guide.ts";
+import { busToLeaveFor, journeyMoments, journeyStopsToWatch } from "../lib/navigation/journey-guide.ts";
 import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
 const at = (time: string) => `2026-12-28T${time}:00.000-03:00`;
@@ -80,6 +80,14 @@ test("numa viagem longa, a parada de descida é acompanhada desde o embarque", (
   const long = { ...journey, legs: [leg("bus", "Parada", "Terminal", "08:10", "09:40", { line: "0.110", routeId: 7, tripId: 42 })] };
   assert.equal(journeyStopsToWatch(long, ms("08:05")).length, 1);
   assert.equal(journeyStopsToWatch(long, ms("08:12")).length, 2);
+});
+
+test("o aviso da hora de sair conta a caminhada até o primeiro ônibus", () => {
+  // The bus passes at 08:10, 10 min after leaving home, plus 5 min to get ready.
+  assert.deepEqual(busToLeaveFor(journey, ms("07:00"))?.planned, { tripId: 42, expectedAt: ms("08:10"), leadMinutes: 15 });
+  assert.equal(busToLeaveFor(journey, ms("07:55")), null, "já é hora de sair");
+  assert.equal(busToLeaveFor(journey, ms("07:00") - 24 * 60 * 60_000), null, "longe demais para o servidor");
+  assert.equal(busToLeaveFor({ ...journey, legs: journey.legs.slice(2) }, ms("07:00")), null, "o metrô não tem aviso");
 });
 
 test("o guia separa a espera do ônibus da hora de descer dele", () => {

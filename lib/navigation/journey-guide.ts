@@ -40,6 +40,24 @@ export function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | 
   return { routeId: String(leg.routeId), tripId: String(leg.tripId), stopId, scheduledAt: Date.parse(at) };
 }
 
+// The server takes an alert for a planned bus up to a day ahead, at most this long before it passes.
+const PLANNED_ALERT_MS = 24 * 60 * 60_000;
+const MAX_LEAD_MINUTES = 30;
+const GET_READY_MINUTES = 5;
+
+/** The first bus of a journey not started yet, with the time to warn the passenger to leave. */
+export function busToLeaveFor(option: JourneyOption, now: number) {
+  const leg = option.legs.find(({ mode }) => mode === "bus" || mode === "metro");
+  const stop = leg && watchedStop(leg, "from");
+  const departure = getOptionDepartureAt(option);
+  if (!stop || !departure) return null;
+  const walk = Math.ceil((stop.scheduledAt - Date.parse(departure)) / 60_000);
+  const leadMinutes = Math.min(MAX_LEAD_MINUTES, Math.max(0, walk) + GET_READY_MINUTES);
+  const warnIn = stop.scheduledAt - leadMinutes * 60_000 - now;
+  if (warnIn <= 0 || stop.scheduledAt - now > PLANNED_ALERT_MS) return null;
+  return { leg, stop, planned: { tripId: Number(stop.tripId), expectedAt: stop.scheduledAt, leadMinutes } };
+}
+
 /** Bus stops of the journey whose live times matter around now. */
 export function journeyStopsToWatch(option: JourneyOption, now: number): WatchedStop[] {
   return option.legs.flatMap((leg) => {

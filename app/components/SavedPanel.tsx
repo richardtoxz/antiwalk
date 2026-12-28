@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  BellRing,
   Briefcase,
   Bus,
   BusFront,
@@ -35,11 +36,14 @@ import {
   type SavedPlaceSlot,
 } from "@/lib/navigation/saved-places";
 import { recentsStore } from "@/lib/navigation/selection-store";
-import { getPlaces, placeKindLabel, type Place } from "@/lib/transport/journeys";
+import { cancelBoardingAlert, type BoardingAlert } from "@/lib/transport/boarding-alerts";
+import { getPlaces, localTime, placeKindLabel, type Place } from "@/lib/transport/journeys";
+import { pushErrorMessage } from "@/lib/transport/push";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import { getStopBoardArrivals, nextDeparturesLabel, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import type { SearchSelection } from "@/lib/transport/types";
+import { useBoardingAlerts } from "./sheet/BoardingAlerts";
 import { useTransientStatus } from "./sheet/useTransientStatus";
 
 export interface SavedPanelProps {
@@ -89,6 +93,55 @@ function SavedStopSubtitle({ stop, live }: { stop: FavoriteStop; live: boolean }
       ? `${preview.join(" · ")}${extra > 0 ? ` +${extra}` : ""}`
       : "Ver painel de chegadas");
   return <span className="block truncate text-xs tabular-nums text-foreground/75">{label}</span>;
+}
+
+/** The boarding alerts that are on, so they can be turned off from anywhere. */
+function ActiveAlerts({ onNotice }: { onNotice: (message: string) => void }) {
+  const now = useVisibleClock();
+  const { data = [], refresh } = useBoardingAlerts();
+  const alerts = data.filter(({ expiresAt }) => Date.parse(expiresAt) > now);
+  if (!alerts.length) return null;
+
+  const cancel = async (alert: BoardingAlert) => {
+    try {
+      await cancelBoardingAlert(alert);
+      onNotice(`Aviso da linha ${alert.line} cancelado`);
+    } catch (failure) {
+      onNotice(pushErrorMessage(failure));
+    }
+    await refresh();
+  };
+
+  return (
+    <section className="mt-4" aria-label="Avisos ligados">
+      <h3 className="mb-2 text-xs font-semibold text-foreground/75">Avisos ligados</h3>
+      <ul className="glass-card divide-y divide-border/60 overflow-hidden rounded-[1.25rem]">
+        {alerts.map((alert) => (
+          <li key={alert.id} className="flex items-center gap-3 py-2.5 pl-3.5 pr-1.5">
+            <BellRing className="h-4 w-4 shrink-0 text-amber-800 dark:text-cta" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-foreground">
+                {alert.line} em {alert.stopName ?? `parada ${alert.stopId}`}
+              </span>
+              <span className="block truncate text-xs tabular-nums text-foreground/75">
+                {alert.expectedAt
+                  ? `Hora de sair para o ônibus das ${localTime(new Date(alert.expectedAt).toISOString())}`
+                  : `5 min antes de passar, até ${localTime(alert.expiresAt)}`}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void cancel(alert)}
+              aria-label={`Cancelar aviso da linha ${alert.line}`}
+              className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function SelectionIcon({ type }: { type: SearchSelection["type"] }) {
@@ -364,6 +417,8 @@ export default function SavedPanel({
           <span>{statusMessage}</span>
         </p>
       )}
+
+      <ActiveAlerts onNotice={announceStatus} />
 
       <section className="mt-4" aria-label="Lugares rápidos">
         <h3 className="mb-2 text-xs font-semibold text-foreground/75">Lugares rápidos</h3>
