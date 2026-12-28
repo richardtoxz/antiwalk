@@ -216,6 +216,11 @@ export default function BusLineDetailView({
         ? tappedStopIndex
         : routeStops.findIndex((s) => s.stopId === selectedStopId);
 
+  // At the terminal of a circular line the API also lists the buses that end there.
+  const isLoopTerminal =
+    (selectedStopIndex === 0 || selectedStopIndex === routeStops.length - 1) &&
+    routeStops[0]?.stopId === routeStops.at(-1)?.stopId;
+
   const freshCount = focusedBusVehicles.filter((v) => positionQuality(v, now) === "fresh").length;
   const computedQuality = (() => {
     if (busStatus === "unavailable") return "unavailable";
@@ -528,7 +533,7 @@ export default function BusLineDetailView({
           key={`${currentRouteData.route.routeId}:${currentDirectionId}`}
           routeId={currentRouteData.route.routeId}
           directionId={currentDirectionId}
-          stopId={selectedStopId}
+          stopId={isLoopTerminal ? null : selectedStopId}
           now={now}
         />
       )}
