@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { departuresByHour, remainingDeparturesLabel, timetableDays } from "../lib/transport/timetable.ts";
+import { departuresByHour, remainingDeparturesLabel, stopDepartures, timetableDays } from "../lib/transport/timetable.ts";
 
 const at = (time: string) => new Date(`2026-12-28T${time}:00-03:00`).toISOString();
 
@@ -21,4 +21,15 @@ test("o resumo diz a próxima e a última saída do dia", () => {
   assert.equal(remainingDeparturesLabel(departures, Date.parse(at("23:41"))), "Sem mais saídas hoje. A última foi às 23:40");
   assert.equal(remainingDeparturesLabel([], 0), "Sem saídas hoje");
   assert.deepEqual(departuresByHour(departures).map(([hour, times]) => [hour, times.length]), [["05", 2], ["23", 1]]);
+});
+
+test("os ônibus da parada saem em ordem de horário, de todas as linhas ou de uma", () => {
+  const line = (name: string, headsign: string, times: string[]) => ({ routeId: 1, line: name, headsign, departures: times.map(at) });
+  const timetable = { stopId: 1, date: "2026-12-28", unconfirmed: false, lines: [
+    line("0.110", "Rodoviária", ["05:10", "07:00"]), line("0.110", "Gama", ["06:20"]), line("0.111", "Gama", ["06:00"]),
+  ] };
+  const shown = (only: string | null) => stopDepartures(timetable, only).map((d) => `${d.line} ${d.headsign} ${d.at.slice(11, 16)}`);
+  assert.deepEqual(shown(null), ["0.110 Rodoviária 08:10", "0.111 Gama 09:00", "0.110 Gama 09:20", "0.110 Rodoviária 10:00"]);
+  assert.deepEqual(shown("0.111"), ["0.111 Gama 09:00"]);
+  assert.deepEqual(stopDepartures(undefined), []);
 });

@@ -23,6 +23,23 @@ export function getLineTimetable(
   return fetchJson<LineTimetable>(`/routes/${routeId}/timetable?date=${date}${stop}`, { signal });
 }
 
+export interface StopTimetable extends Pick<LineTimetable, "date" | "unconfirmed" | "holiday"> {
+  stopId: number;
+  lines: { routeId: number; line: string; headsign: string; departures: string[] }[];
+}
+
+export function getStopTimetable(stopId: number, date: string, signal?: AbortSignal): Promise<StopTimetable> {
+  return fetchJson<StopTimetable>(`/stops/${stopId}/timetable?date=${date}`, { signal });
+}
+
+/** The buses of a stop in time order, or only those of one line. */
+export function stopDepartures(timetable: StopTimetable | undefined, only: string | null = null) {
+  return (timetable?.lines ?? [])
+    .filter(({ line }) => only === null || line === only)
+    .flatMap(({ line, headsign, departures }) => departures.map((at) => ({ at, line, headsign })))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
 const DAY_MS = 86_400_000;
 const WEEKEND = { 0: "Domingo", 6: "Sábado" } as Record<number, string>;
 

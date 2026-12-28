@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import LineChip from "../LineChip";
 import BoardingAlerts from "./BoardingAlerts";
 import { WheelchairBadge } from "./WheelchairBadge";
+import StopTimetable from "./StopTimetable";
 import { useTransientStatus } from "./useTransientStatus";
 
 export interface StopBoardStop {
@@ -511,6 +512,9 @@ export default function StopBoardPanel({
           )}
         </div>
       )}
+
+      {/* The timetable of today is kept, so it also opens without internet. */}
+      <StopTimetable key={`timetable:${stop.stopId}`} stopId={stop.stopId} line={activeLineFilter} now={now} onSelectLine={onSelectLine} />
     </section>
   );
 }
