@@ -120,18 +120,6 @@ export default function JourneyForm({
     !autoLocating &&
     (!TURNSTILE_ENABLED || Boolean(turnstileToken));
 
-  const applySavedShortcut = (place: Place) => {
-    const isCurrentDest =
-      destination &&
-      destination.lat === place.lat &&
-      destination.lng === place.lng;
-    if (isCurrentDest) {
-      onOriginChange(place);
-    } else {
-      onDestinationChange(place);
-    }
-  };
-
   return (
     <>
       {(savedPlaces.home || savedPlaces.work) && (
@@ -139,7 +127,7 @@ export default function JourneyForm({
           {savedPlaces.home && (
             <button
               type="button"
-              onClick={() => applySavedShortcut(savedPlaces.home!)}
+              onClick={() => onDestinationChange(savedPlaces.home)}
               className="glass-pill glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <Home className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -149,7 +137,7 @@ export default function JourneyForm({
           {savedPlaces.work && (
             <button
               type="button"
-              onClick={() => applySavedShortcut(savedPlaces.work!)}
+              onClick={() => onDestinationChange(savedPlaces.work)}
               className="glass-pill glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <Briefcase className="h-3.5 w-3.5 shrink-0" aria-hidden />
