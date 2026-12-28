@@ -70,6 +70,13 @@ export function nextBusNote(leg: JourneyLeg): { last: boolean; text: string } | 
     : { last: false, text: `Se perder, o próximo da linha passa às ${time}.` };
 }
 
+/** The other lines still to pass that whoever waits for the bus of a leg can take instead. */
+export function otherLinesNote({ otherLines = [] }: JourneyLeg, now: number): string | null {
+  const coming = otherLines.filter((other) => Date.parse(other.departureAt) >= now);
+  if (!coming.length) return null;
+  return `${coming.length === 1 ? "Também serve" : "Também servem"}: ${coming.map((other) => `${other.line} às ${localTime(other.departureAt)}`).join(" · ")}`;
+}
+
 /** Bus stops of the journey whose live times matter around now. */
 export function journeyStopsToWatch(option: JourneyOption, now: number): WatchedStop[] {
   return option.legs.flatMap((leg) => {

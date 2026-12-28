@@ -7,7 +7,7 @@ import {
 } from "../app/components/shell/useTransitSelection.ts";
 import type { LinkTarget } from "../lib/navigation/share-link.ts";
 import { getOptionTravelMinutes } from "../lib/navigation/journey-fare.ts";
-import { busToLeaveFor, journeyMoments, journeyStopsToWatch, nextBusNote } from "../lib/navigation/journey-guide.ts";
+import { busToLeaveFor, journeyMoments, journeyStopsToWatch, nextBusNote, otherLinesNote } from "../lib/navigation/journey-guide.ts";
 import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
 const at = (time: string) => `2026-12-28T${time}:00.000-03:00`;
@@ -100,6 +100,18 @@ test("quem perde o ônibus sabe quando passa o próximo, ou que aquele é o últ
   });
   assert.equal(bus(null)?.last, true);
   assert.equal(nextBusNote(journey.legs[0]), null);
+});
+
+test("quem espera o ônibus sabe que outras linhas ainda vão passar", () => {
+  const otherLines = [
+    { line: "0.116", routeId: 1, departureAt: at("22:12") },
+    { line: "107.1", routeId: 2, departureAt: at("22:20") },
+  ];
+  const bus = leg("bus", "Parada", "Central", "22:10", "22:40", { line: "0.110", otherLines });
+  assert.equal(otherLinesNote(bus, 0), "Também servem: 0.116 às 22:12 · 107.1 às 22:20");
+  assert.equal(otherLinesNote(bus, ms("22:15")), "Também serve: 107.1 às 22:20");
+  assert.equal(otherLinesNote(bus, ms("22:30")), null);
+  assert.equal(otherLinesNote(journey.legs[0], 0), null);
 });
 
 test("o guia separa a espera do ônibus da hora de descer dele", () => {

@@ -12,7 +12,7 @@ import {
   Ticket,
   TrainFront,
 } from "lucide-react";
-import { nextBusNote } from "@/lib/navigation/journey-guide";
+import { nextBusNote, otherLinesNote } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { localTime, type JourneyOption } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
@@ -353,6 +353,7 @@ export default function JourneyOptionCard({
             const stopsCount = proportion?.stopsCount ?? null;
             const transfer = getTransferForLegIndex(option, index);
             const nextBus = nextBusNote(leg);
+            const otherLines = otherLinesNote(leg, 0);
             const stepKey = `${leg.mode}:${leg.line ?? ""}:${leg.departureAt}:${index}`;
             return (
               <li key={stepKey} className="flex gap-2.5 text-sm">
@@ -494,6 +495,9 @@ export default function JourneyOptionCard({
                           : ""}
                         {leg.headsign ? ` · sentido ${leg.headsign}` : ""}
                       </p>
+                      {otherLines && (
+                        <p className="mt-0.5 break-words text-xs text-foreground/80 tabular-nums">{otherLines}</p>
+                      )}
                       {nextBus && !nextBus.last && (
                         <p className="mt-0.5 text-xs text-foreground/80 tabular-nums">{nextBus.text}</p>
                       )}

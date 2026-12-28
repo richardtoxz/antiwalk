@@ -112,6 +112,8 @@ export interface JourneyLeg {
   wheelchairAccessible?: boolean | null;
   /** When the line of a bus leg passes again between the same stops; null when it does not for a day. */
   nextDepartureAt?: string | null;
+  /** Other lines that make a bus leg from the same stop, passing soon after its bus. */
+  otherLines?: { line: string; routeId: number | string; departureAt: string }[];
 }
 
 export interface JourneyOption {

@@ -15,6 +15,7 @@ import {
   journeyMoments,
   journeyStopsToWatch,
   nextBusNote,
+  otherLinesNote,
   watchedStop,
   type JourneyMoment,
   type WatchedStop,
@@ -64,6 +65,7 @@ function MomentRow({ moment, now, current }: { moment: JourneyMoment; now: numbe
   const Icon = MODE_ICONS[moment.mode];
   const minutes = Math.ceil((moment.until - now) / 60_000);
   const nextBus = moment.step === "board" ? nextBusNote(moment.leg) : null;
+  const otherLines = current && moment.step === "board" ? otherLinesNote(moment.leg, now) : null;
   return (
     <>
       <span
@@ -81,6 +83,7 @@ function MomentRow({ moment, now, current }: { moment: JourneyMoment; now: numbe
         <p className="mt-0.5 break-words text-xs text-foreground/80 tabular-nums">
           {[moment.detail, `${clock(moment.until)}${moment.live ? " ao vivo" : ""}`].filter(Boolean).join(" · ")}
         </p>
+        {otherLines && <p className="mt-0.5 break-words text-xs text-foreground/80 tabular-nums">{otherLines}</p>}
         {nextBus && (current || nextBus.last) && (
           <p className={cn("mt-0.5 break-words text-xs text-foreground/80 tabular-nums", nextBus.last && "font-semibold")}>
             {nextBus.text}
