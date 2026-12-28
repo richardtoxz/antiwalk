@@ -42,7 +42,7 @@ export function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | 
 
 // The server takes an alert for a planned bus up to a day ahead, at most this long before it passes.
 const PLANNED_ALERT_MS = 24 * 60 * 60_000;
-const MAX_LEAD_MINUTES = 30;
+const MAX_LEAD_MINUTES = 60;
 const GET_READY_MINUTES = 5;
 
 /** The first bus of a journey not started yet, with the time to warn the passenger to leave. */

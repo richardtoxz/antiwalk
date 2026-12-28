@@ -61,7 +61,7 @@ Cada item de `alerts` traz `id`, `source`, `kind` (`interruption`, `schedule_cha
 | GET | `/stops/:stopId/arrivals` | Painel multi-linha da parada: próximas chegadas de todas as linhas que passam no ponto |
 | GET | `/stops/:stopId/arrivals?routeId=` | Próximas chegadas de uma linha específica em uma parada, ao vivo ou programadas |
 
-Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes`, `tripId` e `wheelchairAccessible` (`null` quando a operadora não informa), também presente nas chegadas de uma parada. O filtro “Só acessíveis” aparece na parada quando algum veículo informa esse dado. A interface classifica a posição pela idade do GPS e descarta as que passam de dois minutos.
+Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes`, `tripId` e `wheelchairAccessible` (`null` quando a operadora não informa), também presente nas chegadas de uma parada. O filtro “Só acessíveis” aparece na parada quando algum veículo informa esse dado. A interface classifica a posição pela idade do GPS: recente até dois minutos, antiga até cinco e descartada depois disso.
 
 ### Formato SSE de ônibus (`GET /api/monitor/sse/:ids`)
 
@@ -134,7 +134,7 @@ A resposta de `POST /journeys` retorna:
 | GET | `/push/public-key` | Descoberta de Web Push (`cache: "no-store"`): retorna `{ enabled, publicKey }` (chave VAPID P-256 em base64url) sem solicitar permissão ao navegador |
 | POST | `/rides/:token/push-subscription` | Registra a inscrição Web Push (`{ subscription: { endpoint, keys: { auth, p256dh } } }`) para alertas de desembarque da viagem (`Authorization: Bearer <ownerToken>`) |
 | DELETE | `/rides/:token/push-subscription` | Cancela o alerta Web Push da viagem (`Authorization: Bearer <ownerToken>`) sem desinscrever o navegador de outros alertas |
-| POST | `/boarding-alerts` | Cria alerta único de embarque em uma parada (`{ routeId, stopId, thresholdMinutes, subscription }` + `"cf-turnstile-response"` opcional) e retorna `{ id, ownerToken, expiresAt }` |
+| POST | `/boarding-alerts` | Cria alerta único de embarque em uma parada (`{ routeId, stopId, thresholdMinutes, subscription }`, com antecedência de 1 a 60 minutos, + `"cf-turnstile-response"` opcional) e retorna `{ id, ownerToken, expiresAt }`. Com `tripId` e `expectedAt` avisa a hora de sair para o ônibus de uma viagem planejada; com `repeat: true`, de segunda a sexta |
 | DELETE | `/boarding-alerts/:id` | Cancela um alerta de embarque pendente (`Authorization: Bearer <ownerToken>`) |
 
 O corpo de `POST /rides` é `{ routeId, tripId, vehicleId, alightStopId }` — incluindo `"cf-turnstile-response": "<token>"` quando o Cloudflare Turnstile estiver ativo.
