@@ -169,7 +169,6 @@ export default function JourneyPanel({
   const [includeBike, setIncludeBike] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
-  const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [autoLocateError, setAutoLocateError] = useState<string | null>(null);
   const [lastSubmitted, setLastSubmitted] = useState<SubmittedQuery | null>(
     null,
@@ -429,17 +428,6 @@ export default function JourneyPanel({
     },
     [cancelInFlightRequest],
   );
-
-  const handleTurnstileToken = useCallback((token: string) => {
-    setTurnstileToken(token);
-    if (token) {
-      setTurnstileError(null);
-    }
-  }, []);
-
-  const handleTurnstileError = useCallback((message: string) => {
-    setTurnstileError(message);
-  }, []);
 
   useEffect(() => {
     if (isOpen) return;
@@ -766,7 +754,6 @@ export default function JourneyPanel({
           isSubmitting={journeyMutation.isPending}
           turnstileToken={turnstileToken}
           turnstileResetKey={turnstileResetKey}
-          turnstileError={turnstileError}
           onOriginChange={handleOriginChange}
           onDestinationChange={handleDestinationChange}
           onSwap={handleSwap}
@@ -784,8 +771,7 @@ export default function JourneyPanel({
           onMaxWalkChange={handleMaxWalkChange}
           onTimeChange={handleTimeChange}
           onIncludeBikeChange={handleIncludeBikeChange}
-          onTurnstileToken={handleTurnstileToken}
-          onTurnstileError={handleTurnstileError}
+          onTurnstileToken={setTurnstileToken}
           onSubmit={() => {
             if (origin && destination) {
               submitJourneys({

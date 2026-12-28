@@ -145,7 +145,7 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
             })}
           </div>
           {lines.size > active.length && TURNSTILE_ENABLED && (
-            <TurnstileWidget action="boarding" onToken={setToken} resetKey={resetKey} />
+            <TurnstileWidget action="boarding" onToken={setToken} resetKey={resetKey} waiting={!token} />
           )}
           {error && <p role="alert" className="mt-2 text-xs font-medium text-destructive">{error}</p>}
         </div>

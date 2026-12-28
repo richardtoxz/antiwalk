@@ -29,7 +29,6 @@ export default function CrowdingReport({ vehicleId, now }: { vehicleId: string; 
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
   const [resetKey, setResetKey] = useState(0);
-  const [securityError, setSecurityError] = useState<string | null>(null);
   const report = useMutation({
     mutationFn: (level: CrowdingLevel) => reportCrowding(vehicleId, level, token),
     onSuccess: (crowding) => {
@@ -74,8 +73,7 @@ export default function CrowdingReport({ vehicleId, now }: { vehicleId: string; 
               </button>
             ))}
           </div>
-          <TurnstileWidget action="crowding" onToken={setToken} resetKey={resetKey} onError={setSecurityError} />
-          {waiting && !securityError && <p className="mt-2 text-xs text-foreground/75">Verificando segurança…</p>}
+          <TurnstileWidget action="crowding" onToken={setToken} resetKey={resetKey} waiting={waiting} />
           {report.error && (
             <p role="alert" className="mt-2 text-xs font-medium text-destructive">
               {rideErrorMessage(report.error, "Não foi possível enviar a lotação agora.")}

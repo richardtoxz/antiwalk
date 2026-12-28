@@ -17,9 +17,12 @@ interface TurnstileRenderOptions {
   action: string;
   theme?: "light" | "dark" | "auto";
   appearance?: "always" | "execute" | "interaction-only";
+  language?: string;
   callback: (token: string) => void;
   "expired-callback"?: () => void;
   "error-callback"?: () => void;
+  "before-interactive-callback"?: () => void;
+  "after-interactive-callback"?: () => void;
 }
 interface TurnstileGlobal {
   render: (
@@ -128,30 +131,27 @@ export interface TurnstileWidgetProps {
   action: string;
   onToken: (token: string) => void;
   resetKey: number;
-  onError?: (message: string) => void;
+  /** Whoever shows the widget still has no token. */
+  waiting: boolean;
 }
 
 export default function TurnstileWidget({
   action,
   onToken,
   resetKey,
-  onError,
+  waiting,
 }: TurnstileWidgetProps) {
   const { resolvedTheme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<TurnstileWidgetId | null>(null);
   const onTokenRef = useRef(onToken);
-  const onErrorRef = useRef(onError);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [needsTap, setNeedsTap] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     onTokenRef.current = onToken;
   }, [onToken]);
-
-  useEffect(() => {
-    onErrorRef.current = onError;
-  }, [onError]);
 
   useEffect(() => {
     if (!TURNSTILE_ENABLED) return;
@@ -161,7 +161,6 @@ export default function TurnstileWidget({
       if (cancelled) return;
       onTokenRef.current("");
       setErrorMessage(message);
-      onErrorRef.current?.(message);
     };
 
     loadTurnstile()
@@ -176,6 +175,7 @@ export default function TurnstileWidget({
             action,
             theme: resolvedTheme,
             appearance: "interaction-only",
+            language: "pt-br",
             callback: (token) => {
               if (cancelled) return;
               setErrorMessage(null);
@@ -190,6 +190,8 @@ export default function TurnstileWidget({
                 "Não foi possível concluir a verificação de segurança. Tente novamente.",
               );
             },
+            "before-interactive-callback": () => setNeedsTap(true),
+            "after-interactive-callback": () => setNeedsTap(false),
           });
         } catch {
           reportFailure(
@@ -207,6 +209,7 @@ export default function TurnstileWidget({
 
     return () => {
       cancelled = true;
+      setNeedsTap(false);
       safeRemoveWidget(widgetIdRef.current);
       widgetIdRef.current = null;
     };
@@ -230,6 +233,11 @@ export default function TurnstileWidget({
   return (
     <div className="mt-3">
       <div ref={containerRef} />
+      {waiting && !errorMessage && (
+        <p role="status" className="mt-2 text-xs text-foreground/80">
+          {needsTap ? "Marque a caixa acima para continuar." : "Verificando segurança…"}
+        </p>
+      )}
       {errorMessage && (
         <div
           role="alert"

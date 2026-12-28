@@ -177,7 +177,6 @@ function StartRideCard({
   const [error, setError] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
-  const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -186,11 +185,6 @@ function StartRideCard({
       mountedRef.current = false;
     };
   }, []);
-
-  const handleTurnstileToken = (token: string) => {
-    setTurnstileToken(token);
-    if (token) setTurnstileError(null);
-  };
 
   const start = async (goal: "share" | "alert") => {
     setBusy(goal);
@@ -282,15 +276,10 @@ function StartRideCard({
       </select>
       <TurnstileWidget
         action="rides"
-        onToken={handleTurnstileToken}
+        onToken={setTurnstileToken}
         resetKey={turnstileResetKey}
-        onError={setTurnstileError}
+        waiting={!turnstileToken}
       />
-      {TURNSTILE_ENABLED && !turnstileToken && !turnstileError && (
-        <p className="mt-2 text-xs text-foreground/75">
-          Verificando segurança…
-        </p>
-      )}
       <div className="mt-3.5 flex flex-col gap-2">
         {push && stopId && (
           <button

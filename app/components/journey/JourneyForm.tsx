@@ -56,7 +56,6 @@ export interface JourneyFormProps {
   isSubmitting: boolean;
   turnstileToken: string;
   turnstileResetKey: number;
-  turnstileError: string | null;
   onOriginChange: (place: Place | null) => void;
   onDestinationChange: (place: Place | null) => void;
   onSwap: () => void;
@@ -66,7 +65,6 @@ export interface JourneyFormProps {
   onTimeChange: (mode: JourneyTimeMode, targetTime: string | null) => void;
   onIncludeBikeChange: (includeBike: boolean) => void;
   onTurnstileToken: (token: string) => void;
-  onTurnstileError: (message: string) => void;
   onSubmit: () => void;
 }
 
@@ -87,7 +85,6 @@ export default function JourneyForm({
   isSubmitting,
   turnstileToken,
   turnstileResetKey,
-  turnstileError,
   onOriginChange,
   onDestinationChange,
   onSwap,
@@ -97,7 +94,6 @@ export default function JourneyForm({
   onTimeChange,
   onIncludeBikeChange,
   onTurnstileToken,
-  onTurnstileError,
   onSubmit,
 }: JourneyFormProps) {
   const savedPlaces = useSyncExternalStore(
@@ -387,13 +383,8 @@ export default function JourneyForm({
         action="journeys"
         onToken={onTurnstileToken}
         resetKey={turnstileResetKey}
-        onError={onTurnstileError}
+        waiting={!turnstileToken}
       />
-      {TURNSTILE_ENABLED && !turnstileToken && !turnstileError && (
-        <p className="mt-2 text-xs text-foreground/80">
-          Verificando segurança…
-        </p>
-      )}
 
       <button
         type="button"
