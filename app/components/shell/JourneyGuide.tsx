@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Bell, Bike, Bus, Check, ChevronDown, Footprints, Share2, TrainFront, X } from "lucide-react";
 import {
   formatDurationMinutes,
@@ -21,7 +21,8 @@ import {
   type WatchedStop,
 } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
-import { getTripArrivals, localTime, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import { getTripArrivals, localTime, type Arrival, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import { getStopBoardArrivals, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import BoardingAlerts from "../sheet/BoardingAlerts";
@@ -61,11 +62,26 @@ function useLiveArrivals(journey: JourneyOption, now: number) {
   };
 }
 
-function MomentRow({ moment, now, current }: { moment: JourneyMoment; now: number; current?: boolean }) {
+/** Every bus coming to the stop where the passenger waits, when other lines serve them too. */
+function useWaitingBoard(current: JourneyMoment | undefined) {
+  const visible = usePageVisible();
+  const stopId = current?.step === "board" && current.leg.otherLines?.length ? (current.leg.from.stopId ?? 0) : 0;
+  const { data } = useQuery({
+    queryKey: stopBoardQueryKey(stopId),
+    queryFn: ({ signal }) => getStopBoardArrivals(stopId, signal),
+    enabled: stopId > 0,
+    staleTime: LIVE_REFRESH_MS / 2,
+    refetchInterval: visible ? LIVE_REFRESH_MS : false,
+    retry: false,
+  });
+  return stopId > 0 ? data?.arrivals : undefined;
+}
+
+function MomentRow({ moment, now, current, board }: { moment: JourneyMoment; now: number; current?: boolean; board?: Arrival[] }) {
   const Icon = MODE_ICONS[moment.mode];
   const minutes = Math.ceil((moment.until - now) / 60_000);
   const nextBus = moment.step === "board" ? nextBusNote(moment.leg) : null;
-  const otherLines = current && moment.step === "board" ? otherLinesNote(moment.leg, now) : null;
+  const otherLines = current && moment.step === "board" ? otherLinesNote(moment.leg, now, board) : null;
   return (
     <>
       <span
@@ -130,6 +146,7 @@ export default function JourneyGuide({
   const index = moments.findIndex((moment) => moment.until > now);
   const current = moments[index];
   const next = current && moments[index + 1];
+  const waitingBoard = useWaitingBoard(current);
   const boarding = [current, next].find((moment) => moment?.step === "board" && moment.until - now < BOARDING_ALERT_MS);
   const leaving = busToLeaveFor(journey, now);
   const boardLeg = leaving?.leg ?? boarding?.leg;
@@ -184,7 +201,7 @@ export default function JourneyGuide({
 
       {current && !open && (
         <div aria-live="polite" aria-atomic="true" className="flex items-start gap-3">
-          <MomentRow moment={current} now={now} current />
+          <MomentRow moment={current} now={now} current board={waitingBoard} />
         </div>
       )}
       {!current && (
@@ -215,7 +232,7 @@ export default function JourneyGuide({
                 aria-current={i === index ? "step" : undefined}
                 className={cn("flex items-start gap-3", current && i < index && "opacity-60")}
               >
-                <MomentRow moment={moment} now={now} current={i === index} />
+                <MomentRow moment={moment} now={now} current={i === index} board={waitingBoard} />
               </li>
             ))}
           </ol>

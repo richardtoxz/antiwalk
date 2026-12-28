@@ -104,14 +104,17 @@ test("quem perde o ônibus sabe quando passa o próximo, ou que aquele é o últ
 
 test("quem espera o ônibus sabe que outras linhas ainda vão passar", () => {
   const otherLines = [
-    { line: "0.116", routeId: 1, departureAt: at("22:12") },
-    { line: "107.1", routeId: 2, departureAt: at("22:20") },
+    { line: "0.116", tripId: 1, departureAt: at("22:12") },
+    { line: "107.1", tripId: 2, departureAt: at("22:20") },
   ];
   const bus = leg("bus", "Parada", "Central", "22:10", "22:40", { line: "0.110", otherLines });
   assert.equal(otherLinesNote(bus, 0), "Também servem: 0.116 às 22:12 · 107.1 às 22:20");
   assert.equal(otherLinesNote(bus, ms("22:15")), "Também serve: 107.1 às 22:20");
   assert.equal(otherLinesNote(bus, ms("22:30")), null);
   assert.equal(otherLinesNote(journey.legs[0], 0), null);
+  const arrival = { line: "", routeId: 1, headsign: "", minutes: 0, source: "realtime" as const, observedAt: at("22:11") };
+  const board = [{ ...arrival, tripId: 1, arrivalAt: at("22:21") }, { ...arrival, tripId: 9, arrivalAt: at("22:13") }];
+  assert.equal(otherLinesNote(bus, ms("22:12"), board), "Também servem: 107.1 às 22:20 · 0.116 às 22:21 ao vivo");
 });
 
 test("o guia separa a espera do ônibus da hora de descer dele", () => {

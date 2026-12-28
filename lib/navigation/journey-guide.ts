@@ -1,5 +1,6 @@
 // What to do now and next on a chosen journey, by the clock and by the GPS of the buses it uses.
-import { CURRENT_LOCATION, localTime, timeWithDay, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
+import { CURRENT_LOCATION, localTime, timeWithDay, type Arrival, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
+import { upcomingArrivals } from "../transport/stop-board.ts";
 import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
 
 export interface JourneyMoment {
@@ -71,11 +72,23 @@ export function nextBusNote(leg: JourneyLeg): { last: boolean; text: string } | 
     : { last: false, text: `Se perder, o próximo da linha passa às ${time}.` };
 }
 
-/** The other lines still to pass that whoever waits for the bus of a leg can take instead. */
-export function otherLinesNote({ otherLines = [] }: JourneyLeg, now: number): string | null {
-  const coming = otherLines.filter((other) => Date.parse(other.departureAt) >= now);
+/**
+ * The other lines still to pass that whoever waits for the bus of a leg can take instead,
+ * at the time the live board of the stop gives them when it does.
+ */
+export function otherLinesNote({ otherLines = [] }: JourneyLeg, now: number, board: readonly Arrival[] = []): string | null {
+  const live = upcomingArrivals(board, now).filter((arrival) => arrival.source === "realtime");
+  const coming = otherLines
+    .map(({ line, tripId, departureAt }) => {
+      const arrival = live.find((bus) => bus.tripId === tripId);
+      return { line, live: Boolean(arrival), at: arrival?.arrivalAt ?? departureAt };
+    })
+    .filter(({ at }) => Date.parse(at) >= now)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   if (!coming.length) return null;
-  return `${coming.length === 1 ? "Também serve" : "Também servem"}: ${coming.map((other) => `${other.line} às ${localTime(other.departureAt)}`).join(" · ")}`;
+  return `${coming.length === 1 ? "Também serve" : "Também servem"}: ${coming
+    .map(({ line, at, live }) => `${line} às ${localTime(at)}${live ? " ao vivo" : ""}`)
+    .join(" · ")}`;
 }
 
 /** Bus stops of the journey whose live times matter around now. */
