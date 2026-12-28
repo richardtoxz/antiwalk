@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Accessibility, AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Star, X } from "lucide-react";
+import { Accessibility, AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Route, Star, X } from "lucide-react";
 import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
@@ -10,7 +10,7 @@ import {
   toggleFavoriteStop,
 } from "@/lib/navigation/favorite-stops";
 import { getErrorMessage } from "@/lib/transport/hooks";
-import { localTime } from "@/lib/transport/journeys";
+import { localTime, type Place } from "@/lib/transport/journeys";
 import { walkingLabel } from "@/lib/transport/nearby";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import {
@@ -48,6 +48,7 @@ export interface StopBoardPanelProps {
   onClose: () => void;
   onSelectLine: (line: string, stopId?: number) => void;
   onFocusLocation?: (lat: number, lng: number) => void;
+  onPlanToPlace?: (place: Place) => void;
   now?: number;
 }
 
@@ -72,7 +73,7 @@ function StopShelter({ stopId }: { stopId: number }) {
     retry: false,
   });
   const label = data && stopInfrastructureLabel(data);
-  return label ? <p className="mt-2 text-xs text-foreground/75">{label}</p> : null;
+  return label ? <p className="text-xs text-foreground/75">{label}</p> : null;
 }
 
 function StopBoardSkeleton() {
@@ -109,6 +110,7 @@ export default function StopBoardPanel({
   onClose,
   onSelectLine,
   onFocusLocation,
+  onPlanToPlace,
   now: nowProp,
 }: StopBoardPanelProps) {
   const visible = usePageVisible();
@@ -288,7 +290,19 @@ export default function StopBoardPanel({
         </p>
       )}
 
-      <StopShelter stopId={stop.stopId} />
+      <div className="mt-2 flex items-center justify-between gap-3">
+        {onPlanToPlace && (
+          <button
+            type="button"
+            onClick={() => onPlanToPlace({ kind: "bus", stopId: stop.stopId, name: stop.name, lat: stop.lat, lng: stop.lng })}
+            className="glass-pill glass-interactive inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Route className="h-4 w-4" aria-hidden />
+            Traçar rota até aqui
+          </button>
+        )}
+        <StopShelter stopId={stop.stopId} />
+      </div>
 
       <BoardingAlerts key={stop.stopId} stopId={stop.stopId} stopName={stop.name} arrivals={filteredArrivals} now={now} />
 

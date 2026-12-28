@@ -341,6 +341,7 @@ export default function BottomSheet(props: BottomSheetProps) {
                 onClose={() => onCloseStopBoard?.()}
                 onSelectLine={openStopBoardLine}
                 onFocusLocation={onFocusStopLocation}
+                onPlanToPlace={onPlanToPlace}
                 now={now}
               />
             ) : (
