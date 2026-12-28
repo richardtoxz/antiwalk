@@ -6,6 +6,7 @@ import {
   easeOut,
   locateOnLine,
   pathBetween,
+  pathThrough,
   pathLength,
   pointAlong,
   pointAlongPrepared,
@@ -136,6 +137,23 @@ test('pathBetween with fromSnap/toSnap stays on the right pass on circular and t
   const nextBackSnap = snapToRoute(twoWay, nextBackFix, { previousAlong: toSnap.along })!;
   const returnLegPath = pathBetween(twoWay, toSnap.point, nextBackSnap.point, 3000, toSnap, nextBackSnap);
   assert.deepEqual(returnLegPath, [toSnap.point, nextBackSnap.point]);
+});
+
+test('pathThrough follows the line from stop to stop and goes straight where the line does not', () => {
+  // A square block walked almost twice: the first corner is also passed at the end.
+  const block: LngLat[] = [[-47.9, -15.8], [-47.89, -15.8], [-47.89, -15.79], [-47.9, -15.79], [-47.9, -15.8], [-47.91, -15.8]];
+  const round = (path: LngLat[]) => path.map(([lng, lat]) => [Number(lng.toFixed(4)), Number(lat.toFixed(4))]);
+
+  // Stops stand by the road, a few meters away from the line.
+  const path = pathThrough(block, [[-47.895, -15.8001], [-47.895, -15.7899], [-47.905, -15.8001]]);
+  assert.deepEqual(round(path), [
+    [-47.895, -15.8], [-47.89, -15.8], [-47.89, -15.79], [-47.895, -15.79], [-47.9, -15.79], [-47.9, -15.8], [-47.905, -15.8],
+  ]);
+
+  const away: LngLat = [-47.88, -15.78];
+  assert.deepEqual(round(pathThrough(block, [[-47.895, -15.8], away])), [[-47.895, -15.8], away]);
+  // Against the direction of the line.
+  assert.deepEqual(round(pathThrough(block.slice(0, 3), [[-47.89, -15.795], [-47.895, -15.8]])), [[-47.89, -15.795], [-47.895, -15.8]]);
 });
 
 test('locateOnLine and snapToRoute ignore NaN vertices and zero-length segments without poisoning walked', () => {

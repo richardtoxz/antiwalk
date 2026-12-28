@@ -74,6 +74,25 @@ export function pathBetween(
   return path;
 }
 
+/** The stretch of the line that goes through the stops, in order. Straight between two stops where the line does not take from one to the other. */
+export function pathThrough(line: LngLat[], stops: LngLat[]): LngLat[] {
+  let last = snapToRoute(line, stops[0], { maxMeters: 60 });
+  const path = [last?.point ?? stops[0]];
+  for (const stop of stops.slice(1)) {
+    const next = snapToRoute(line, stop, { maxMeters: 60, previousAlong: last?.along });
+    const from = path[path.length - 1];
+    const to = next?.point ?? stop;
+    path.push(
+      ...(last && next
+        ? pathBetween(line, from, to, { fromSnap: last, toSnap: next, maxAlongMeters: 3 * distanceMeters(from, to) + 1000 })
+        : [from, to]
+      ).slice(1),
+    );
+    last = next;
+  }
+  return path;
+}
+
 export function pathLength(path: LngLat[]): number {
   let total = 0;
   for (let i = 0; i < path.length - 1; i++) {

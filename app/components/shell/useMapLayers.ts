@@ -18,9 +18,9 @@ import {
   VEHICLES_LAYER_ID,
   VEHICLES_SOURCE_ID,
 } from "@/lib/map/features";
-import type { LngLat } from "@/lib/map/vehicle-motion";
+import { pathThrough, type LngLat } from "@/lib/map/vehicle-motion";
 import { saveSavedPlace } from "@/lib/navigation/saved-places";
-import type { JourneyOption, Place } from "@/lib/transport/journeys";
+import type { JourneyLeg, JourneyOption, Place } from "@/lib/transport/journeys";
 import {
   getMetroLinesGeoJSON,
   getMetroStationsGeoJSON,
@@ -98,9 +98,19 @@ function applyStopSelectionPaint(map: maplibregl.Map, selectedStopId: number | n
   }
 }
 
+/** A leg by bus arrives as straight lines between stops: draw it along the streets once the line is known. */
+function legPath(leg: JourneyLeg, routes: Record<string, BusRouteDetailsResponse>): LngLat[] {
+  const direction = leg.mode === "bus" && leg.line
+    ? routes[leg.line.trim()]?.directions.find((d) => d.directionId === (leg.directionId ?? 0))
+    : undefined;
+  const line = direction?.tripDetails?.coordinates.map(([lat, lng]) => latLngToLngLat(lat, lng)) ?? [];
+  return line.length >= 2 && leg.path.length >= 2 ? pathThrough(line, leg.path) : leg.path;
+}
+
 function syncJourneyOverlayLayers(
   map: maplibregl.Map,
   activeJourney: JourneyOption | null,
+  routes: Record<string, BusRouteDetailsResponse>,
 ): boolean {
   if (!activeJourney) {
     if (map.getLayer(JOURNEY_BIKE_LAYER_ID)) map.removeLayer(JOURNEY_BIKE_LAYER_ID);
@@ -113,7 +123,7 @@ function syncJourneyOverlayLayers(
     .filter((l) => l.path.length >= 2)
     .map((l) => ({
       type: "Feature",
-      geometry: { type: "LineString", coordinates: l.path },
+      geometry: { type: "LineString", coordinates: legPath(l, routes) },
       properties: { mode: l.mode },
     }));
   upsertGeoJsonSource(map, JOURNEY_SOURCE_ID, { type: "FeatureCollection", features });
@@ -224,6 +234,7 @@ export function useMapLayers({
   const allMetroTrainsRef = useRef(allMetroTrains);
   const selectedStopIdRef = useRef(selectedStopId);
   const journeyRef = useRef(journey);
+  const routesRef = useRef(activeBusRoutesData);
   const pickingRef = useRef(picking);
   const vehiclesRef = useRef(directionMatchedVehicles);
   const canStartRideRef = useRef(!ownRide);
@@ -254,7 +265,8 @@ export function useMapLayers({
   }, [selectedStopId]);
   useEffect(() => {
     journeyRef.current = journey;
-  }, [journey]);
+    routesRef.current = activeBusRoutesData;
+  }, [journey, activeBusRoutesData]);
   useEffect(() => {
     pickingRef.current = picking;
   }, [picking]);
@@ -599,7 +611,7 @@ export function useMapLayers({
         }
 
         // 6. Active journey path overlay
-        syncJourneyOverlayLayers(map, journeyRef.current);
+        syncJourneyOverlayLayers(map, journeyRef.current, routesRef.current);
 
         // 7. 3D custom layer always stays on top + flat icons hidden in 3D mode
         ensure3DOnTopRef.current(map);
@@ -679,14 +691,14 @@ export function useMapLayers({
     const syncJourney = () => {
       if (!mapInstance.getStyle()) return;
       safelyRunMapOperation("sync-journey-layer", () => {
-        if (syncJourneyOverlayLayers(mapInstance, journey)) {
+        if (syncJourneyOverlayLayers(mapInstance, journey, activeBusRoutesData)) {
           ensure3DOnTopRef.current(mapInstance);
         }
       });
     };
 
     syncJourney();
-  }, [mapInstance, journey]);
+  }, [mapInstance, journey, activeBusRoutesData]);
 
   // Bring the chosen stop into view and highlight it.
   useEffect(() => {
