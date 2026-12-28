@@ -541,7 +541,7 @@ export default function BusLineDetailView({
 
       {currentRouteData && (
         <LineTimetable
-          key={`${currentRouteData.route.routeId}:${currentDirectionId}`}
+          key={currentRouteData.route.routeId}
           routeId={currentRouteData.route.routeId}
           directionId={currentDirectionId}
           stopId={isLoopTerminal ? null : selectedStopId}

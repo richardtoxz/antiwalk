@@ -47,11 +47,17 @@ export default function LineTimetable({
   const direction = pick(shown.data);
   const summary = pick(today.data);
 
-  if (!summary && !today.isLoading && !open) return null;
+  if (!summary && !today.isLoading && !today.error && !open) return null;
   return (
     <TimetableCard
       title="Quadro de horários"
-      summary={summary ? remainingDeparturesLabel(summary.departures, now) : "Buscando horários…"}
+      summary={
+        today.error && !summary
+          ? "Não foi possível buscar os horários. Toque para tentar de novo"
+          : today.isPending || today.isPlaceholderData
+            ? "Buscando horários…"
+            : remainingDeparturesLabel(summary?.departures ?? [], now)
+      }
       open={open}
       onToggle={() => setOpen(!open)}
       days={days}
