@@ -40,6 +40,12 @@ export function stopDepartures(timetable: StopTimetable | undefined, only: strin
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
+/** The next buses of a stop by the timetable alone, like "Programado: 0.110 08:14 · 0.147 08:20". */
+export function scheduledLabel(timetable: StopTimetable | undefined, now: number): string {
+  const next = stopDepartures(timetable).filter(({ at }) => Date.parse(at) >= now).slice(0, 3);
+  return next.length ? `Programado: ${next.map(({ line, at }) => `${line} ${localTime(at)}`).join(" · ")}` : "";
+}
+
 const DAY_MS = 86_400_000;
 const WEEKEND = { 0: "Domingo", 6: "Sábado" } as Record<number, string>;
 

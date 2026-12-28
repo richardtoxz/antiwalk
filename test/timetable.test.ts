@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { departuresByHour, remainingDeparturesLabel, stopDepartures, timetableDays } from "../lib/transport/timetable.ts";
+import { departuresByHour, remainingDeparturesLabel, scheduledLabel, stopDepartures, timetableDays } from "../lib/transport/timetable.ts";
 
 const at = (time: string) => new Date(`2026-12-28T${time}:00-03:00`).toISOString();
 
@@ -32,4 +32,6 @@ test("os ônibus da parada saem em ordem de horário, de todas as linhas ou de u
   assert.deepEqual(shown(null), ["0.110 Rodoviária 08:10", "0.111 Gama 09:00", "0.110 Gama 09:20", "0.110 Rodoviária 10:00"]);
   assert.deepEqual(shown("0.111"), ["0.111 Gama 09:00"]);
   assert.deepEqual(stopDepartures(undefined), []);
+  assert.equal(scheduledLabel(timetable, Date.parse(at("06:10"))), "Programado: 0.110 06:20 · 0.110 07:00");
+  assert.equal(scheduledLabel(timetable, Date.parse(at("08:00"))), "");
 });

@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import LineChip from "../LineChip";
 import TimetableCard, { TimetableNote } from "./TimetableCard";
 
-function useTimetable(stopId: number, date: string, enabled: boolean) {
+export function useStopTimetable(stopId: number, date: string, enabled: boolean) {
   return useQuery({
     queryKey: transportQueryKeys.bus.stopTimetable(stopId, date),
     queryFn: ({ signal }) => getStopTimetable(stopId, date, signal),
@@ -45,8 +45,8 @@ export default function StopTimetable({
   const [chosenHour, setChosenHour] = useState<string | null>(null);
   const days = timetableDays(now);
   const date = days.some((day) => day.date === chosenDate) ? chosenDate! : days[0].date;
-  const today = useTimetable(stopId, days[0].date, now > 0);
-  const shown = useTimetable(stopId, date, open);
+  const today = useStopTimetable(stopId, days[0].date, now > 0);
+  const shown = useStopTimetable(stopId, date, open);
 
   const departures = stopDepartures(shown.data, line);
   const hours = departuresByHour(departures.map((departure) => departure.at));

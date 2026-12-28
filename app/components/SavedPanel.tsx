@@ -520,7 +520,7 @@ export default function SavedPanel({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-foreground">{stop.name}</span>
-                    <NextDepartures stopId={stop.stopId} live={index < LIVE_STOPS} fallback={linesLabel(stop)} />
+                    <NextDepartures stopId={stop.stopId} live={index < LIVE_STOPS} keepToday fallback={linesLabel(stop)} />
                   </span>
                 </button>
                 <button
