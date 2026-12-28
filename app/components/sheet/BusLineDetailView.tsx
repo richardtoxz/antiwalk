@@ -483,7 +483,7 @@ export default function BusLineDetailView({
         )}
       </div>
 
-      {isRealtimeFallback && (
+      {isRealtimeFallback && !disconnected && (
         <p className="mt-1.5 text-xs font-medium text-amber-900 dark:text-amber-300">
           Conexão ao vivo interrompida. Consultando as posições a cada 15 segundos.
         </p>
