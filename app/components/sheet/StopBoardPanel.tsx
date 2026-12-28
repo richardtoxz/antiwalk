@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Accessibility, AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Route, Star, X } from "lucide-react";
+import { Accessibility, AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Route, Share2, Star, X } from "lucide-react";
 import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
@@ -49,6 +49,7 @@ export interface StopBoardPanelProps {
   onSelectLine: (line: string, stopId?: number, tripId?: number) => void;
   onFocusLocation?: (lat: number, lng: number) => void;
   onPlanToPlace?: (place: Place) => void;
+  onShare?: () => Promise<"shared" | "copied" | "failed">;
   now?: number;
 }
 
@@ -111,6 +112,7 @@ export default function StopBoardPanel({
   onSelectLine,
   onFocusLocation,
   onPlanToPlace,
+  onShare,
   now: nowProp,
 }: StopBoardPanelProps) {
   const visible = usePageVisible();
@@ -220,6 +222,12 @@ export default function StopBoardPanel({
     announceStatus(result.saved ? "Salvo em Meus Pontos" : "Removido de Meus Pontos");
   };
 
+  const handleShare = async () => {
+    const result = await onShare?.();
+    if (result === "copied") announceStatus("Link copiado!");
+    else if (result === "failed") announceStatus("Não foi possível copiar o link");
+  };
+
   return (
     <section aria-label={`Painel de embarque de ${stop.name}`}>
       <div className="flex items-start gap-2.5">
@@ -290,7 +298,7 @@ export default function StopBoardPanel({
         </p>
       )}
 
-      <div className="mt-2 flex items-center justify-between gap-3">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         {onPlanToPlace && (
           <button
             type="button"
@@ -298,7 +306,17 @@ export default function StopBoardPanel({
             className="glass-pill glass-interactive inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Route className="h-4 w-4" aria-hidden />
-            Traçar rota até aqui
+            Rota até aqui
+          </button>
+        )}
+        {onShare && (
+          <button
+            type="button"
+            onClick={handleShare}
+            className="glass-pill glass-interactive inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Share2 className="h-4 w-4" aria-hidden />
+            Compartilhar
           </button>
         )}
         <StopShelter stopId={stop.stopId} />
