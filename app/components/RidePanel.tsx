@@ -54,9 +54,11 @@ export interface RideCandidate {
   alightStopId?: number;
 }
 
-interface RidePanelProps {
+export interface RidePanelProps {
   candidate: RideCandidate | null;
   own: OwnRide | null;
+  /** Whether the guide of a planned journey waits under this card. */
+  hasGuide: boolean;
   now: number;
   onCloseCandidate: () => void;
 }
@@ -114,6 +116,7 @@ const shareNotice: Record<ShareResult, string | null> = {
 export default function RidePanel({
   candidate,
   own,
+  hasGuide,
   now,
   onCloseCandidate,
 }: RidePanelProps) {
@@ -130,6 +133,7 @@ export default function RidePanel({
       <OwnRideCard
         key={own.shareToken}
         own={own}
+        hasGuide={hasGuide}
         now={now}
         notice={notice}
         onNotice={setNotice}
@@ -334,11 +338,13 @@ function StartRideCard({
 
 function OwnRideCard({
   own,
+  hasGuide,
   now,
   notice,
   onNotice,
 }: {
   own: OwnRide;
+  hasGuide: boolean;
   now: number;
   notice: string | null;
   onNotice: (notice: string | null) => void;
@@ -364,6 +370,10 @@ function OwnRideCard({
   const ride = state.kind === "ready" ? state.ride : null;
   const trip = state.kind === "ready" ? state.trip : null;
   const done = state.kind === "missing" || ride?.status === "ended";
+  // Off the bus, the journey guide under this card has the next step.
+  useEffect(() => {
+    if (done && hasGuide) saveOwnRide(null);
+  }, [done, hasGuide]);
   const positionNote = ride ? ridePositionNote(ride, now) : null;
   const push = useWebPush(!done && Boolean(ride?.alightStop));
   const alight = useAlightAlert(ride, alightAlertEnabled && !done, trip, own.shareToken);

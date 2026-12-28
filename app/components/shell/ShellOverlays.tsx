@@ -7,7 +7,7 @@ import type { OwnRide } from "@/lib/transport/rides";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ConnectionBanner, { useConnection } from "../ConnectionBanner";
-import RidePanel, { type RideCandidate } from "../RidePanel";
+import RidePanel, { type RideCandidate, type RidePanelProps } from "../RidePanel";
 import { ServiceAlertBanner } from "../ServiceAlerts";
 import JourneyGuide from "./JourneyGuide";
 import MapLayersMenu from "./MapLayersMenu";
@@ -25,17 +25,8 @@ const JourneyPanel = lazy(loadJourneyPanel);
 const FLOATING_CARD =
   "glass-panel-dense fixed top-[calc(max(1rem,env(safe-area-inset-top))+4.5rem)] left-3 right-3 z-30 rounded-[1.5rem] text-foreground md:left-[472px] md:right-auto md:top-4 md:w-88 md:max-w-[calc(100vw-488px)] lg:left-[512px] lg:max-w-[calc(100vw-528px)]";
 
-function RidePanelWithClock({
-  candidate,
-  own,
-  onCloseCandidate,
-}: {
-  candidate: RideCandidate | null;
-  own: OwnRide | null;
-  onCloseCandidate: () => void;
-}) {
-  const now = useVisibleClock();
-  return <RidePanel candidate={candidate} own={own} now={now} onCloseCandidate={onCloseCandidate} />;
+function RidePanelWithClock(props: Omit<RidePanelProps, "now">) {
+  return <RidePanel {...props} now={useVisibleClock()} />;
 }
 
 function pickingPromptText(target: PickingTarget): string {
@@ -193,6 +184,7 @@ export default function ShellOverlays({
           <RidePanelWithClock
             candidate={rideCandidate}
             own={ownRide}
+            hasGuide={journey !== null}
             onCloseCandidate={onCloseRideCandidate}
           />
         </div>
