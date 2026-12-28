@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
 import { getErrorMessage } from "@/lib/transport/hooks";
 import { getArrivals, localTime, type Arrival } from "@/lib/transport/journeys";
-import { nextBusLabel, upcomingArrivals } from "@/lib/transport/stop-board";
+import { nextBusLabel, ranOut, upcomingArrivals } from "@/lib/transport/stop-board";
 import type { BusStop } from "@/lib/transport/types";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -95,6 +95,7 @@ function ArrivalPanelContent({
 
   const arrivals = upcomingArrivals(query.data?.arrivals ?? [], referenceNow);
   const nextBus = nextBusLabel(query.data?.next, referenceNow, ", ");
+  const outdated = Boolean(query.data && ranOut(query.data, referenceNow));
 
   return (
     <div
@@ -102,7 +103,7 @@ function ArrivalPanelContent({
       role="region"
       aria-label={`Próximas chegadas em ${stop.name}`}
     >
-      {query.isLoading && <ArrivalSkeleton />}
+      {(query.isLoading || (outdated && query.isFetching)) && <ArrivalSkeleton />}
 
       {query.error && (
         <div
@@ -215,9 +216,11 @@ function ArrivalPanelContent({
                 );
               })}
             </ul>
-          ) : (
+          ) : outdated && query.isFetching ? null : (
             <p className="rounded-xl border border-border/70 bg-foreground/[0.04] px-3 py-2.5 text-sm text-foreground/80 dark:bg-white/[0.05]">
-              Nenhuma chegada prevista nas próximas duas horas.
+              {outdated
+                ? "Os ônibus da última consulta já passaram."
+                : "Nenhuma chegada prevista nas próximas duas horas."}
               {nextBus && ` O próximo ônibus é o ${nextBus}.`}
             </p>
           )}

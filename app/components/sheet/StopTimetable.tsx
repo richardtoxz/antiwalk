@@ -60,7 +60,9 @@ export default function StopTimetable({
       summary={
         today.data
           ? remainingDeparturesLabel(stopDepartures(today.data, line).map((departure) => departure.at), now)
-          : "Buscando horários…"
+          : today.isFetching
+            ? "Buscando horários…"
+            : "Horários indisponíveis agora"
       }
       open={open}
       onToggle={() => setOpen(!open)}

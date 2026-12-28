@@ -63,6 +63,11 @@ export function upcomingArrivals(arrivals: readonly Arrival[], now: number): Arr
     .sort((a, b) => Date.parse(a.arrivalAt) - Date.parse(b.arrivalAt) || a.minutes - b.minutes);
 }
 
+/** Every bus of an answer went by since it was asked: it says nothing about the ones to come. */
+export function ranOut({ arrivals, calculatedAt }: ArrivalsResponse, now: number): boolean {
+  return arrivals.length > 0 && now - Date.parse(calculatedAt) > 60_000 && upcomingArrivals(arrivals, now).length === 0;
+}
+
 /** The next departures in one line of text, like "0.110 em 4 min · 0.147 em 12 min". */
 export function nextDeparturesLabel(arrivals: readonly Arrival[], now: number, limit = 3): string {
   return upcomingArrivals(arrivals, now)

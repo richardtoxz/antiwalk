@@ -10,6 +10,7 @@ import {
   nextBusLabel,
   nextDeparturesLabel,
   projectVehiclesOntoStops,
+  ranOut,
   stopsAwayFrom,
   walkingMinutesFromMeters,
 } from "../lib/transport/stop-board.ts";
@@ -39,6 +40,21 @@ test("nextDeparturesLabel lists the soonest arrivals and drops past ones and old
   const [bus] = arrivals;
   assert.match(nextBusLabel({ ...bus, arrivalAt: new Date(now + 60_000).toISOString() }, now), / às \d\d:\d\d$/);
   assert.equal(nextBusLabel({ ...bus, arrivalAt: new Date(now - 60_000).toISOString() }, now), "", "já passou");
+});
+
+test("ranOut tells an old answer whose buses all passed from a stop with no buses", () => {
+  const now = Date.parse("2026-12-28T11:00:00Z");
+  const answer = (askedAgo: number, ...inMinutes: number[]) => ({
+    realtimeStatus: "available", notice: "", calculatedAt: new Date(now - askedAgo * 60_000).toISOString(),
+    arrivals: inMinutes.map((minutes) => ({
+      line: "0.110", routeId: 1, tripId: 2, headsign: "", source: "scheduled" as const, minutes,
+      arrivalAt: new Date(now + minutes * 60_000).toISOString(),
+    })),
+  });
+  assert.equal(ranOut(answer(9, -8, -5), now), true, "celular desbloqueado nove minutos depois");
+  assert.equal(ranOut(answer(9, -8, 3), now), false, "ainda falta um ônibus");
+  assert.equal(ranOut(answer(9), now), false, "a parada já não tinha ônibus");
+  assert.equal(ranOut(answer(0.5, -1), now), false, "a consulta é de agora");
 });
 
 function installMockBrowserStorage({ throwOnSet = false, throwOnGet = false } = {}) {

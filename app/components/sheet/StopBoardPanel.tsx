@@ -20,6 +20,7 @@ import {
   getStopInfrastructure,
   minutesUntil,
   nextBusLabel,
+  ranOut,
   stopBoardQueryKey,
   stopInfrastructureLabel,
   upcomingArrivals,
@@ -152,6 +153,8 @@ export default function StopBoardPanel({
   );
 
   const nextBus = nextBusLabel(query.data?.next, referenceNow, ", ");
+  const outdated = Boolean(query.data && ranOut(query.data, referenceNow));
+  const isLoading = query.isLoading || (outdated && query.isFetching);
 
   const availableLines = useMemo(
     () => [...new Set(arrivals.map((a) => a.line.trim()).filter(Boolean))],
@@ -326,7 +329,7 @@ export default function StopBoardPanel({
 
       <BoardingAlerts key={stop.stopId} stopId={stop.stopId} stopName={stop.name} arrivals={filteredArrivals} now={now} />
 
-      {query.isLoading && <StopBoardSkeleton />}
+      {isLoading && <StopBoardSkeleton />}
 
       {query.error && (
         <div
@@ -348,7 +351,7 @@ export default function StopBoardPanel({
         </div>
       )}
 
-      {query.data && !query.isLoading && (
+      {query.data && !isLoading && (
         <div className="mt-3.5 space-y-3">
           {query.data.realtimeStatus !== "available" && (
             <p className="text-xs font-medium text-amber-900 dark:text-amber-300">
@@ -518,11 +521,15 @@ export default function StopBoardPanel({
             </div>
           ) : (
             <div className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
-              <p className="font-semibold text-foreground">Nenhuma chegada prevista agora</p>
+              <p className="font-semibold text-foreground">
+                {outdated ? "Os ônibus da última consulta já passaram" : "Nenhuma chegada prevista agora"}
+              </p>
               <p className="mt-1 text-xs leading-relaxed text-foreground/75">
-                {nextBus
-                  ? `O próximo ônibus é o ${nextBus}.`
-                  : "Não encontramos chegadas previstas nas próximas duas horas para este ponto."}
+                {outdated
+                  ? "Sem uma resposta nova, veja os horários do dia abaixo."
+                  : nextBus
+                    ? `O próximo ônibus é o ${nextBus}.`
+                    : "Não encontramos chegadas previstas nas próximas duas horas para este ponto."}
               </p>
               {stop.lines && stop.lines.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Linhas conhecidas neste ponto">
