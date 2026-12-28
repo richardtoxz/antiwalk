@@ -10,6 +10,7 @@ import {
 } from "../lib/transport/quality.ts";
 import {
   METRO_STATIONS_MAP,
+  getMetroStationsGeoJSON,
   getMetroTrainsGeoJSON,
   normalizeMetroRealtime,
   parseActiveTrains,
@@ -73,6 +74,12 @@ test("o trem do metrô mostra para onde vai agora, não a viagem seguinte", () =
   assert.deepEqual(route("CLA", "2", "R", "S"), ["Ceilândia", "Central"]);
   assert.deepEqual(route("CLA", "4", "R", "C"), ["Samambaia", "Central"]);
   assert.deepEqual(route("SAM", "4", "R", "C"), ["Samambaia", "Central"]);
+});
+
+test("o mapa só mostra as estações abertas, porque as em construção não têm tela para abrir", () => {
+  const codes = getMetroStationsGeoJSON().features.map((station) => station.properties?.code);
+  assert.equal(codes.length, 27);
+  assert.ok(!codes.includes("104") && !codes.includes("ONO"));
 });
 
 test("mensagens reais de plataformas do metrô são normalizadas antes de desenhar trens", () => {

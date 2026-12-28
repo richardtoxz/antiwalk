@@ -34,6 +34,7 @@ export function useMetroRealtime({
   const [wsMode, setWsMode] = useState<MetroRealtimeMode>("probing");
 
   const watchdogRef = useRef<number | null>(null);
+  const readingsRef = useRef("");
   const activeTargetRef = useRef<{ stationCode: string | null; platform: string | null }>({
     stationCode: selectedStationCode,
     platform: effectivePlatform,
@@ -79,6 +80,10 @@ export function useMetroRealtime({
 
       const data = (payload as { data?: unknown } | null)?.data;
       if (Array.isArray(data)) {
+        // Everybody gets the same readings again whenever somebody else opens the app.
+        const readings = data.map((reading) => reading?.fetchedAt).join();
+        if (readings === readingsRef.current) return;
+        readingsRef.current = readings;
         setWsMetroTrains(normalizeMetroRealtime(data));
       }
 
@@ -96,6 +101,11 @@ export function useMetroRealtime({
       transportSocketClient.unsubscribe("metro:trains", handleMetroTrains);
       clearWatchdog();
     };
+  }, [visible, queryClient]);
+
+  // Left open in the background, the app can come back on another day, when the metro has other hours.
+  useEffect(() => {
+    if (visible) void queryClient.refetchQueries({ queryKey: transportQueryKeys.metro.schedule(), stale: true });
   }, [visible, queryClient]);
 
   // Global HTTP fallback when WebSocket is disconnected (or silent past watchdog) and tab is visible.

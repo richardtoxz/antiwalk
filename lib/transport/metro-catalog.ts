@@ -772,13 +772,11 @@ export function getMetroLinesGeoJSON(): GeoJSON.FeatureCollection<GeoJSON.LineSt
   };
 }
 
-/**
- * Generates GeoJSON FeatureCollection for the Metrô-DF Stations.
- */
+/** The stations open to passengers. The ones under construction have no platforms, and the API does not know them. */
 export function getMetroStationsGeoJSON(): GeoJSON.FeatureCollection<GeoJSON.Point> {
   return {
     type: "FeatureCollection",
-    features: METRO_STATIONS.map((station) => ({
+    features: METRO_STATIONS.filter((station) => Object.keys(station.platforms).length > 0).map((station) => ({
       type: "Feature",
       id: station.id,
       geometry: {
