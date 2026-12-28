@@ -23,6 +23,7 @@ import type { BusRouteDetailsResponse, BusVehicle, SearchSelection } from "@/lib
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
+import ServiceAlertsSection from "./ServiceAlertsSection";
 import { useTransientStatus } from "./useTransientStatus";
 
 const HEX_COLOR_RE = /^#?([0-9a-f]{6})$/i;
@@ -396,6 +397,8 @@ export default function BusLineDetailView({
           <span>{actionStatus}</span>
         </p>
       )}
+
+      <ServiceAlertsSection line={focusedLine} routeId={currentRouteData?.route.routeId} />
 
       {currentRouteData && currentRouteData.directions.length > 1 && (
         <div className="glass-card mt-3 rounded-[1.25rem] p-2.5" role="group" aria-label="Sentido da linha">

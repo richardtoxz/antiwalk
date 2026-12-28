@@ -13,6 +13,7 @@ import type {
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import { formatMetroOperation } from "../SettingsPanel";
+import ServiceAlertsSection from "./ServiceAlertsSection";
 import { useTransientStatus } from "./useTransientStatus";
 
 function getRealtimeModeLabel(mode: MetroRealtimeMode): string {
@@ -217,6 +218,8 @@ export default function MetroStationDetailView({
           <span>{actionStatus}</span>
         </p>
       )}
+
+      <ServiceAlertsSection stationCode={selectedStationCode} stationName={selectedStation?.nome} />
 
       {platforms.length > 0 && (
         <div className="glass-card mt-3.5 rounded-[1.25rem] p-3" role="group" aria-label="Escolha o sentido da plataforma">

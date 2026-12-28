@@ -29,6 +29,9 @@ export const transportQueryKeys = {
     around: (key: readonly [string, string] | null, kindsKey?: string) =>
       ["nearby", key, kindsKey ?? "bus,metro"] as const,
   },
+  alerts: {
+    all: () => ["alerts", "all"] as const,
+  },
   mobility: {
     all: ["mobility"] as const,
     bikeStations: (filter?: string) =>

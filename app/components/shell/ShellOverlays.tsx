@@ -17,6 +17,7 @@ import ConnectionBanner, { useConnection } from "../ConnectionBanner";
 import RidePanel, { type RideCandidate } from "../RidePanel";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 import MapLayersMenu from "./MapLayersMenu";
+import ServiceAlertBanner from "./ServiceAlertBanner";
 import type {
   BikeStationFilter,
   MobilityLayerKey,
@@ -143,6 +144,18 @@ export default function ShellOverlays({
           <ConnectionBanner className="mb-0" />
         </aside>
       )}
+
+      <ServiceAlertBanner
+        isOpenExplore={isOpenExplore}
+        hidden={
+          plannerOpen ||
+          Boolean(picking) ||
+          disconnected ||
+          Boolean(rideCandidate) ||
+          Boolean(ownRide) ||
+          Boolean(journey)
+        }
+      />
 
       <MapLayersMenu
         layers={mobilityLayers}
