@@ -39,7 +39,8 @@ export default function QueryProvider({ children }: { children: ReactNode }) {
             refetchOnWindowFocus: false,
             // Much of what is asked for is on the device. Without internet a request has to run, and fail, not wait.
             networkMode: "always",
-            refetchOnReconnect: true,
+            // The connection monitor refreshes everything once the API answers; on the "online" event it would come twice.
+            refetchOnReconnect: false,
           },
           mutations: { networkMode: "always" },
         },
