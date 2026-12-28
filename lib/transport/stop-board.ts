@@ -173,6 +173,7 @@ type ProjectableVehicle = Pick<
   | "delaySeconds"
   | "wheelchairAccessible"
   | "crowding"
+  | "seq"
 >;
 
 function extractDelayMinutes(
@@ -202,7 +203,8 @@ export function projectVehiclesOntoStops(
   }
 
   const projectedStops: { stopIndex: number; along: number }[] = [];
-  let previousAlong: number | undefined;
+  // On a loop the first stop is also where the line ends.
+  let previousAlong = 0;
   for (let i = 0; i < stops.length; i++) {
     const stop = stops[i];
     if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) continue;
@@ -211,8 +213,7 @@ export function projectVehiclesOntoStops(
       previousAlong,
     });
     if (!snap) continue;
-    const along =
-      previousAlong !== undefined ? Math.max(previousAlong, snap.along) : snap.along;
+    const along = Math.max(previousAlong, snap.along);
     previousAlong = along;
     projectedStops.push({ stopIndex: i, along });
   }
@@ -225,8 +226,10 @@ export function projectVehiclesOntoStops(
     const quality = positionQuality(vehicle, now);
     if (quality === "expired") continue;
 
+    const { seq } = vehicle; // The next stop, counted from 1.
     const snap = snapToRoute(routeLine, [vehicle.lng, vehicle.lat], {
       maxMeters: VEHICLE_SNAP_MAX_METERS,
+      previousAlong: seq == null ? undefined : (projectedStops.findLast((stop) => stop.stopIndex < seq - 1)?.along ?? 0),
     });
     if (!snap) continue;
 

@@ -268,6 +268,14 @@ test("projectVehiclesOntoStops preserves forward stop order on a circular loop r
   assert.equal(projected[0].afterStopIndex, 1);
   assert.equal(projected[0].nextStopIndex, 2);
   assert.equal(stopsAwayFrom(projected[0], 2), 0);
+
+  // The first stop is nearer the end of the drawn line, and buses leave and arrive by the same street.
+  const near = [{ ...terminal, lat: -15.8, lng: -47.7999 }, stops[1], terminal];
+  const buses = [1, 3].map((seq) => ({ vehicleId: `SEQ-${seq}`, seq, lat: -15.8, lng: -47.7999, observedAt: freshAt }));
+  assert.deepEqual(
+    projectVehiclesOntoStops([{ ...buses[0], seq: 2 }, buses[1]], near, loop, now).map((bus) => [bus.vehicleId, bus.nextStopIndex]),
+    [["SEQ-1", 1], ["SEQ-3", 2]],
+  );
 });
 
 test("analyzeLineHeadway distinguishes bus bunching from regular fleet headway", () => {

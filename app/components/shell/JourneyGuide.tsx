@@ -16,6 +16,7 @@ import {
   journeyStopsToWatch,
   nextBusNote,
   otherLinesNote,
+  ownArrival,
   watchedStop,
   type JourneyMoment,
   type WatchedStop,
@@ -29,7 +30,6 @@ import BoardingAlerts from "../sheet/BoardingAlerts";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 
 const LIVE_REFRESH_MS = 60_000;
-const SAME_TRIP_MS = 30 * 60_000;
 // How long the server keeps a boarding alert.
 const BOARDING_ALERT_MS = 60 * 60_000;
 const MODE_ICONS = { walk: Footprints, bike: Bike, bus: Bus, metro: TrainFront };
@@ -51,14 +51,9 @@ function useLiveArrivals(journey: JourneyOption, now: number) {
       retry: false,
     })),
   });
-  return ({ tripId, stopId, scheduledAt }: WatchedStop) => {
-    const index = watched.findIndex((stop) => stop.tripId === tripId && stop.stopId === stopId);
-    return (results[index]?.data?.arrivals ?? [])
-      .filter((arrival) => arrival.source === "realtime")
-      .map((arrival) => ({ at: Date.parse(arrival.arrivalAt), vehicleId: arrival.vehicleId }))
-      .filter(({ at }) => Math.abs(at - scheduledAt) < SAME_TRIP_MS)
-      .sort((a, b) => Math.abs(a.at - scheduledAt) - Math.abs(b.at - scheduledAt))
-      .at(0);
+  return (stop: WatchedStop) => {
+    const index = watched.findIndex(({ tripId, stopId }) => tripId === stop.tripId && stopId === stop.stopId);
+    return ownArrival(results[index]?.data?.arrivals ?? [], stop);
   };
 }
 
@@ -142,7 +137,10 @@ export default function JourneyGuide({
   const currentRow = useRef<HTMLLIElement>(null);
   const { message, announce } = useTransientStatus();
   const liveArrival = useLiveArrivals(journey, now);
-  const moments = journeyMoments(journey, (stop) => liveArrival(stop)?.at ?? null);
+  const moments = journeyMoments(journey, (stop) => {
+    const arrival = liveArrival(stop);
+    return arrival ? Date.parse(arrival.arrivalAt) : null;
+  });
   const index = moments.findIndex((moment) => moment.until > now);
   const current = moments[index];
   const next = current && moments[index + 1];

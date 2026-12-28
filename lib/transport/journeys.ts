@@ -98,6 +98,8 @@ export interface JourneyLeg {
   to: Place & { estimated?: boolean };
   departureAt: string;
   arrivalAt: string;
+  /** When its bus leaves the first stop by the timetable. On a loop, one trip has many buses and this tells them apart. */
+  startsAt?: string;
   source: "scheduled" | "realtime" | "estimated";
   headsign?: string;
   distanceMeters?: number;
@@ -173,6 +175,7 @@ export interface Arrival {
   headsign: string;
   source: "realtime" | "scheduled";
   arrivalAt: string;
+  startsAt?: string;
   minutes: number;
   vehicleId?: string | number;
   observedAt?: string;

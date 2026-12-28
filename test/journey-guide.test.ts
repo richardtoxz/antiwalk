@@ -7,8 +7,8 @@ import {
 } from "../app/components/shell/useTransitSelection.ts";
 import type { LinkTarget } from "../lib/navigation/share-link.ts";
 import { getOptionTravelMinutes } from "../lib/navigation/journey-fare.ts";
-import { busToLeaveFor, journeyMoments, journeyStopsToWatch, nextBusNote, otherLinesNote } from "../lib/navigation/journey-guide.ts";
-import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
+import { busToLeaveFor, journeyMoments, journeyStopsToWatch, nextBusNote, otherLinesNote, ownArrival, watchedStop } from "../lib/navigation/journey-guide.ts";
+import type { Arrival, JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
 const at = (time: string) => `2026-12-28T${time}:00.000-03:00`;
 const ms = (time: string) => Date.parse(at(time));
@@ -157,4 +157,16 @@ test("o atalho do ícone planeja até o lugar salvo ou pede para salvar, sem per
   const planning = hydrate(home);
   assert.deepEqual([planning.plannerOpen, planning.destination, planning.autoPlanKey, planning.journey], [true, home, 1, journey]);
   assert.deepEqual([hydrate(null).plannerOpen, hydrate(null).activeTab], [false, "saved"]);
+});
+
+test("numa linha circular, o ao vivo é do ônibus da viagem e não do que passa antes dele", () => {
+  const live = (startsAt: string, arrivalAt: string, vehicleId: string): Arrival => ({
+    line: "0.110", routeId: 1, tripId: 2, headsign: "", minutes: 0, source: "realtime", vehicleId, startsAt: at(startsAt), arrivalAt: at(arrivalAt),
+  });
+  const arrivals = [live("08:00", "08:09", "antes"), live("08:04", "08:15", "o dela"), live("08:08", "08:17", "depois")];
+  const bus = leg("bus", "Parada", "Central", "08:10", "08:30", { line: "0.110", routeId: 1, tripId: 2, startsAt: at("08:04") });
+  const own = (ride: JourneyLeg) => ownArrival(arrivals, watchedStop(ride, "from")!)?.vehicleId;
+  assert.equal(own(bus), "o dela");
+  assert.equal(own({ ...bus, startsAt: at("08:12") }), undefined, "sem GPS do ônibus dela, vale o horário");
+  assert.equal(own({ ...bus, startsAt: undefined }), "antes", "viagem guardada antes de o servidor dizer");
 });

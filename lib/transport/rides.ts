@@ -274,7 +274,7 @@ export function subscribeOwnRide(notify: () => void) {
 
 /**
  * Stops still ahead of the bus on the line it runs ([lng, lat]), in trip order. Stops are
- * placed walking forward, so the last stop of a loop is not taken for its first. When the
+ * placed walking forward, so neither end of a loop is taken for the other. When the
  * bus is off the line every stop is offered and the server decides.
  */
 export function stopsAhead(
@@ -285,7 +285,7 @@ export function stopsAhead(
   const busAt = snapToRoute(line, bus, { maxMeters: 100 });
   if (!busAt) return stops;
   const ahead: RideStop[] = [];
-  let previous: number | undefined;
+  let previous = 0;
   for (const stop of stops) {
     const at = snapToRoute(line, [stop.lng, stop.lat], {
       maxMeters: 80,
