@@ -75,7 +75,6 @@ export const DEFAULT_MOBILITY_LAYERS: MobilityLayersState = {
 
 const STATIC_STALE_TIME_MS = 60 * 60 * 1000;
 const BIKE_REFETCH_INTERVAL_MS = 30_000;
-const POPUP_TOP_MARGIN = 92;
 
 const INTERACTIVE_MOBILITY_LAYERS = [
   BIKE_STATIONS_LAYER_ID,
@@ -693,11 +692,6 @@ export function useMobilityMapLayers({
         }
       });
       latestRef.current.openManagedPopup(mapInstance, popup, "mobility");
-
-      const top = popup.getElement()?.getBoundingClientRect().top;
-      if (top !== undefined && top < POPUP_TOP_MARGIN) {
-        mapInstance.panBy([0, top - POPUP_TOP_MARGIN], { duration: 300 });
-      }
     };
 
     const handleBikeStationClick = (e: maplibregl.MapLayerMouseEvent) => {

@@ -40,7 +40,6 @@ const STOPS_EDGE_LAYER_ID = "bus-stops-edge-layer";
 /** Zoom from which every stop of the open line is drawn. */
 const STOPS_MIN_ZOOM = 14;
 // Below the search bar, which floats over the top of the map.
-const POPUP_TOP_MARGIN = 92;
 
 const JOURNEY_SOURCE_ID = "journey-source";
 const JOURNEY_LAYER_ID = "journey-layer";
@@ -295,8 +294,18 @@ export function useMapLayers({
           activePopupRef.current = null;
         }
       });
+
+      // The sheet and the search bar cover part of the map: bring the popup into what is left.
+      const box = popup.getElement()?.getBoundingClientRect();
+      if (!box) return;
+      const pad = visibleMapPadding(false, shellRef.current);
+      const right = window.innerWidth - pad.right;
+      const bottom = window.innerHeight - pad.bottom;
+      const x = box.right > right ? box.right - right : Math.min(0, box.left - pad.left);
+      const y = box.bottom > bottom ? box.bottom - bottom : Math.min(0, box.top - pad.top);
+      if (x || y) map.panBy([x, y], { duration: 300 });
     },
-    [],
+    [shellRef],
   );
 
   const closePopupByKind = useCallback((kind: ManagedPopupKind) => {
@@ -792,15 +801,11 @@ export function useMapLayers({
       );
       if (!vehicle) return;
 
-      const popup = new maplibregl.Popup()
+      const popup = new maplibregl.Popup({ maxWidth: "300px" })
         .setLngLat(e.lngLat)
         .setHTML(vehiclePopup(vehicle, now, { canStartRide: canStartRideRef.current }));
       openManagedPopup(mapInstance, popup, "bus", key);
 
-      const top = popup.getElement()?.getBoundingClientRect().top;
-      if (top !== undefined && top < POPUP_TOP_MARGIN) {
-        mapInstance.panBy([0, top - POPUP_TOP_MARGIN], { duration: 300 });
-      }
       popup.getElement()?.addEventListener("click", (event) => {
         if (!(event.target instanceof Element) || !event.target.closest(`[${START_RIDE_ATTRIBUTE}]`)) return;
         onOpenRideCandidateRef.current(key);
@@ -822,7 +827,7 @@ export function useMapLayers({
             ? `<span class="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground dark:bg-white/12">Chega em ${escapeHtml(minutes)} min</span>`
             : `<span class="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-[11px] font-medium text-foreground/75 dark:bg-white/12">Previsão indisponível</span>`;
 
-      const popup = new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(`
+      const popup = new maplibregl.Popup({ closeButton: false, maxWidth: "300px" }).setLngLat(e.lngLat).setHTML(`
         <div class="min-w-[216px] max-w-[260px] p-1 text-foreground">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-sm font-bold leading-tight tabular-nums">Trem ${escapeHtml(id)}</div>
