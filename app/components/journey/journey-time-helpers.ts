@@ -31,6 +31,21 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
+/** A time with its day when it is not today, in Brasília: "amanhã às 04:27". */
+export function timeWithDay(timestamp: string, nowMs: number): string {
+  // Brasília has been at UTC-3 all year since 2019.
+  const local = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString();
+  const moment = local(Date.parse(timestamp));
+  const date = moment.slice(0, 10);
+  const day =
+    date === local(nowMs).slice(0, 10)
+      ? ""
+      : date === local(nowMs + 86_400_000).slice(0, 10)
+        ? "amanhã "
+        : `${date.slice(8)}/${date.slice(5, 7)} `;
+  return `${day}às ${moment.slice(11, 16)}`;
+}
+
 export function toLocalDateTimeValue(ms: number): string {
   const date = new Date(ms);
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;

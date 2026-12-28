@@ -122,6 +122,7 @@ A resposta de `POST /journeys` retorna:
 
 - `options`: lista de rotas com `id`, `departureAt?`, `arrivalAt`, `durationMinutes`, `transfers`, `walkMeters`, `bikeMeters?`, `baseFare`, `fareDetails?` (`currency`, `payment: "mobilidade"`, `estimated`, `fullFare`, `savings`, `freeBoardings`, `integrated`, `transfers[].{ integrated, area }`, `bikeRentalExcluded`), `tightConnection` e `legs` (`mode: "walk" | "bus" | "metro" | "bike"`, `source: "scheduled" | "realtime" | "estimated"`, `provider?`, `bikeRoute?`, `fare?`, `wheelchairAccessible?`, `path`, etc.).
 - Metadados: `departureAt` (`string | null`), `arriveBy?` (`string | null`), `metroAvailable`, `metroSource?` (`"realtime" | "estimated" | "unavailable"`), `bikeStatus?`, `areaStatus?`, `walkingStatus?`, `pagination?` (`{ earlier, later }`), `coverage`, `calculatedAt` e `notices`.
+- `hint?`: só em busca sem opções (`null` nas demais). Diz o que mudar para achar rota: `maxWalkMeters` (andar mais) e `departureAt` (quando sai a próxima viagem, em até 24 horas).
 
 ## Viagem compartilhada e notificações Web Push
 

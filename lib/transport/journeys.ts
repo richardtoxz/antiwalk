@@ -134,6 +134,8 @@ export interface JourneyPagination {
 
 export interface JourneyResponse {
   options: JourneyOption[];
+  /** What to change in a search with no options: walk more, or leave with the next journey. */
+  hint?: { maxWalkMeters?: number; departureAt?: string } | null;
   coverage: NetworkCoverage;
   notices: string[];
   metroAvailable: boolean;

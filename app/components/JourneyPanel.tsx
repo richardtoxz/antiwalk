@@ -23,6 +23,7 @@ import { TURNSTILE_ENABLED } from "./TurnstileWidget";
 import type { JourneyTimeMode } from "./journey/DepartureTimePicker";
 import JourneyForm from "./journey/JourneyForm";
 import JourneyOptionCard from "./journey/JourneyOptionCard";
+import { timeWithDay } from "./journey/journey-time-helpers";
 import {
   computeJourneyBadges,
   sortJourneyOptions,
@@ -38,6 +39,9 @@ const SORT_OPTIONS: readonly { value: JourneySortMode; label: string }[] = [
 
 const CARD_SURFACE =
   "glass-card border-foreground/15 shadow-sm [@media(prefers-reduced-transparency:reduce)]:bg-card";
+
+const HINT_BUTTON =
+  "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/20 bg-background/75 px-3.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
@@ -654,11 +658,11 @@ export default function JourneyPanel({
     lastSubmitted.includeBike === effectiveIncludeBike;
 
   const isLoading = journeyMutation.isPending || autoLocating;
-  const canPaginate =
-    temporalPlanning &&
+  const canSearch =
     Boolean(origin && destination) &&
     !isLoading &&
     (!TURNSTILE_ENABLED || Boolean(turnstileToken));
+  const canPaginate = temporalPlanning && canSearch;
   const earlierCursor = temporalPlanning
     ? (journeyData?.pagination?.earlier ?? null)
     : null;
@@ -687,6 +691,28 @@ export default function JourneyPanel({
       includeBike: effectiveIncludeBike,
       temporalPlanning,
       page: cursor,
+    });
+  };
+
+  // Follows the hint of a search with no routes. Leaves some minutes to spare in case the measured walk is longer.
+  const hint = journeyData?.hint;
+  const handleFollowHint = (walk: number, leaveAt: string | null) => {
+    if (!origin || !destination || !canSearch) return;
+    const nextMode = leaveAt ? "depart" : effectiveTimeMode;
+    const nextTime = leaveAt
+      ? new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString()
+      : effectiveTargetTime;
+    handleMaxWalkChange(walk);
+    handleTimeChange(nextMode, nextTime);
+    submitJourneys({
+      origin,
+      destination,
+      walk,
+      token: turnstileToken || undefined,
+      timeMode: nextMode,
+      targetTime: nextTime,
+      includeBike: effectiveIncludeBike,
+      temporalPlanning,
     });
   };
 
@@ -917,17 +943,49 @@ export default function JourneyPanel({
                       type="button"
                       disabled={!canPaginate}
                       onClick={() => handleRequestPage(null)}
-                      className="glass-interactive mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/20 bg-background/75 px-3.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className={cn(HINT_BUTTON, "mt-3")}
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden />
                       <span>Voltar ao horário escolhido</span>
                     </button>
                   </>
                 ) : (
-                  <p>
-                    Nenhuma opção encontrada com esse limite de caminhada. Tente
-                    aumentar a caminhada máxima acima ou escolher outra parada.
-                  </p>
+                  <>
+                    <p>
+                      Nenhuma rota{" "}
+                      {effectiveTimeMode === "arrive"
+                        ? "chega até esse horário"
+                        : "sai nesse horário"}{" "}
+                      com até {maxWalk.toLocaleString("pt-BR")} m de caminhada.{" "}
+                      {hint?.departureAt
+                        ? `A próxima sai ${timeWithDay(hint.departureAt, Date.parse(journeyData.calculatedAt))}.`
+                        : !hint && "Tente outro horário ou outra parada."}
+                    </p>
+                    {hint && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {hint.departureAt && (
+                          <button
+                            type="button"
+                            disabled={!canSearch}
+                            onClick={() => handleFollowHint(maxWalk, hint.departureAt!)}
+                            className={HINT_BUTTON}
+                          >
+                            Ver rotas das {localTime(hint.departureAt)}
+                          </button>
+                        )}
+                        {hint.maxWalkMeters && (
+                          <button
+                            type="button"
+                            disabled={!canSearch}
+                            onClick={() => handleFollowHint(hint.maxWalkMeters!, null)}
+                            className={HINT_BUTTON}
+                          >
+                            Andar até {(hint.maxWalkMeters / 1000).toLocaleString("pt-BR")} km
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}
