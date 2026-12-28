@@ -817,22 +817,26 @@ export default function JourneyPanel({
         />
 
         <div ref={resultsRef} className="scroll-mt-1" />
+        {/* Always here, because screen readers miss a status that arrives with its text. */}
+        <p role="status" className="sr-only">
+          {isLoading
+            ? autoLocating
+              ? "Localizando sua origem…"
+              : "Buscando rotas…"
+            : isCurrentSubmission && journeyData
+              ? rawOptions.length === 0
+                ? "Nenhuma rota encontrada"
+                : rawOptions.length === 1
+                  ? "1 rota encontrada"
+                  : `${rawOptions.length} rotas encontradas`
+              : ""}
+        </p>
         {isLoading && (
-          <div
-            role="status"
-            aria-label="Buscando melhores rotas"
-            className="mt-4 space-y-3"
-          >
-            <span className="sr-only">
-              {autoLocating
-                ? "Localizando sua origem…"
-                : "Buscando rotas…"}
-            </span>
+          <div className="mt-4 space-y-3" aria-hidden="true">
             {[0, 1].map((idx) => (
               <div
                 key={idx}
                 className={cn(CARD_SURFACE, "space-y-3 rounded-[1.25rem] p-4")}
-                aria-hidden="true"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="skeleton-shimmer h-6 w-24 rounded-lg" />
@@ -872,7 +876,6 @@ export default function JourneyPanel({
             role="region"
             aria-label="Rotas encontradas"
             tabIndex={-1}
-            aria-live="polite"
             className="mt-4 scroll-mt-3 focus:outline-none"
           >
             {now > 0 && now - Date.parse(journeyData.calculatedAt) > 60_000 && (
