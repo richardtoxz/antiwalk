@@ -11,6 +11,7 @@ import {
   getOptionDepartureAt,
   getOptionTravelMinutes,
   getTransferForLegIndex,
+  minutesBetween,
   summarizeJourneyFare,
   type JourneyFareSummary,
 } from "../../../lib/navigation/journey-fare.ts";
@@ -187,12 +188,12 @@ export function getLegStopsCount(leg: JourneyLeg): number | null {
   return null;
 }
 
-/** Leg duration in minutes (minimum 1 when rounded for display, or raw float weight for bar sizing). */
+/** Leg duration in minutes, at least 1, as the times shown beside it say. */
 export function getLegDurationMinutes(leg: JourneyLeg): number {
   const start = Date.parse(leg.departureAt);
   const end = Date.parse(leg.arrivalAt);
   if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
-    return Math.max(1, Math.round((end - start) / 60_000));
+    return Math.max(1, minutesBetween(start, end));
   }
   if (
     leg.mode === "walk" &&

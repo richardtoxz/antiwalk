@@ -308,3 +308,11 @@ test("formatting helpers produce clean Portuguese labels", () => {
   assert.equal(formatFareBRL(5.5), "R$ 5,50");
   assert.equal(formatFareBRL(null), null);
 });
+
+test("os minutos de cada trecho batem com os horários mostrados ao lado", () => {
+  const ride = (departure: string, arrival: string) =>
+    computeLegProportions(option("r", { legs: [leg("bus", `2026-12-28T${departure}.000Z`, `2026-12-28T${arrival}.000Z`)] }))[0].durationMinutes;
+  assert.equal(ride("10:44:00", "10:45:36"), 1, "das 07:44 às 07:45");
+  assert.equal(ride("10:44:50", "10:46:10"), 2, "das 07:44 às 07:46");
+  assert.equal(ride("10:44:05", "10:44:50"), 1, "nunca zero");
+});
