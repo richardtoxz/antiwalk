@@ -246,8 +246,8 @@ test("push shows one persistent notification without a window and handles malfor
     showNotification: async (title, options) => { shown.push({ title, ...options }); },
   });
   const payload = { title: "Desça na próxima parada!", body: "0.110 · Quadra 5", tag: "alight-abc" };
-  await sb.dispatchLifecycle("push", { data: { json: () => payload } });
-  assert.deepEqual(shown, [{ ...payload, icon: "/icon-192x192.png" }]);
+  await sb.dispatchLifecycle("push", { data: { json: () => ({ ...payload, url: "/?linha=0.110" }) } });
+  assert.deepEqual(structuredClone(shown), [{ ...payload, icon: "/icon-192x192.png", data: { url: "/?linha=0.110" } }]);
   await sb.dispatchLifecycle("push", { data: { json: () => JSON.parse("{") } });
   assert.equal(shown[1].title, "Antiwalk");
   assert.equal(shown.length, 2);
@@ -311,7 +311,7 @@ test("boarding push still notifies open windows if IndexedDB transaction throws 
   assert.deepEqual(messages, [{ type: "boarding-alert-fired", id }]);
 });
 
-test("notification click focuses the app or opens its root, never a payload URL", async () => {
+test("notification click focuses the app or opens the line of the push, never another address", async () => {
   const calls: string[] = [];
   const windows = [{ url: `${ORIGIN}/?linha=0.110`, focus: async () => calls.push("focus") }];
   const sb = createSwSandbox({ windows, openWindow: async (url) => { calls.push(url); } });
@@ -319,7 +319,9 @@ test("notification click focuses the app or opens its root, never a payload URL"
   await sb.dispatchLifecycle("notificationclick", { notification });
   windows.length = 0;
   await sb.dispatchLifecycle("notificationclick", { notification });
-  assert.deepEqual(calls, ["close", "focus", "close", "/"]);
+  notification.data.url = "/?linha=0.110&sentido=1";
+  await sb.dispatchLifecycle("notificationclick", { notification });
+  assert.deepEqual(calls, ["close", "focus", "close", "/", "close", "/?linha=0.110&sentido=1"]);
 });
 
 test("install precaches shell and static assets into separated v5 caches", async () => {

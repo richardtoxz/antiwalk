@@ -177,6 +177,7 @@ self.addEventListener('push', event => {
     body: typeof data?.body === 'string' ? data.body : 'Abra o app para acompanhar seu ônibus.',
     tag: typeof data?.tag === 'string' ? data.tag : undefined,
     icon: '/icon-192x192.png',
+    data: { url: data?.url },
   }));
   const boarding = typeof data?.tag === 'string' && /^board-([\w-]{22})$/.exec(data.tag);
   if (boarding) event.waitUntil(finishBoardingAlert(boarding[1]));
@@ -190,7 +191,9 @@ self.addEventListener('notificationclick', event => {
       const url = new URL(client.url);
       return url.origin === self.location.origin && url.pathname === '/';
     });
-    return app ? app.focus() : self.clients.openWindow('/');
+    // Only a query of this same page: a push never opens another address.
+    const url = event.notification.data?.url;
+    return app ? app.focus() : self.clients.openWindow(typeof url === 'string' && url.startsWith('/?') ? url : '/');
   })());
 });
 
