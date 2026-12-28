@@ -38,6 +38,14 @@ const swScript = `
       }).catch(function() {});
       return;
     }
+    // On the first visit files load before the worker takes over: ask again once the page settles, so it saves them.
+    navigator.serviceWorker.addEventListener('controllerchange', function() {
+      setTimeout(function() {
+        performance.getEntriesByType('resource').forEach(function(entry) {
+          if (entry.name.indexOf(location.origin + '/_next/static/') === 0) fetch(entry.name).catch(function() {});
+        });
+      }, 5000);
+    });
     navigator.serviceWorker.register('/sw.js').catch(function() {});
   };
   if (document.readyState !== 'loading') {

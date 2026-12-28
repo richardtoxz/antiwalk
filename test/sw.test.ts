@@ -328,6 +328,11 @@ test("install precaches shell and static assets into separated v5 caches", async
       const url = normalizeKey(req);
       // Simulate missing favicon.ico; install must still complete and cache the rest.
       if (url.endsWith("/favicon.ico")) return makeResponse("not found", { status: 404 });
+      if (url === `${ORIGIN}/`) {
+        return makeResponse(`<link href="/_next/static/css/a.css"/><script src="/_next/static/chunks/b.js"></script>
+          <script>"static/chunks/x.js",\\"/_next/static/chunks/b.js\\"</script><script src="/_next/static/chunks/gone.js"></script>`);
+      }
+      if (url.endsWith("/gone.js")) return makeResponse("not found", { status: 404 });
       return makeResponse(`asset:${url}`, { status: 200 });
     },
   });
@@ -335,6 +340,9 @@ test("install precaches shell and static assets into separated v5 caches", async
   await sb.dispatchLifecycle("install");
 
   assert.equal(sb.skipWaitingCalled, true);
+  // The saved page opens offline only with its scripts and styles saved too.
+  assert.deepEqual([...(sb.store.get("transporte-df-chunks-v5")?.entries.keys() ?? [])],
+    [`${ORIGIN}/_next/static/css/a.css`, `${ORIGIN}/_next/static/chunks/b.js`]);
   const shellCache = sb.store.get("transporte-df-v5");
   const staticCache = sb.store.get("transporte-df-static-v5");
   assert.ok(shellCache?.entries.has(`${ORIGIN}/`));

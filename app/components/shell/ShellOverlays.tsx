@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Bike, BusFront, Check, MapPin, Share2, X } from "lucide-react";
 import {
   formatDistanceMeters,
@@ -26,7 +26,8 @@ import type {
 } from "./useMobilityMapLayers";
 import type { PickingTarget } from "./useTransitSelection";
 
-const JourneyPanel = lazy(() => import("../JourneyPanel"));
+const loadJourneyPanel = () => import("../JourneyPanel");
+const JourneyPanel = lazy(loadJourneyPanel);
 
 const FLOATING_CARD =
   "glass-panel-dense fixed top-[calc(max(1rem,env(safe-area-inset-top))+4.5rem)] left-3 right-3 z-30 rounded-[1.5rem] text-foreground md:left-[472px] md:right-auto md:top-4 md:w-88 md:max-w-[calc(100vw-488px)] lg:left-[512px] lg:max-w-[calc(100vw-528px)]";
@@ -116,6 +117,11 @@ export default function ShellOverlays({
   onSelectJourney,
   onPickJourneyField,
 }: ShellOverlaysProps) {
+  useEffect(() => {
+    // Fetched soon after the start, so the planner also opens offline or after a deploy removed the file.
+    const timer = setTimeout(() => void loadJourneyPanel().catch(() => undefined), 3000);
+    return () => clearTimeout(timer);
+  }, []);
   const disconnected = useConnection().status !== "online";
   const { message: journeyShareFeedback, announce: announceJourneyShare } =
     useTransientStatus();

@@ -46,7 +46,8 @@ async function matchCache(cacheName, request) {
   const cache = await openCache(cacheName);
   if (!cache) return undefined;
   try {
-    return await cache.match(request);
+    // Names carry a content hash or one fixed copy, so request headers never select another version.
+    return await cache.match(request, { ignoreVary: true });
   } catch {
     return undefined;
   }
@@ -86,13 +87,18 @@ function runInBackground(event, promise) {
 self.addEventListener('install', event => {
   event.waitUntil(
     (async () => {
-      const shellCache = await openCache(SHELL_CACHE);
-      if (shellCache) {
-        try {
-          await shellCache.add('/');
-        } catch {
-          // Precache is best-effort; navigation populates the shell cache on first online load.
+      try {
+        const page = await fetch('/', { cache: 'reload' });
+        const copy = cloneIfCacheable(page);
+        if (copy) {
+          // The saved page only opens offline together with the files it asks for.
+          const files = new Set((await page.text()).match(/\/_next\/static\/[^"'\\\s<>)]+/g));
+          await Promise.allSettled([...files].map(url => fetch(url).then(response =>
+            isCacheable(response) ? putInCache(CHUNK_CACHE, url, response) : undefined)));
+          await putInCache(SHELL_CACHE, '/', copy);
         }
+      } catch {
+        // Precache is best-effort; navigation populates the shell cache on first online load.
       }
       const staticCache = await openCache(STATIC_CACHE);
       if (staticCache) {
