@@ -970,11 +970,16 @@ export default function JourneyPanel({
                       Nenhuma rota{" "}
                       {effectiveTimeMode === "arrive"
                         ? "chega até esse horário"
-                        : "sai nesse horário"}{" "}
+                        : hint === null
+                          ? "sai nas 24 horas seguintes"
+                          : "sai nesse horário"}{" "}
                       com até {maxWalk.toLocaleString("pt-BR")} m de caminhada.{" "}
                       {hint?.departureAt
                         ? `A próxima sai ${timeWithDay(hint.departureAt, Date.parse(journeyData.calculatedAt))}.`
-                        : !hint && "Tente outro horário ou outra parada."}
+                        : !hint &&
+                          (effectiveTimeMode === "arrive"
+                            ? "Tente outro horário ou outra parada."
+                            : "Escolha um ponto mais perto de uma parada ou estação.")}
                     </p>
                     {hint && (
                       <div className="mt-3 flex flex-wrap gap-2">
