@@ -6,15 +6,15 @@ Rastreador e informador de horários de ônibus e metrô de Brasília (DF). Most
 
 - **Mapa ao vivo**: ônibus e trens do metrô posicionados no mapa, com a idade de cada posição de GPS.
 - **Próximas chegadas**: previsões por parada ou estação, já visíveis na lista de paradas perto de você, separando horários programados de previsões com GPS recente.
-- **Quadro de horários**: todas as saídas de uma linha no dia, do ponto inicial ou na parada escolhida, com a última do dia.
+- **Quadro de horários**: todas as saídas de uma linha no dia, do ponto inicial ou na parada escolhida, e todos os ônibus de uma parada, com o último do dia.
 - **Planejamento de viagem**: sair agora, sair às ou chegar até um horário. Compara opções por duração, caminhada e baldeações, com até duas trocas, combinando ônibus, metrô, Bike Brasília e trechos a pé, com a tarifa do Cartão Mobilidade. Ônibus que já estão na rua entram com o horário do GPS, marcados como ao vivo.
 - **Guia da viagem**: a rota escolhida diz o que fazer agora e qual é o próximo passo, acompanha o GPS dos ônibus e avisa quando um atraso faz perder a conexão. Dali mesmo a pessoa liga o aviso de embarque e o de descida.
 - **Avisos no celular**: a hora de sair de casa para o ônibus de uma viagem planejada (que pode se repetir de segunda a sexta), o ônibus chegando à parada e a parada de descida se aproximando. Os avisos ligados aparecem em Salvos.
 - **Sinais da rede**: alertas de operação, atraso costumeiro da linha, lotação informada por passageiros, ônibus acessíveis, abrigos das paradas e entradas das estações.
 - **Mapa da mobilidade**: camadas com Bike Brasília, ciclovias, terminais, pontos de recarga e outros locais.
-- **Salvos**: casa, trabalho, linhas e pontos, estes com as próximas saídas.
+- **Salvos**: casa, trabalho, linhas e pontos, estes com as próximas saídas, que continuam aparecendo sem internet pelos horários programados.
 - **Viagem compartilhada**: quem está num ônibus toca nele no mapa, escolhe onde vai descer e envia um link. Quem recebe vê o ônibus andando no mapa e a previsão de chegada, sem instalar nada. O link para quando a viagem termina.
-- **Busca**: linhas, paradas, estações e endereços.
+- **Busca**: linhas pelo número ou pelos lugares por onde passam, paradas, estações e endereços.
 - **PWA**: pode ser instalado no celular, com atalhos no ícone para ir para casa ou para o trabalho, e mantém a interface e os itinerários recentes disponíveis sem conexão.
 - **Tema claro e escuro**, navegação por teclado e controles de toque de pelo menos 44 px.
 
