@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import {
   cancelBoardingAlert,
   createBoardingAlert,
+  isSameKind,
   readBoardingAlerts,
 } from "../lib/transport/boarding-alerts.ts";
 import {
@@ -12,6 +13,20 @@ import {
   setRidePush,
 } from "../lib/transport/push.ts";
 import { parseOwnRide, readOwnRide, saveOwnRide } from "../lib/transport/rides.ts";
+
+test("um aviso só vale como ligado para o ônibus que ele cobre", () => {
+  const at = (day: number, time: string) => Date.parse(`2026-12-${day}T${time}:00-03:00`);
+  const bus = (expectedAt: number) => ({ tripId: 1, expectedAt, leadMinutes: 10 });
+  const monday = { expectedAt: at(28, "07:10") };
+  assert.equal(isSameKind({}), true);
+  assert.equal(isSameKind(monday), false, "o aviso de sair não é o de 5 min antes");
+  assert.equal(isSameKind({}, bus(at(28, "07:10"))), false);
+  assert.equal(isSameKind(monday, bus(at(28, "07:12"))), true);
+  assert.equal(isSameKind(monday, bus(at(28, "17:10"))), false);
+  assert.equal(isSameKind(monday, bus(at(29, "07:10"))), false);
+  assert.equal(isSameKind({ ...monday, repeat: true }, bus(at(29, "07:05"))), true);
+  assert.equal(isSameKind({ ...monday, repeat: true }, bus(at(26, "07:10"))), false, "não toca no sábado");
+});
 
 const own = {
   ownerToken: "ABCDEFGHIJKLMNOPQRSTUV",

@@ -32,6 +32,20 @@ export interface BoardingAlert extends BoardingLine, AlertReceipt {
   repeat?: boolean;
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+const SAME_BUS_MS = 30 * 60_000;
+
+/** Whether it is Monday to Friday in Brasília, three hours behind UTC. */
+export const isWeekday = (at: number) => new Date(at - 3 * 60 * 60_000).getUTCDay() % 6 !== 0;
+
+/** Whether an alert already covers this planned bus or, without one, any bus of the line right now. */
+export function isSameKind({ expectedAt, repeat }: Pick<BoardingAlert, "expectedAt" | "repeat">, planned?: PlannedBus) {
+  if (!planned || expectedAt === undefined) return !planned && expectedAt === undefined;
+  const gap = Math.abs(planned.expectedAt - expectedAt);
+  if (!repeat || !isWeekday(planned.expectedAt)) return gap < SAME_BUS_MS;
+  return Math.min(gap % DAY_MS, DAY_MS - (gap % DAY_MS)) < SAME_BUS_MS;
+}
+
 // Separate from the route cache. The service worker also removes the one-shot
 // receipt on delivery, including when no window is open.
 const store = createStore("antiwalk-boarding", "alerts");

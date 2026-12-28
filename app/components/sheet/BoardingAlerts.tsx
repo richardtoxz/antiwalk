@@ -7,6 +7,8 @@ import {
   cancelBoardingAlert,
   createBoardingAlert,
   forgetBoardingAlert,
+  isSameKind,
+  isWeekday,
   readBoardingAlerts,
   type BoardingAlert,
   type BoardingLine,
@@ -16,9 +18,6 @@ import { useWebPush } from "@/lib/transport/hooks";
 import { pushErrorMessage } from "@/lib/transport/push";
 import { cn } from "@/lib/utils";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
-
-/** Whether it is Monday to Friday in Brasília, three hours behind UTC. */
-const isWeekday = (at: number) => new Date(at - 3 * 60 * 60_000).getUTCDay() % 6 !== 0;
 
 const alertsKey = ["push", "boarding-alerts"] as const;
 
@@ -66,7 +65,7 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
 
   // One action per route, even when the same line has several arrivals. Keep
   // cancellation reachable if the arrival disappears or a filter changes.
-  const active = data.filter((a) => a.stopId === stopId && Date.parse(a.expiresAt) > now);
+  const active = data.filter((a) => a.stopId === stopId && Date.parse(a.expiresAt) > now && isSameKind(a, planned));
   const lines = new Map<number, BoardingLine>();
   for (const item of [...active, ...arrivals]) {
     if (Number.isSafeInteger(item.routeId) && item.routeId > 0) lines.set(item.routeId, item);
