@@ -1,0 +1,128 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, BellRing, ChevronDown, X } from "lucide-react";
+import {
+  cancelBoardingAlert,
+  createBoardingAlert,
+  forgetBoardingAlert,
+  readBoardingAlerts,
+  type BoardingAlert,
+  type BoardingLine,
+} from "@/lib/transport/boarding-alerts";
+import { useWebPush } from "@/lib/transport/hooks";
+import { pushErrorMessage } from "@/lib/transport/push";
+import { cn } from "@/lib/utils";
+import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
+
+const alertsKey = ["push", "boarding-alerts"] as const;
+
+export default function BoardingAlerts({ stopId, arrivals, now }: {
+  stopId: number;
+  arrivals: BoardingLine[];
+  now: number;
+}) {
+  const push = useWebPush();
+  const client = useQueryClient();
+  const { data } = useQuery({
+    queryKey: alertsKey,
+    queryFn: () => readBoardingAlerts(),
+    enabled: Boolean(push),
+    refetchOnWindowFocus: true,
+  });
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [token, setToken] = useState("");
+  const [resetKey, setResetKey] = useState(0);
+
+  useEffect(() => {
+    if (!push) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "boarding-alert-fired") return;
+      void forgetBoardingAlert(event.data.id).then(() => client.invalidateQueries({ queryKey: alertsKey }));
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [client, push]);
+
+  if (!push || !data) return null;
+
+  // One action per route, even when the same line has several arrivals. Keep
+  // cancellation reachable if the arrival disappears or a filter changes.
+  const active = data.filter((a) => a.stopId === stopId && Date.parse(a.expiresAt) > now);
+  const lines = new Map<number, BoardingLine>();
+  for (const item of [...active, ...arrivals]) {
+    if (Number.isSafeInteger(item.routeId) && item.routeId > 0) lines.set(item.routeId, item);
+  }
+  if (!lines.size) return null;
+
+  const toggle = async (item: BoardingLine, alert?: BoardingAlert) => {
+    if (busy !== null || (!alert && TURNSTILE_ENABLED && !token)) return;
+    setBusy(item.routeId);
+    setError(null);
+    try {
+      if (alert) await cancelBoardingAlert(alert);
+      else await createBoardingAlert(push, stopId, item, token);
+      await client.invalidateQueries({ queryKey: alertsKey });
+    } catch (failure) {
+      setError(pushErrorMessage(failure));
+    } finally {
+      if (!alert && TURNSTILE_ENABLED) {
+        setToken("");
+        setResetKey((key) => key + 1);
+      }
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-2xl border border-foreground/15 bg-background/50 px-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => { setOpen(!open); setToken(""); }}
+        className="glass-interactive flex min-h-11 w-full items-center gap-2 rounded-xl text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {active.length ? <BellRing className="h-4 w-4 text-amber-800 dark:text-cta" aria-hidden />
+          : <Bell className="h-4 w-4" aria-hidden />}
+        Avisar 5 min antes do embarque
+        {active.length > 0 && <span className="rounded-full bg-cta/25 px-2">{active.length}</span>}
+        <ChevronDown className={cn("ml-auto h-4 w-4", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && (
+        <div className="pb-3">
+          <p className="mb-2 text-xs text-foreground/75">
+            Escolha a linha. O aviso depende do GPS ao vivo e vale por até 1 hora.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {[...lines.values()].map((item) => {
+              const alert = active.find((a) => a.routeId === item.routeId);
+              return (
+                <button
+                  key={item.routeId}
+                  type="button"
+                  onClick={() => toggle(item, alert)}
+                  disabled={busy !== null || (!alert && TURNSTILE_ENABLED && !token)}
+                  aria-label={`${alert ? "Cancelar" : "Ativar"} aviso de embarque da linha ${item.line}`}
+                  className={cn(
+                    "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                    alert ? "bg-cta/25 text-foreground" : "glass-pill text-foreground",
+                  )}
+                >
+                  {alert && <X className="h-3.5 w-3.5" aria-hidden />}
+                  {busy === item.routeId ? "Atualizando…" : alert ? `Cancelar · ${item.line}` : item.line}
+                </button>
+              );
+            })}
+          </div>
+          {lines.size > active.length && TURNSTILE_ENABLED && (
+            <TurnstileWidget action="boarding" onToken={setToken} resetKey={resetKey} />
+          )}
+          {error && <p role="alert" className="mt-2 text-xs font-medium text-destructive">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

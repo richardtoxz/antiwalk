@@ -12,6 +12,7 @@ import {
 } from "./bus.ts";
 import { readCacheEntry, writeCacheEntry } from "./cache.ts";
 import { HttpError, fetchJson } from "./http.ts";
+import { getWebPush } from "./push.ts";
 import { BACKEND_BACK_EVENT } from "./connection.ts";
 import { isUsableRouteCache } from "./quality.ts";
 import { transportQueryKeys } from "./query-keys.ts";
@@ -22,6 +23,17 @@ import {
   getMetroStations,
   getMetroTrainsByPlatform,
 } from "./metro.ts";
+
+export function useWebPush(enabled = true) {
+  const query = useQuery({
+    queryKey: ["push", "public-key"],
+    queryFn: ({ signal }) => getWebPush(signal),
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  return enabled && !query.error ? query.data ?? null : null;
+}
 
 export function useMetroStationsQuery() {
   return useQuery({

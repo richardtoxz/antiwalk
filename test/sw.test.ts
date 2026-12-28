@@ -94,6 +94,10 @@ class FakeCache {
 
 interface SandboxOptions {
   fetch?: (request: string | MockRequest, init?: RequestInit) => Promise<MockResponse>;
+  showNotification?: (title: string, options: NotificationOptions) => Promise<void>;
+  windows?: object[];
+  openWindow?: (url: string) => Promise<void>;
+  indexedDB?: object;
   onOpen?: (name: string) => void;
   onPut?: (cacheName: string, key: string) => void;
   onAdd?: (cacheName: string, key: string) => void;
@@ -150,6 +154,7 @@ function createSwSandbox(options: SandboxOptions = {}) {
   const handlers = new Map<string, (event: unknown) => void>();
   const selfObj = {
     location: { origin: ORIGIN },
+    registration: { showNotification: options.showNotification },
     addEventListener(type: string, fn: (event: unknown) => void) {
       handlers.set(type, fn);
     },
@@ -157,6 +162,8 @@ function createSwSandbox(options: SandboxOptions = {}) {
       skipWaitingCalled = true;
     },
     clients: {
+      matchAll: async () => options.windows ?? [],
+      openWindow: options.openWindow,
       async claim() {
         claimCalled = true;
       },
@@ -171,14 +178,19 @@ function createSwSandbox(options: SandboxOptions = {}) {
     clearTimeout: trackedClearTimeout,
     caches,
     fetch: fetchImpl,
+    indexedDB: options.indexedDB,
     self: selfObj,
   });
 
-  async function dispatchLifecycle(type: "install" | "activate"): Promise<void> {
+  async function dispatchLifecycle(
+    type: "install" | "activate" | "push" | "notificationclick",
+    init: object = {},
+  ): Promise<void> {
     const waitPromises: Promise<unknown>[] = [];
     const handler = handlers.get(type);
     assert.ok(handler, `missing ${type} listener`);
     handler({
+      ...init,
       waitUntil(promise: Promise<unknown>) {
         waitPromises.push(promise);
       },
@@ -227,6 +239,88 @@ function createSwSandbox(options: SandboxOptions = {}) {
     clearedTimers,
   };
 }
+
+test("push shows one persistent notification without a window and handles malformed data", async () => {
+  const shown: Array<NotificationOptions & { title: string }> = [];
+  const sb = createSwSandbox({
+    showNotification: async (title, options) => { shown.push({ title, ...options }); },
+  });
+  const payload = { title: "Desça na próxima parada!", body: "0.110 · Quadra 5", tag: "alight-abc" };
+  await sb.dispatchLifecycle("push", { data: { json: () => payload } });
+  assert.deepEqual(shown, [{ ...payload, icon: "/icon-192x192.png" }]);
+  await sb.dispatchLifecycle("push", { data: { json: () => JSON.parse("{") } });
+  assert.equal(shown[1].title, "Antiwalk");
+  assert.equal(shown.length, 2);
+  assert.equal(sb.store.size, 0);
+});
+
+test("boarding push clears just its one-shot receipt and tells the open panel", async () => {
+  const id = "abcdefghijklmnopqrstuv";
+  const deleted: string[] = [];
+  const messages: object[] = [];
+  const sb = createSwSandbox({
+    windows: [{ postMessage: (data: object) => messages.push({ ...data }) }],
+    showNotification: async () => {},
+    indexedDB: {
+      open(name: string) {
+        assert.equal(name, "antiwalk-boarding");
+        const tx = {
+          oncomplete: () => {},
+          objectStore: (key: string) => {
+            assert.equal(key, "alerts");
+            return { delete: (key: string) => { deleted.push(key); queueMicrotask(tx.oncomplete); } };
+          },
+        };
+        const request = {
+          result: { transaction: () => tx, close: () => {} },
+          onsuccess: () => {},
+        };
+        queueMicrotask(() => request.onsuccess());
+        return request;
+      },
+    },
+  });
+  await sb.dispatchLifecycle("push", { data: { json: () => ({ tag: `board-${id}` }) } });
+  assert.deepEqual(deleted, [id]);
+  assert.deepEqual(messages, [{ type: "boarding-alert-fired", id }]);
+});
+
+test("boarding push still notifies open windows if IndexedDB transaction throws synchronously", async () => {
+  const id = "abcdefghijklmnopqrstuv";
+  const messages: object[] = [];
+  let closed = false;
+  const sb = createSwSandbox({
+    windows: [{ postMessage: (data: object) => messages.push({ ...data }) }],
+    showNotification: async () => {},
+    indexedDB: {
+      open() {
+        const request = {
+          result: {
+            transaction() { throw new DOMException("Missing store", "NotFoundError"); },
+            close() { closed = true; },
+          },
+          onsuccess: () => {},
+        };
+        queueMicrotask(() => request.onsuccess());
+        return request;
+      },
+    },
+  });
+  await sb.dispatchLifecycle("push", { data: { json: () => ({ tag: `board-${id}` }) } });
+  assert.equal(closed, true);
+  assert.deepEqual(messages, [{ type: "boarding-alert-fired", id }]);
+});
+
+test("notification click focuses the app or opens its root, never a payload URL", async () => {
+  const calls: string[] = [];
+  const windows = [{ url: `${ORIGIN}/?linha=0.110`, focus: async () => calls.push("focus") }];
+  const sb = createSwSandbox({ windows, openWindow: async (url) => { calls.push(url); } });
+  const notification = { close: () => calls.push("close"), data: { url: "https://example.com/" } };
+  await sb.dispatchLifecycle("notificationclick", { notification });
+  windows.length = 0;
+  await sb.dispatchLifecycle("notificationclick", { notification });
+  assert.deepEqual(calls, ["close", "focus", "close", "/"]);
+});
 
 test("install precaches shell and static assets into separated v5 caches", async () => {
   const sb = createSwSandbox({

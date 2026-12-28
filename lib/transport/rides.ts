@@ -71,6 +71,7 @@ export function rideLink(shareToken: string, origin: string): string {
 export interface OwnRide {
   shareToken: string;
   ownerToken: string;
+  pushEnabled?: boolean;
   line: string;
   directionId: number;
   vehicleId: string;
@@ -136,6 +137,7 @@ export function parseOwnRide(
     return {
       shareToken: value.shareToken,
       ownerToken: value.ownerToken,
+      ...(value.pushEnabled === true ? { pushEnabled: true } : {}),
       line: value.line,
       vehicleId: value.vehicleId,
       directionId:

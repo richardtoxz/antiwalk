@@ -23,6 +23,7 @@ import {
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import LineChip from "../LineChip";
+import BoardingAlerts from "./BoardingAlerts";
 import { useTransientStatus } from "./useTransientStatus";
 
 export interface StopBoardStop {
@@ -280,6 +281,8 @@ export default function StopBoardPanel({
           <span>{statusMessage}</span>
         </p>
       )}
+
+      <BoardingAlerts key={stop.stopId} stopId={stop.stopId} arrivals={filteredArrivals} now={now} />
 
       {query.isLoading && <StopBoardSkeleton />}
 

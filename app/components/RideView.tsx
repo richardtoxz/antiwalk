@@ -143,6 +143,7 @@ export default function RideView({ token }: { token: string }) {
     ride,
     alightAlertEnabled && ride?.status === "active",
     trip,
+    token,
   );
   const line = useMemo(
     () => trip?.coordinates.map(([lat, lng]) => [lng, lat] as LngLat) ?? [],

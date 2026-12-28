@@ -8,10 +8,13 @@ import {
   ChevronUp,
   Share2,
   ShieldCheck,
+  Smartphone,
   X,
 } from "lucide-react";
 import { useAlightAlert } from "@/lib/hooks/useAlightAlert";
+import { useWebPush } from "@/lib/transport/hooks";
 import { HttpError } from "@/lib/transport/http";
+import { pushErrorMessage, setRidePush } from "@/lib/transport/push";
 import { endRide, rideErrorMessage, startRide } from "@/lib/transport/rides-api";
 import {
   minutesUntil,
@@ -25,6 +28,7 @@ import {
   type RideStop,
 } from "@/lib/transport/rides";
 import { useRide } from "@/lib/transport/use-ride";
+import { cn } from "@/lib/utils";
 import LineChip from "./LineChip";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "./TurnstileWidget";
 import RideStatusPill, {
@@ -122,6 +126,7 @@ export default function RidePanel({
   if (own) {
     return (
       <OwnRideCard
+        key={own.shareToken}
         own={own}
         now={now}
         notice={notice}
@@ -316,6 +321,8 @@ function OwnRideCard({
   const [minimized, setMinimized] = useState(false);
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [alightAlertEnabled, setAlightAlertEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -331,7 +338,21 @@ function OwnRideCard({
   const trip = state.kind === "ready" ? state.trip : null;
   const done = state.kind === "missing" || ride?.status === "ended";
   const positionNote = ride ? ridePositionNote(ride, now) : null;
-  const alight = useAlightAlert(ride, alightAlertEnabled && !done, trip);
+  const push = useWebPush(!done && Boolean(ride?.alightStop));
+  const alight = useAlightAlert(ride, alightAlertEnabled && !done, trip, own.shareToken);
+
+  const togglePush = async () => {
+    if (!push || pushBusy) return;
+    setPushBusy(true);
+    setPushError(null);
+    try {
+      await setRidePush(own, own.pushEnabled ? null : push);
+    } catch (failure) {
+      setPushError(pushErrorMessage(failure));
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const stopsRemainingLabel =
     !done && ride?.alightStop && alight.stopsRemaining !== null && alight.stopsRemaining > 0
@@ -514,6 +535,7 @@ function OwnRideCard({
 
       {!done && ride?.alightStop && (
         <div className="mt-2.5">
+          {push && <p className="mb-1.5 text-xs font-semibold">Aviso de desembarque</p>}
           <button
             type="button"
             aria-pressed={alightAlertEnabled}
@@ -530,7 +552,7 @@ function OwnRideCard({
               ) : (
                 <Bell className="h-4 w-4 shrink-0" aria-hidden />
               )}
-              <span>Avisar ao desembarcar</span>
+              <span>{push ? "Com o app aberto" : "Avisar ao desembarcar"}</span>
             </span>
             <span className="text-[11px] font-medium text-foreground/75">
               {alightAlertEnabled
@@ -540,6 +562,26 @@ function OwnRideCard({
                 : "Desativado"}
             </span>
           </button>
+          {push && (
+            <button
+              type="button"
+              disabled={pushBusy || busy}
+              onClick={togglePush}
+              className={cn(
+                RIDE_SECONDARY_BUTTON,
+                "mt-1.5 w-full text-xs",
+                own.pushEnabled && "border-cta/50 bg-cta/20",
+              )}
+            >
+              <Smartphone className="h-4 w-4 shrink-0" aria-hidden />
+              {pushBusy ? "Atualizando…" : own.pushEnabled
+                ? "Cancelar aviso com a tela bloqueada"
+                : "Avisar com a tela bloqueada"}
+            </button>
+          )}
+          {push && pushError && (
+            <p role="alert" className="mt-2 text-xs font-medium text-destructive">{pushError}</p>
+          )}
         </div>
       )}
 

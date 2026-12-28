@@ -7,6 +7,7 @@ import {
   type AlightStage,
   type TriggeredAlightStage,
 } from "../transport/alight-alert";
+import { hasRidePush } from "../transport/push";
 import type { Ride, RideTrip } from "../transport/rides";
 
 export type NotificationPermissionState = NotificationPermission | "unsupported";
@@ -88,6 +89,7 @@ export function useAlightAlert(
   ride: Ride | null,
   enabled: boolean,
   trip?: RideTrip | null,
+  shareToken?: string,
 ): UseAlightAlertResult {
   const permission = useSyncExternalStore(
     subscribePermission,
@@ -191,6 +193,10 @@ export function useAlightAlert(
     const nextStage = evaluation.stage as TriggeredAlightStage;
     triggeredSideEffectRef.current = { rideKey, stage: nextStage };
 
+    // Keep the in-app banner, but let push own the system notification and
+    // vibration, even if the passenger has opened their own shared link.
+    if (hasRidePush(shareToken)) return;
+
     const pattern = vibrationPatternForStage(nextStage);
     if (pattern.length > 0 && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
       try {
@@ -214,7 +220,7 @@ export function useAlightAlert(
         // Ignore browsers that restrict direct Notification construction.
       }
     }
-  }, [enabled, rideKey, evaluation.stage, evaluation.message]);
+  }, [enabled, rideKey, evaluation.stage, evaluation.message, shareToken]);
 
   // Optional Screen Wake Lock while GO Mode alert is active, released on hide and unmount.
   const shouldHoldWakeLock = enabled && Boolean(rideKey);

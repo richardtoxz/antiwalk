@@ -125,6 +125,69 @@ self.addEventListener('activate', event => {
   );
 });
 
+// Shared with lib/transport/boarding-alerts.ts. Only the alert id is sent to
+// windows, never the owner token or subscription.
+async function finishBoardingAlert(id) {
+  try {
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('antiwalk-boarding');
+      request.onerror = reject;
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains('alerts')) {
+          request.result.createObjectStore('alerts');
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction('alerts', 'readwrite');
+          tx.oncomplete = resolve;
+          tx.onerror = reject;
+          tx.onabort = reject;
+          tx.objectStore('alerts').delete(id);
+          db.close();
+        } catch (error) {
+          db.close();
+          reject(error);
+        }
+      };
+    });
+  } catch {
+    // Notifications still work without persistent storage.
+  }
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) client.postMessage({ type: 'boarding-alert-fired', id });
+}
+
+self.addEventListener('push', event => {
+  let data;
+  try {
+    data = event.data?.json();
+  } catch {
+    // Even an unreadable push must result in a visible notification.
+  }
+  const title = typeof data?.title === 'string' && data.title.trim() ? data.title : 'Antiwalk';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: typeof data?.body === 'string' ? data.body : 'Abra o app para acompanhar seu ônibus.',
+    tag: typeof data?.tag === 'string' ? data.tag : undefined,
+    icon: '/icon-192x192.png',
+  }));
+  const boarding = typeof data?.tag === 'string' && /^board-([\w-]{22})$/.exec(data.tag);
+  if (boarding) event.waitUntil(finishBoardingAlert(boarding[1]));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = windows.find(client => {
+      const url = new URL(client.url);
+      return url.origin === self.location.origin && url.pathname === '/';
+    });
+    return app ? app.focus() : self.clients.openWindow('/');
+  })());
+});
+
 async function navigation(request, event) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), NAV_TIMEOUT_MS);
