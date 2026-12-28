@@ -11,6 +11,10 @@ export interface SseClientOptions {
   random?: () => number;
 }
 
+/** The server writes something at least every 15 s: three misses mean the connection is dead. */
+const SILENCE_MS = 45_000;
+const MAX_RECONNECT_DELAY_MS = 60_000;
+
 class SseHttpError extends Error {
   status: number;
 
@@ -41,6 +45,7 @@ export class SseTransportClient {
   private isFallbackState = false;
   private failureCount = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private silenceTimer: ReturnType<typeof setTimeout> | undefined;
 
   private messageListeners = new Set<SseMessageListener>();
   private fallbackListeners = new Set<FallbackChangeListener>();
@@ -121,6 +126,7 @@ export class SseTransportClient {
     const routeIdsStr = this.activeRouteIds.join(",");
     const url = `${this.baseUrl}/api/monitor/sse/${routeIdsStr}`;
     const eventSource = this.customEventSourceFn ?? fetchEventSource;
+    this.watchSilence();
 
     void eventSource(url, {
       method: "GET",
@@ -137,8 +143,7 @@ export class SseTransportClient {
           response.ok &&
           response.headers.get("content-type")?.includes("text/event-stream")
         ) {
-          this.failureCount = 0;
-          this.setFallback(false);
+          this.watchSilence();
           return;
         }
 
@@ -150,10 +155,12 @@ export class SseTransportClient {
       onmessage: (msg) => {
         if (currentSignal.aborted) return;
 
-        if (this.failureCount > 0) {
+        this.watchSilence();
+        // Only a message proves the stream: the server also accepts one just to say that it cannot follow the line.
+        if (msg.event !== "error") {
           this.failureCount = 0;
+          this.setFallback(false);
         }
-        this.setFallback(false);
 
         if (!msg.data) return;
 
@@ -195,7 +202,18 @@ export class SseTransportClient {
     });
   }
 
+  /** A phone that loses the signal hears nothing, not even that the connection ended. */
+  private watchSilence(): void {
+    globalThis.clearTimeout(this.silenceTimer);
+    this.silenceTimer = globalThis.setTimeout(() => {
+      this.disconnectOnlyConnection();
+      this.setFallback(true);
+      this.handleConnectionFailure();
+    }, SILENCE_MS);
+  }
+
   private handleConnectionFailure(): void {
+    globalThis.clearTimeout(this.silenceTimer);
     if (this.activeRouteIds.length === 0) {
       return;
     }
@@ -212,8 +230,7 @@ export class SseTransportClient {
     }
 
     const baseDelay = 1000;
-    const maxDelay = 16000;
-    const expDelay = Math.min(maxDelay, baseDelay * 2 ** this.failureCount);
+    const expDelay = Math.min(MAX_RECONNECT_DELAY_MS, baseDelay * 2 ** this.failureCount);
     const jitter = this.random() * 1000;
     const reconnectDelay = expDelay + jitter;
 
@@ -226,6 +243,7 @@ export class SseTransportClient {
   }
 
   private disconnectOnlyConnection(): void {
+    globalThis.clearTimeout(this.silenceTimer);
     if (this.abortController) {
       this.abortController.abort();
       this.abortController = null;
