@@ -58,7 +58,7 @@ Cada item de `alerts` traz `id`, `source`, `kind` (`interruption`, `schedule_cha
 | GET | `/routes/:routeId/reliability?tripId=` | Atraso e intervalo médios do sentido neste horário, com o número de dias observados. As médias são `null` enquanto faltam amostras |
 | POST | `/monitor/:routeId` | Pede ao servidor para acompanhar a linha |
 | GET | `/api/monitor/sse/:ids` | Posições ao vivo por SSE, para os IDs separados por vírgula |
-| GET | `/stops/:stopId/arrivals` | Painel multi-linha da parada: próximas chegadas de todas as linhas que passam no ponto |
+| GET | `/stops/:stopId/arrivals` | Painel multi-linha da parada: próximas chegadas de todas as linhas que passam no ponto. Sem nenhuma em duas horas, `next` traz a primeira das próximas 24 horas |
 | GET | `/stops/:stopId/arrivals?routeId=` | Próximas chegadas de uma linha específica em uma parada, ao vivo ou programadas |
 
 Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes`, `tripId` e `wheelchairAccessible` (`null` quando a operadora não informa), também presente nas chegadas de uma parada. O filtro “Só acessíveis” aparece na parada quando algum veículo informa esse dado. A interface classifica a posição pela idade do GPS: recente até dois minutos, antiga até cinco e descartada depois disso.

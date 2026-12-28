@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
 import { getErrorMessage } from "@/lib/transport/hooks";
-import { getArrivals, localTime, type Arrival } from "@/lib/transport/journeys";
+import { getArrivals, localTime, timeWithDay, type Arrival } from "@/lib/transport/journeys";
 import { upcomingArrivals } from "@/lib/transport/stop-board";
 import type { BusStop } from "@/lib/transport/types";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
@@ -217,6 +217,8 @@ function ArrivalPanelContent({
           ) : (
             <p className="rounded-xl border border-border/70 bg-foreground/[0.04] px-3 py-2.5 text-sm text-foreground/80 dark:bg-white/[0.05]">
               Nenhuma chegada prevista nas próximas duas horas.
+              {query.data.next &&
+                ` O próximo ônibus é o ${query.data.next.line}, ${timeWithDay(query.data.next.arrivalAt, referenceNow)}.`}
             </p>
           )}
 

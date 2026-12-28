@@ -10,6 +10,7 @@ import {
   getJourneys,
   getLocationServices,
   localTime,
+  timeWithDay,
   type JourneyOption,
   type JourneyPageCursor,
   type JourneyResponse,
@@ -23,7 +24,6 @@ import { TURNSTILE_ENABLED } from "./TurnstileWidget";
 import type { JourneyTimeMode } from "./journey/DepartureTimePicker";
 import JourneyForm from "./journey/JourneyForm";
 import JourneyOptionCard from "./journey/JourneyOptionCard";
-import { timeWithDay } from "./journey/journey-time-helpers";
 import {
   computeJourneyBadges,
   sortJourneyOptions,

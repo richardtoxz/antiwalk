@@ -10,7 +10,7 @@ import {
   toggleFavoriteStop,
 } from "@/lib/navigation/favorite-stops";
 import { getErrorMessage } from "@/lib/transport/hooks";
-import { localTime } from "@/lib/transport/journeys";
+import { localTime, timeWithDay } from "@/lib/transport/journeys";
 import { walkingLabel } from "@/lib/transport/nearby";
 import { wheelchairLabel } from "@/lib/transport/quality";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
@@ -485,7 +485,9 @@ export default function StopBoardPanel({
             <div className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
               <p className="font-semibold text-foreground">Nenhuma chegada prevista agora</p>
               <p className="mt-1 text-xs leading-relaxed text-foreground/75">
-                Não encontramos chegadas previstas nas próximas duas horas para este ponto.
+                {query.data.next
+                  ? `O próximo ônibus é o ${query.data.next.line}, ${timeWithDay(query.data.next.arrivalAt, referenceNow)}.`
+                  : "Não encontramos chegadas previstas nas próximas duas horas para este ponto."}
               </p>
               {stop.lines && stop.lines.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Linhas conhecidas neste ponto">

@@ -4,6 +4,7 @@ import {
   getJourneys,
   getLocationServices,
   placeKindLabel,
+  timeWithDay,
   type JourneyLeg,
   type JourneyOption,
   type Place,
@@ -34,7 +35,6 @@ import {
   isJourneyTimeWithinBackendWindow,
   parseLocalDateTimeValue,
   toLocalDateTimeValue,
-  timeWithDay,
 } from "../app/components/journey/journey-time-helpers.ts";
 
 function makePlace(

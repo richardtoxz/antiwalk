@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { timeWithDay } from "@/lib/transport/journeys";
 import { getStopBoardArrivals, nextDeparturesLabel, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 
@@ -19,9 +20,11 @@ export default function NextDepartures({ stopId, live, fallback }: { stopId: num
     refetchInterval: visible ? 60_000 : false,
     retry: false,
   });
+  const next = query.data?.next;
   return (
     <span className="block truncate text-xs tabular-nums text-foreground/75">
-      {nextDeparturesLabel(query.data?.arrivals ?? [], now) || fallback}
+      {nextDeparturesLabel(query.data?.arrivals ?? [], now) ||
+        (next ? `Próximo: ${next.line} ${timeWithDay(next.arrivalAt, now)}` : fallback)}
     </span>
   );
 }
