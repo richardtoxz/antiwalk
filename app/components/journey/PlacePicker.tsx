@@ -122,6 +122,7 @@ export default function PlacePicker({
   const matching = search === trimmedInput;
   const places = matching ? query.data?.places || [] : [];
   const addressStatus = matching ? query.data?.addressSearch?.status : undefined;
+  const addressesDown = addressStatus === "limited" || addressStatus === "unavailable";
   const dropdownOpen = open && !value && trimmedInput.length >= 2;
   const hasOptions = dropdownOpen && places.length > 0;
   const activeIndex = hasOptions ? Math.min(highlight, places.length - 1) : -1;
@@ -323,29 +324,20 @@ export default function PlacePicker({
             </div>
           )}
 
-          {matching && !query.isFetching && !places.length && (
+          {matching && !query.isFetching && (!places.length || addressesDown) && (
             <p
               role={query.error ? "alert" : "status"}
               className="px-3 py-2.5 text-sm leading-relaxed text-foreground/80"
             >
               {query.error
                 ? "Busca indisponível agora. Toque em Mapa para marcar o ponto."
-                : "Não achou? Toque em Mapa para marcar o ponto."}
+                : addressesDown
+                  ? "Endereços indisponíveis agora. Busque uma parada ou toque em Mapa."
+                  : "Não achou? Toque em Mapa para marcar o ponto."}
             </p>
           )}
         </div>
       )}
-
-      {open &&
-        (addressStatus === "limited" || addressStatus === "unavailable") && (
-          <p
-            role="status"
-            className="mt-1.5 text-xs leading-relaxed text-foreground/80"
-          >
-            Endereços indisponíveis nesta consulta. Busque uma parada ou toque
-            em Mapa.
-          </p>
-        )}
     </div>
   );
 }
