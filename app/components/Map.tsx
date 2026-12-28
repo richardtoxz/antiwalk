@@ -85,7 +85,7 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
 
     maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
-    map.current = new maplibregl.Map({
+    const options: maplibregl.MapOptions = {
       container: mapContainer.current,
       style: initialStyle,
       center: [-47.8822, -15.7942],
@@ -112,7 +112,15 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
       dragRotate: false,
       touchZoomRotate: true,
       attributionControl: false,
-    });
+    };
+    try {
+      map.current = new maplibregl.Map(options);
+    } catch {
+      // No WebGL2 on this device: search, times and routes still work.
+      mapContainer.current.textContent = "O mapa não funciona neste navegador. A busca, os horários e as rotas continuam disponíveis.";
+      mapContainer.current.classList.add("flex", "items-center", "justify-center", "p-8", "text-center", "text-sm");
+      return;
+    }
 
     // Development-only handle for inspecting the map from the browser console.
     if (import.meta.env.DEV) {
