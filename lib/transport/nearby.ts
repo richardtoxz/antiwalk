@@ -1,5 +1,7 @@
+import { distanceMeters } from "../geo/route-geometry.ts";
 import { fetchJson } from "./http.ts";
 import type { NetworkCoverage } from "./journeys.ts";
+import { METRO_STATIONS } from "./metro-catalog.ts";
 
 export type NearbyKind =
   | "bus"
@@ -139,6 +141,19 @@ export function getNearbyPlaces(
   return fetchJson<NearbyPlacesResponse>(`/places/nearby?${query}`, {
     signal,
   });
+}
+
+/** Open metro stations around a point, closest first. The server cuts its list at the closest places, and a bus terminal has dozens of stops. */
+export function nearbyStations(lat: number, lng: number, radius: number): NearbyPlace[] {
+  return METRO_STATIONS.filter((station) => Object.keys(station.platforms).length > 0).map((station) => ({
+    id: `metro:${station.code}`,
+    name: station.name,
+    lat: station.latitude,
+    lng: station.longitude,
+    kind: "metro",
+    stationCode: station.code,
+    distanceMeters: Math.round(distanceMeters([lng, lat], [station.longitude, station.latitude])),
+  })).filter((station) => station.distanceMeters <= radius).sort((a, b) => a.distanceMeters - b.distanceMeters);
 }
 
 /** Walking time at about 80 m per minute, the usual estimate for city walking. */

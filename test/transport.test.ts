@@ -17,7 +17,8 @@ import {
 import { parseBusRealtimeMessage } from "../lib/transport/realtime.ts";
 import { getMetroTrainsByPlatform } from "../lib/transport/metro.ts";
 import { localTime } from "../lib/transport/journeys.ts";
-import { getNearbyPlaces, walkingLabel } from "../lib/transport/nearby.ts";
+import { METRO_STATIONS } from "../lib/transport/metro-catalog.ts";
+import { getNearbyPlaces, nearbyStations, walkingLabel } from "../lib/transport/nearby.ts";
 
 const now = Date.parse("2026-10-01T13:00:00Z");
 const vehicle = (age: number) => ({
@@ -227,4 +228,15 @@ test("o cache offline não intercepta conexões ao vivo ou módulos de desenvolv
     });
     assert.equal(intercepted, false, url);
   }
+});
+
+test("nearbyStations finds the open metro stations by distance, even beside a bus terminal", () => {
+  assert.deepEqual(nearbyStations(-15.7942, -47.8822, 700).map((station) => station.stationCode), ["CTL"]);
+  const [first, second] = nearbyStations(-15.7995, -47.8859, 2000);
+  assert.deepEqual([first.stationCode, first.distanceMeters, second.stationCode], ["GAL", 0, "CTL"]);
+  const closed = METRO_STATIONS.filter((station) => Object.keys(station.platforms).length === 0);
+  for (const station of closed) {
+    assert.ok(!nearbyStations(station.latitude, station.longitude, 100).some(({ stationCode }) => stationCode === station.code));
+  }
+  assert.deepEqual(nearbyStations(-15.98, -47.98, 700), []);
 });

@@ -28,6 +28,7 @@ import { getErrorMessage } from "@/lib/transport/hooks";
 import type { Place } from "@/lib/transport/journeys";
 import {
   getNearbyPlaces,
+  nearbyStations,
   walkingLabel,
   type NearbyKind,
   type NearbyPlace,
@@ -38,6 +39,7 @@ import { cn } from "@/lib/utils";
 import NextDepartures, { LIVE_STOPS } from "./sheet/NextDepartures";
 
 const MAX_LINES_SHOWN = 6;
+const MAX_STOPS_SHOWN = 5;
 
 type NearbyCategoryId = "transit" | "bikes" | "sba" | "terminals" | "pois" | "all";
 
@@ -55,9 +57,9 @@ const NEARBY_CATEGORIES: readonly NearbyCategoryConfig[] = [
   {
     id: "transit",
     label: "Transporte",
-    kinds: ["bus", "metro"],
+    kinds: ["bus"],
     radius: 700,
-    limit: 8,
+    limit: 30,
     radiusLabel: "Paradas até 700 m",
     emptyLabel: "Nenhuma parada ou estação encontrada a até 700 m daqui.",
   },
@@ -213,6 +215,7 @@ export default function NearbyPanel({
   const geo = useGeolocation({ autoLocateWhenGranted: true });
   const [categoryId, setCategoryId] = useState<NearbyCategoryId>("transit");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [allStops, setAllStops] = useState(false);
   const visible = usePageVisible();
 
   const category =
@@ -245,13 +248,12 @@ export default function NearbyPanel({
   });
 
   const places = query.data?.places ?? [];
-  const shown: NearbyPlace[] =
-    category.id === "transit"
-      ? [
-          ...places.filter((p) => p.kind === "metro").slice(0, 2),
-          ...places.filter((p) => p.kind === "bus").slice(0, 5),
-        ].sort((a, b) => a.distanceMeters - b.distanceMeters)
-      : [...places].sort((a, b) => a.distanceMeters - b.distanceMeters);
+  const isTransit = category.id === "transit";
+  const hiddenStops = isTransit && !allStops ? Math.max(0, places.length - MAX_STOPS_SHOWN) : 0;
+  const shown: NearbyPlace[] = [
+    ...(isTransit && position && query.data ? nearbyStations(position.lat, position.lng, category.radius).slice(0, 2) : []),
+    ...places.slice(0, places.length - hiddenStops),
+  ].sort((a, b) => a.distanceMeters - b.distanceMeters);
 
   const isRefreshingLocation = geo.isLocating && geo.status === "ready";
 
@@ -312,6 +314,7 @@ export default function NearbyPanel({
                 onClick={() => {
                   setCategoryId(item.id);
                   setExpanded(null);
+                  setAllStops(false);
                 }}
                 className={cn(
                   "glass-interactive inline-flex min-h-11 shrink-0 items-center rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -444,7 +447,7 @@ export default function NearbyPanel({
 
       {shown.length > 0 && (
         <ul className="space-y-2.5">
-          {shown.map((place, index) => {
+          {shown.map((place) => {
             if (place.kind === "bus" || place.kind === "metro") {
               const isMetro = place.kind === "metro";
               const placeLines = place.lines ?? [];
@@ -508,7 +511,7 @@ export default function NearbyPanel({
                         {isMetro ? " · estação de metrô" : ""}
                       </span>
                       {hasStopBoard && place.stopId && (
-                        <NextDepartures stopId={place.stopId} live={index < LIVE_STOPS} fallback="Ver chegadas" />
+                        <NextDepartures stopId={place.stopId} live={places.indexOf(place) < LIVE_STOPS} fallback="Ver chegadas" />
                       )}
                     </span>
                   </button>
@@ -746,6 +749,16 @@ export default function NearbyPanel({
             );
           })}
         </ul>
+      )}
+
+      {hiddenStops > 0 && (
+        <button
+          type="button"
+          onClick={() => setAllStops(true)}
+          className="glass-pill glass-interactive mt-2.5 flex min-h-11 w-full items-center justify-center px-4 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {hiddenStops === 1 ? "Mostrar mais 1 parada" : `Mostrar mais ${hiddenStops} paradas`}
+        </button>
       )}
     </section>
   );
