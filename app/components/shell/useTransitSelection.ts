@@ -38,7 +38,19 @@ export interface TransitSelectionState {
   autoPlanKey: number;
   picking: PickingTarget | null;
   journey: JourneyOption | null;
+  /** Counts the views the Back and Forward buttons brought back. */
+  restores: number;
 }
+
+/** What the Back button returns to. The journey in progress is not part of it: Back never drops it. */
+export const viewOf = ({
+  selectedLines, focusedLine, selectedStationCode, selectedStopId, selectedStopBoard,
+  activeTab, nearbyOpen, plannerOpen, picking,
+}: TransitSelectionState) => ({
+  selectedLines, focusedLine, selectedStationCode, selectedStopId, selectedStopBoard,
+  activeTab, nearbyOpen, plannerOpen, picking,
+});
+export type TransitView = ReturnType<typeof viewOf>;
 
 /** What the page opens with: the link and what this device left open. */
 export interface Hydration {
@@ -54,6 +66,7 @@ export interface Hydration {
 
 export type TransitSelectionAction =
   | ({ type: "HYDRATE_FROM_URL" } & Hydration)
+  | { type: "RESTORE_VIEW"; view: TransitView }
   | { type: "SELECT_RESULT"; result: SearchSelection; boarding?: Boarding }
   | { type: "SELECT_STATION_CODE"; code: string | null }
   | { type: "SELECT_FOCUSED_LINE"; line: string | null }
@@ -96,6 +109,7 @@ export const INITIAL_TRANSIT_SELECTION_STATE: TransitSelectionState = {
   autoPlanKey: 0,
   picking: null,
   journey: null,
+  restores: 0,
 };
 
 function parseValidRouteId(raw: number | string | undefined | null): number | null {
@@ -136,6 +150,8 @@ export function transitSelectionReducer(
           ...state.lineDirections,
           [line]: action.target.direction ?? state.lineDirections[line] ?? 0,
         };
+      } else if (action.target.stop) {
+        next.selectedStopBoard = { ...action.target.stop, lines: [] };
       } else if (action.target.station) {
         next.selectedStationCode = action.target.station;
         next.focusedLine = null;
@@ -155,11 +171,25 @@ export function transitSelectionReducer(
         // The journey left open here comes back, unless the link asks for something outside it.
         const resumed = transitSelectionReducer(next, { type: "SELECT_JOURNEY", option: action.journey });
         const { line, station } = action.target;
+        if (next.selectedStopBoard) {
+          return { ...resumed, selectedStopBoard: next.selectedStopBoard, selectedStationCode: null, plannerOpen: next.plannerOpen };
+        }
         if ((!line || resumed.selectedLines.includes(line)) && (!station || station === resumed.selectedStationCode)) {
           return { ...resumed, focusedLine: line ?? resumed.focusedLine, plannerOpen: next.plannerOpen };
         }
       }
       return next;
+    }
+
+    case "RESTORE_VIEW": {
+      const restored = { ...state, ...action.view, restores: state.restores + 1 };
+      if (!state.journey || action.view.selectedLines.length || action.view.selectedStationCode) return restored;
+      // Its lines go back to the map with it.
+      const { selectedLines, focusedLine, selectedStationCode } = transitSelectionReducer(state, {
+        type: "SELECT_JOURNEY",
+        option: state.journey,
+      });
+      return { ...restored, selectedLines, focusedLine, selectedStationCode };
     }
 
     case "SELECT_RESULT": {
@@ -539,6 +569,10 @@ export function useTransitSelection() {
     [],
   );
 
+  const restoreView = useCallback((view: TransitView) => {
+    dispatch({ type: "RESTORE_VIEW", view });
+  }, []);
+
   const selectResult = useCallback((result: SearchSelection, boarding?: Boarding) => {
     dispatch({ type: "SELECT_RESULT", result, boarding });
   }, []);
@@ -634,6 +668,7 @@ export function useTransitSelection() {
   return {
     state,
     hydrateFromUrl,
+    restoreView,
     selectResult,
     selectStationCode,
     selectFocusedLine,

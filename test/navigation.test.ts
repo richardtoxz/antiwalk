@@ -106,6 +106,14 @@ test("links open a line with its direction or a station", () => {
   assert.deepEqual(readLinkTarget(""), {});
 });
 
+test("a link to a stop opens its board, with the name and the place it carries", () => {
+  const stop = { stopId: 21807158, name: "Quadra 5, Bloco A & B", lat: -15.799, lng: -47.926 };
+  assert.deepEqual(readLinkTarget(writeLinkTarget({ stop })), { stop });
+  for (const bad of ["?parada=", "?parada=21807158", "?parada=0,-15.79900,-47.92600,X", "?parada=x,-15.79900,-47.92600", "?parada=5,-95.10,-47.9"]) {
+    assert.deepEqual(readLinkTarget(bad), {}, bad);
+  }
+});
+
 test("malformed or hostile values are ignored symmetrically on read and write", () => {
   assert.deepEqual(readLinkTarget("?linha=<script>&estacao=CTL"), { station: "CTL" });
   assert.deepEqual(readLinkTarget("?linha=0.110&sentido=7"), { line: "0.110" });

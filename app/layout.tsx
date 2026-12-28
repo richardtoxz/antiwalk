@@ -23,6 +23,17 @@ const themeScript = `
 })();
 `;
 
+// Every screen of the shell is the same page, and useUrlSync goes back between them by itself. The router would ask
+// the server for the page again, or reload it when offline, so this listener has to come before its own.
+const backScript = `
+addEventListener('popstate', function(event) {
+  var entry = event.state && event.state.antiwalk;
+  if (entry && !dispatchEvent(new CustomEvent('antiwalk-back', { detail: entry, cancelable: true }))) {
+    event.stopImmediatePropagation();
+  }
+});
+`;
+
 const swScript = `
 (function() {
   if (!('serviceWorker' in navigator)) return;
@@ -124,6 +135,7 @@ export default function RootLayout({
     <html lang="pt-BR" className={barlow.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: backScript }} />
         <script dangerouslySetInnerHTML={{ __html: swScript }} />
       </head>
       <body className={`${barlow.className} antialiased overscroll-none bg-background text-foreground`}>

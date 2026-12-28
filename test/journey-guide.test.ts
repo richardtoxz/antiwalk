@@ -5,6 +5,7 @@ import {
   INITIAL_TRANSIT_SELECTION_STATE,
   resolveEffectiveDirections,
   transitSelectionReducer,
+  viewOf,
 } from "../app/components/shell/useTransitSelection.ts";
 import type { LinkTarget } from "../lib/navigation/share-link.ts";
 import { getOptionTravelMinutes } from "../lib/navigation/journey-fare.ts";
@@ -147,6 +148,9 @@ test("a viagem aberta volta ao recarregar, menos quando o link pede outra linha"
   assert.equal(hydrate({ line: "0.110" }).journey, journey);
   assert.equal(hydrate({ line: "0.999" }).journey, null);
   assert.deepEqual(hydrate({ line: "0.999" }).selectedLines, ["0.999"]);
+  const atStop = hydrate({ stop: { stopId: 5, name: "Quadra 5", lat: -15.8, lng: -47.9 } });
+  assert.equal(atStop.selectedStopBoard?.stopId, 5);
+  assert.equal(atStop.journey, journey, "ver uma parada no caminho não encerra a viagem");
 });
 
 test("o atalho do ícone planeja até o lugar salvo ou pede para salvar, sem perder a viagem aberta", () => {
@@ -191,4 +195,20 @@ test("a linha aberta por uma parada mostra o sentido em que se embarca nela", ()
   assert.equal(shown(open(5, 11)), 1, "a parada é dos dois sentidos, mas a chegada tocada é de um");
   const turned = transitSelectionReducer(open(4), { type: "CHANGE_LINE_DIRECTION", line: "0.808", directionId: 0 });
   assert.equal(shown(turned), 0, "quem troca o sentido manda");
+});
+
+test("Voltar desfaz a tela e nunca encerra a viagem em andamento", () => {
+  const home = INITIAL_TRANSIT_SELECTION_STATE;
+  const planner = transitSelectionReducer(home, { type: "SET_PLANNER_OPEN", open: true });
+  const riding = transitSelectionReducer(planner, { type: "SELECT_JOURNEY", option: journey });
+  const back = transitSelectionReducer(riding, { type: "RESTORE_VIEW", view: viewOf(planner) });
+  assert.equal(back.plannerOpen, true);
+  assert.equal(back.journey, journey);
+  assert.deepEqual(back.selectedLines, riding.selectedLines, "as linhas da viagem continuam no mapa");
+  assert.notEqual(back.restores, riding.restores);
+
+  const line = transitSelectionReducer(home, {
+    type: "SELECT_RESULT", result: { id: "", type: "line", title: "", subtitle: "", shortName: "0.110" },
+  });
+  assert.deepEqual(transitSelectionReducer(line, { type: "RESTORE_VIEW", view: viewOf(home) }).selectedLines, []);
 });

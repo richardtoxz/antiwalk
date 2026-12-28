@@ -1,11 +1,14 @@
-// What a link opens: a bus line (with its direction) or a metro station.
+// What a link opens: a bus line (with its direction), a metro station or a bus stop.
 // Kept in the query string so the app stays a single page and old links keep working.
 import { CURRENT_LOCATION, type Place } from "../transport/journeys.ts";
 
+export type LinkedStop = Place & { stopId: number };
+
 export type LinkTarget =
-  | { line: string; direction?: number; station?: never }
-  | { station: string; line?: never; direction?: never }
-  | { line?: never; direction?: never; station?: never };
+  | { line: string; direction?: number; station?: never; stop?: never }
+  | { station: string; line?: never; direction?: never; stop?: never }
+  | { stop: LinkedStop; line?: never; direction?: never; station?: never }
+  | { line?: never; direction?: never; station?: never; stop?: never };
 
 const LINE_PATTERN = /^[0-9A-Za-z.]{1,10}$/;
 const STATION_PATTERN = /^[0-9A-Za-z]{2,4}$/;
@@ -43,6 +46,11 @@ export function readLinkTarget(search: string): LinkTarget {
     return { station };
   }
 
+  // "21807158,-15.79900,-47.92600,Quadra 5"
+  const [, stopId, where = ""] = /^(\d{1,15}),(.*)$/.exec(params.get("parada") ?? "") ?? [];
+  const place = readPlace(where);
+  if (place && Number(stopId) > 0) return { stop: { ...place, stopId: Number(stopId) } };
+
   return {};
 }
 
@@ -54,6 +62,8 @@ export function writeLinkTarget(target: LinkTarget): string {
     params.set("linha", line);
     const direction = normalizeDirection(target.direction);
     if (direction === 1) params.set("sentido", "1");
+  } else if (target.stop) {
+    return `?parada=${target.stop.stopId},${writePlace(target.stop)}`;
   } else {
     const station = normalizeStation(target.station);
     if (station) {

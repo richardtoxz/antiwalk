@@ -10,7 +10,6 @@ import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
   subscribeFavoriteStops,
-  type FavoriteStop,
 } from "@/lib/navigation/favorite-stops";
 import {
   lineSelection,
@@ -128,23 +127,22 @@ export default function TransitShell() {
     [selectedStation, state.selectedPlatform],
   );
 
-  const { selectResult, changeLineDirection } = selection;
+  const { selectResult, changeLineDirection, openStopBoard } = selection;
   const openLink = useCallback(
-    ({ line, direction }: LinkTarget) => {
+    ({ line, direction, stop }: LinkTarget) => {
+      if (stop) return openStopBoard({ ...stop, lines: [] });
       if (!line) return;
       selectResult(lineSelection(line));
       if (direction !== undefined) changeLineDirection(line, direction);
     },
-    [selectResult, changeLineDirection],
+    [selectResult, changeLineDirection, openStopBoard],
   );
 
   useUrlSync({
-    hydratedFromUrl: state.hydratedFromUrl,
-    focusedLine: state.focusedLine,
+    state,
     focusedDirection: state.focusedLine ? (bus.effectiveLineDirections[state.focusedLine] ?? 0) : 0,
-    selectedStationCode: state.selectedStationCode,
-    plannerOpen: state.plannerOpen,
     onHydrate: selection.hydrateFromUrl,
+    onRestoreView: selection.restoreView,
     onOpenLink: openLink,
   });
 
@@ -171,7 +169,7 @@ export default function TransitShell() {
   });
 
   const { buildRideCandidate } = bus;
-  const { setActiveTab, selectJourney, openStopBoard } = selection;
+  const { setActiveTab, selectJourney } = selection;
 
   const focusedRouteLine = useMemo<LngLat[]>(() => {
     const effectiveLine =
@@ -218,13 +216,11 @@ export default function TransitShell() {
     if (station) focusMapLocation(station.latitude, station.longitude);
   }, [state.selectedStationCode, focusMapLocation]);
 
-  const handleOpenStopBoard = useCallback(
-    (stop: FavoriteStop) => {
-      openStopBoard(stop);
-      focusMapLocation(stop.lat, stop.lng);
-    },
-    [openStopBoard, focusMapLocation],
-  );
+  // So is a stop.
+  const stopBoard = state.selectedStopBoard;
+  useEffect(() => {
+    if (stopBoard) focusMapLocation(stopBoard.lat, stopBoard.lng);
+  }, [stopBoard, focusMapLocation]);
 
   const openRideCandidate = useCallback(
     (key: string, alightStopId?: number) => {
@@ -409,7 +405,7 @@ export default function TransitShell() {
           isLoading={linesQuery.isLoading || stationsQuery.isLoading}
           onSelectResult={selection.selectResult}
           onGoTo={selection.openPlannerTo}
-          onOpenStop={handleOpenStopBoard}
+          onOpenStop={openStopBoard}
           onOpenPlanner={() => selection.setPlannerOpen(true)}
         />
       </div>
@@ -491,7 +487,7 @@ export default function TransitShell() {
           onShowVehicle={showVehicle}
           routeLine={focusedRouteLine}
           selectedStopBoard={state.selectedStopBoard}
-          onOpenStopBoard={handleOpenStopBoard}
+          onOpenStopBoard={openStopBoard}
           onCloseStopBoard={selection.closeStopBoard}
           onFocusStopLocation={focusMapLocation}
           onSelectResult={selection.selectResult}
