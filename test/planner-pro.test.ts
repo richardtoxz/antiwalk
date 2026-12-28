@@ -194,10 +194,10 @@ test("recent-journeys validates places, deduplicates by proximity or name, caps 
     assert.equal(readRecentJourneys().length, 2);
     assert.equal(readRecentJourneys()[0].usedAt, 4000);
 
-    // Generic "Minha localização" at distant coordinates must NOT collapse into one entry.
+    // "Minha localização" is located again when used, so one entry stands for it from anywhere.
     recordRecentJourney(makePlace("Minha localização", -15.75, -47.88), destA, 5000);
     recordRecentJourney(makePlace("Minha localização", -15.84, -48.05), destA, 6000);
-    assert.equal(readRecentJourneys().length, 4);
+    assert.equal(readRecentJourneys().length, 3);
 
     // Enforce maximum cap of 6 pairs.
     for (let i = 0; i < 6; i += 1) {

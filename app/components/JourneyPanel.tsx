@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
-import { recordRecentJourney } from "@/lib/navigation/recent-journeys";
+import { recordRecentJourney, type RecentJourney } from "@/lib/navigation/recent-journeys";
 import {
   CURRENT_LOCATION,
   clockWithDay,
@@ -389,6 +389,21 @@ export default function JourneyPanel({
     [cancelInFlightRequest, onDestination],
   );
 
+  const handleRecent = ({ origin: from, destination: to }: RecentJourney) => {
+    // Kept only as a name: the passenger may be somewhere else by now.
+    const isHere = (place: Place) => place.name === CURRENT_LOCATION;
+    handleOriginChange(isHere(from) ? null : from);
+    handleDestinationChange(isHere(to) ? null : to);
+    if (!isHere(from) && !isHere(to)) return;
+    locateAutoOrigin({
+      onSuccess: ({ lat, lng }) => {
+        if ((isHere(from) ? originRef : destinationRef).current) return;
+        (isHere(from) ? onOrigin : onDestination)({ name: CURRENT_LOCATION, lat, lng });
+      },
+      onError: () => setAutoLocateError("Não foi possível obter sua localização. Digite o lugar ou marque no mapa."),
+    });
+  };
+
   const handleSwap = useCallback(() => {
     cancelAutoGeo();
     clearAutoGeoError();
@@ -768,6 +783,7 @@ export default function JourneyPanel({
           turnstileResetKey={turnstileResetKey}
           onOriginChange={handleOriginChange}
           onDestinationChange={handleDestinationChange}
+          onRecent={handleRecent}
           onSwap={handleSwap}
           onPickOrigin={() => {
             cancelAutoGeo();

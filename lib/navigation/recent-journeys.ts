@@ -21,7 +21,6 @@ export const RECENT_JOURNEY_DEDUP_METERS = 50;
 const STORAGE_KEY = "antiwalk-recent-journeys";
 const EVENT_NAME = `recent-journeys:${STORAGE_KEY}`;
 const EMPTY_RECENT_JOURNEYS: readonly RecentJourney[] = Object.freeze([]);
-const GENERIC_LOCATION_NAME = "minha localizacao";
 
 export function isValidRecentPlace(value: unknown): value is Place {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -74,10 +73,7 @@ export function isSameRecentPlace(a: Place, b: Place): boolean {
   }
   const normA = normalizePlaceName(a.name);
   const normB = normalizePlaceName(b.name);
-  if (normA.length === 0 || normA !== normB) return false;
-  // "Minha localização" changes coordinates across the city, so only deduplicate it by proximity.
-  if (normA === GENERIC_LOCATION_NAME) return false;
-  return true;
+  return normA.length > 0 && normA === normB;
 }
 
 function isSameJourneyPair(

@@ -15,6 +15,7 @@ import {
   readRecentJourneysOnServer,
   removeRecentJourney,
   subscribeRecentJourneys,
+  type RecentJourney,
 } from "@/lib/navigation/recent-journeys";
 import {
   readSavedPlaces,
@@ -58,6 +59,7 @@ export interface JourneyFormProps {
   turnstileResetKey: number;
   onOriginChange: (place: Place | null) => void;
   onDestinationChange: (place: Place | null) => void;
+  onRecent: (journey: RecentJourney) => void;
   onSwap: () => void;
   onPickOrigin: () => void;
   onPickDestination: () => void;
@@ -87,6 +89,7 @@ export default function JourneyForm({
   turnstileResetKey,
   onOriginChange,
   onDestinationChange,
+  onRecent,
   onSwap,
   onPickOrigin,
   onPickDestination,
@@ -248,10 +251,7 @@ export default function JourneyForm({
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    onOriginChange(item.origin);
-                    onDestinationChange(item.destination);
-                  }}
+                  onClick={() => onRecent(item)}
                   className="glass-interactive inline-flex min-h-11 min-w-0 items-center gap-1.5 pl-3 pr-2 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
                 >
                   <History
