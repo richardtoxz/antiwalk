@@ -6,6 +6,7 @@ import {
   analyzeLineHeadway,
   evaluateCatchability,
   getStopBoardArrivals,
+  nextBusLabel,
   nextDeparturesLabel,
   projectVehiclesOntoStops,
   stopsAwayFrom,
@@ -34,6 +35,9 @@ test("nextDeparturesLabel lists the soonest arrivals and drops past ones and old
   const arrivals = [arrival("C", 720), arrival("old", -60), arrival("lost", 120, 301), arrival("A", -10, 30), arrival("B", 181), arrival("D", 900)];
   assert.equal(nextDeparturesLabel(arrivals, now), "A agora · B em 4 min · C em 12 min");
   assert.equal(nextDeparturesLabel([], now), "");
+  const [bus] = arrivals;
+  assert.match(nextBusLabel({ ...bus, arrivalAt: new Date(now + 60_000).toISOString() }, now), / às \d\d:\d\d$/);
+  assert.equal(nextBusLabel({ ...bus, arrivalAt: new Date(now - 60_000).toISOString() }, now), "", "já passou");
 });
 
 function installMockBrowserStorage({ throwOnSet = false, throwOnGet = false } = {}) {

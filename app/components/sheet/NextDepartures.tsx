@@ -1,8 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { timeWithDay } from "@/lib/transport/journeys";
-import { getStopBoardArrivals, nextDeparturesLabel, stopBoardQueryKey } from "@/lib/transport/stop-board";
+import { getStopBoardArrivals, nextBusLabel, nextDeparturesLabel, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { scheduledLabel, timetableDays } from "@/lib/transport/timetable";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { useStopTimetable } from "./StopTimetable";
@@ -34,11 +33,11 @@ export default function NextDepartures({
     retry: false,
   });
   const today = useStopTimetable(stopId, timetableDays(now)[0].date, keepToday && live && visible && now > 0);
-  const next = query.data?.next;
+  const next = nextBusLabel(query.data?.next, now);
   return (
     <span className="block truncate text-xs tabular-nums text-foreground/75">
       {nextDeparturesLabel(query.data?.arrivals ?? [], now) ||
-        (next && `Próximo: ${next.line} ${timeWithDay(next.arrivalAt, now)}`) ||
+        (next && `Próximo: ${next}`) ||
         scheduledLabel(today.data, now) ||
         fallback}
     </span>

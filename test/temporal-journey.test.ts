@@ -597,4 +597,5 @@ test("a próxima viagem de uma busca sem rota diz o dia quando não é hoje, no 
   assert.equal(timeWithDay("2026-12-31T23:50:00-03:00", now), "às 23:50");
   assert.equal(timeWithDay("2027-01-01T04:27:00-03:00", now), "amanhã às 04:27");
   assert.equal(timeWithDay("2027-01-02T07:05:00Z", now), "02/01 às 04:05");
+  assert.equal(timeWithDay("", now), "às --:--");
 });

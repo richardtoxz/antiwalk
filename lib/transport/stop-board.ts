@@ -2,7 +2,7 @@
 // (catchability, live vehicle projection onto stop timelines, and headway / bus-bunching analysis).
 import { snapToRoute, type LngLat } from "../geo/route-geometry.ts";
 import { fetchJson } from "./http.ts";
-import type { Arrival, ArrivalsResponse } from "./journeys.ts";
+import { timeWithDay, type Arrival, type ArrivalsResponse } from "./journeys.ts";
 import { EXPIRED_POSITION_MS, positionQuality, type PositionQuality } from "./quality.ts";
 import type { BusStop, BusVehicle } from "./types";
 
@@ -71,6 +71,11 @@ export function nextDeparturesLabel(arrivals: readonly Arrival[], now: number, l
       return `${arrival.line} ${minutes <= 0 ? "agora" : `em ${minutes} min`}`;
     })
     .join(" · ");
+}
+
+/** The bus after an empty board, like "0.110 amanhã às 04:27", or nothing once it has passed. */
+export function nextBusLabel(next: Arrival | null | undefined, now: number, link = " "): string {
+  return next && Date.parse(next.arrivalAt) >= now - 30_000 ? `${next.line}${link}${timeWithDay(next.arrivalAt, now)}` : "";
 }
 
 /** Walking time in minutes at ~80 m/min urban walking speed, or null for invalid input. */

@@ -10,7 +10,7 @@ import {
   toggleFavoriteStop,
 } from "@/lib/navigation/favorite-stops";
 import { getErrorMessage } from "@/lib/transport/hooks";
-import { localTime, timeWithDay } from "@/lib/transport/journeys";
+import { localTime } from "@/lib/transport/journeys";
 import { walkingLabel } from "@/lib/transport/nearby";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import {
@@ -19,6 +19,7 @@ import {
   getStopBoardArrivals,
   getStopInfrastructure,
   minutesUntil,
+  nextBusLabel,
   stopBoardQueryKey,
   stopInfrastructureLabel,
   upcomingArrivals,
@@ -145,6 +146,8 @@ export default function StopBoardPanel({
     () => upcomingArrivals(query.data?.arrivals ?? [], referenceNow),
     [query.data, referenceNow],
   );
+
+  const nextBus = nextBusLabel(query.data?.next, referenceNow, ", ");
 
   const availableLines = useMemo(
     () => [...new Set(arrivals.map((a) => a.line.trim()).filter(Boolean))],
@@ -483,8 +486,8 @@ export default function StopBoardPanel({
             <div className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
               <p className="font-semibold text-foreground">Nenhuma chegada prevista agora</p>
               <p className="mt-1 text-xs leading-relaxed text-foreground/75">
-                {query.data.next
-                  ? `O próximo ônibus é o ${query.data.next.line}, ${timeWithDay(query.data.next.arrivalAt, referenceNow)}.`
+                {nextBus
+                  ? `O próximo ônibus é o ${nextBus}.`
                   : "Não encontramos chegadas previstas nas próximas duas horas para este ponto."}
               </p>
               {stop.lines && stop.lines.length > 0 && (

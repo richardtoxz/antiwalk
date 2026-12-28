@@ -303,6 +303,7 @@ export function localTime(timestamp: string): string {
 /** A time with its day when it is not today, in Brasília: "amanhã às 04:27". */
 export function timeWithDay(timestamp: string, nowMs: number): string {
   // Brasília has been at UTC-3 all year since 2019.
+  if (!Number.isFinite(Date.parse(timestamp))) return "às --:--";
   const local = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString();
   const moment = local(Date.parse(timestamp));
   const date = moment.slice(0, 10);
