@@ -640,7 +640,7 @@ export default function BusLineDetailView({
                           !isSelected && "border-b border-border/70",
                         )}
                       >
-                        <span className={cn("min-w-0 flex-1 truncate text-sm", (isEdge || isSelected) && "font-semibold")}>
+                        <span className={cn("line-clamp-2 min-w-0 flex-1 text-sm leading-snug", (isEdge || isSelected) && "font-semibold")}>
                           {stop.name}
                         </span>
                         <ChevronDown

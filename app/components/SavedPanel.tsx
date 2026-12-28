@@ -519,7 +519,7 @@ export default function SavedPanel({
                     <MapPin className="h-4 w-4" aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-foreground">{stop.name}</span>
+                    <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">{stop.name}</span>
                     <NextDepartures stopId={stop.stopId} live={index < LIVE_STOPS} keepToday fallback={linesLabel(stop)} />
                   </span>
                 </button>
@@ -564,7 +564,7 @@ export default function SavedPanel({
                   <SelectionIcon type={item.type} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-foreground">{item.title}</span>
-                    <span className="block truncate text-xs text-foreground/75">{item.subtitle}</span>
+                    <span className="line-clamp-2 text-xs text-foreground/75">{item.subtitle}</span>
                   </span>
                 </button>
                 {onToggleFavorite && (
@@ -602,7 +602,7 @@ export default function SavedPanel({
                   <SelectionIcon type={item.type} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-foreground">{item.title}</span>
-                    <span className="block truncate text-xs text-foreground/75">{item.subtitle}</span>
+                    <span className="line-clamp-2 text-xs text-foreground/75">{item.subtitle}</span>
                   </span>
                 </button>
               </li>

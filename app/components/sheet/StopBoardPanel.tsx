@@ -442,7 +442,7 @@ export default function StopBoardPanel({
                             </span>
                           )}
                         </span>
-                        <span className="mt-1 block truncate text-xs font-medium text-foreground/80">
+                        <span className="mt-1 line-clamp-2 text-xs font-medium text-foreground/80">
                           {arrival.headsign}
                         </span>
                       </span>

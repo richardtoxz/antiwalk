@@ -110,7 +110,7 @@ export default function StopTimetable({
                           {localTime(departure.at)}
                         </time>
                         <LineChip line={departure.line} color={null} />
-                        <span className="min-w-0 truncate text-xs text-foreground/80">{departure.headsign}</span>
+                        <span className="line-clamp-2 min-w-0 text-xs text-foreground/80">{departure.headsign}</span>
                       </button>
                     </li>
                   ))}
