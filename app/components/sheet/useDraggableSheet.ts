@@ -82,12 +82,12 @@ export function useDraggableSheet({
   isDesktop,
   isMobileDraggable,
   selectionKey,
-  journey,
+  floatingCard,
 }: {
   isDesktop: boolean;
   isMobileDraggable: boolean;
   selectionKey: string;
-  journey: object | null;
+  floatingCard: object | string | null;
 }) {
   const sheetRef = useRef<HTMLElement>(null);
   const sliderRef = useRef<HTMLDivElement>(null);
@@ -317,12 +317,12 @@ export function useDraggableSheet({
     return () => cancelAnimationFrame(frame);
   }, [selectionKey, isDesktop, snapTo]);
 
-  // A journey opens on the map, with its guide. This runs after the effect above.
+  // The journey guide and the ride card open over the map. This runs after the effect above.
   useEffect(() => {
-    if (!journey || isDesktop) return;
+    if (!floatingCard || isDesktop) return;
     const frame = requestAnimationFrame(() => snapTo("peek"));
     return () => cancelAnimationFrame(frame);
-  }, [journey, isDesktop, snapTo]);
+  }, [floatingCard, isDesktop, snapTo]);
 
   useEffect(() => {
     if (currentSnap === "full" && isMobileDraggable) {

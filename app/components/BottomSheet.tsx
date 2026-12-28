@@ -7,7 +7,7 @@ import type { BusRenderMode } from "@/lib/map/render-mode";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { lineSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
 import type { SavedPlaceSlot } from "@/lib/navigation/saved-places";
-import type { JourneyOption, Place } from "@/lib/transport/journeys";
+import type { Place } from "@/lib/transport/journeys";
 import type { BusDataStatus } from "@/lib/transport/realtime";
 import type {
   BusRouteDetailsResponse,
@@ -48,7 +48,8 @@ export interface BottomSheetProps {
   busStatus?: BusDataStatus;
   busDataQuality?: string;
   now?: number;
-  journey?: JourneyOption | null;
+  /** What the card over the map is about; a new one lowers the sheet to show it. */
+  floatingCard?: object | string | null;
   selectedStopId: number | null;
   onSelectStop: (id: number | null) => void;
   socketState: SocketConnectionState;
@@ -62,6 +63,8 @@ export interface BottomSheetProps {
   onChangeLineDirection: (line: string, directionId: number) => void;
   activeBusRoutesData: Record<string, BusRouteDetailsResponse>;
   busVehicles: BusVehicle[];
+  busesOtherWay: number;
+  onShowVehicle: (vehicleId: string) => void;
   routeLine?: LngLat[];
   selectedStopBoard?: FavoriteStop | null;
   onOpenStopBoard?: (stop: FavoriteStop) => void;
@@ -93,9 +96,9 @@ export default function BottomSheet(props: BottomSheetProps) {
     selectedStation, isStationsLoading = false, selectedPlatform, onSelectPlatform,
     metroTrains, metroStatus, metroRealtimeMode, isMetroLoading, metroError,
     isBusLoading, busError, onRetryBus, busLastUpdate, busStatus, busDataQuality, now,
-    journey = null, selectedStopId, onSelectStop, socketState, selectedLines, focusedLine,
+    floatingCard = null, selectedStopId, onSelectStop, socketState, selectedLines, focusedLine,
     onSelectFocusedLine, onRemoveLine, selectedStationCode, onSelectStationCode,
-    lineDirections, onChangeLineDirection, activeBusRoutesData, busVehicles,
+    lineDirections, onChangeLineDirection, activeBusRoutesData, busVehicles, busesOtherWay, onShowVehicle,
     routeLine, selectedStopBoard = null, onOpenStopBoard, onCloseStopBoard, onFocusStopLocation,
     onSelectResult, isRealtimeFallback = false, hasCachedRoutes = false,
     busMode = "auto", onBusModeChange, uses3D = false, slow3DActive, onResetSlow3D,
@@ -140,7 +143,7 @@ export default function BottomSheet(props: BottomSheetProps) {
     isDesktop,
     isMobileDraggable,
     selectionKey: `${focusedLine ?? ""}|${selectedStationCode ?? ""}|${selectedStopId ?? ""}|${selectedStopBoard?.stopId ?? ""}`,
-    journey,
+    floatingCard,
   });
 
   const closePanel = useCallback(() => {
@@ -357,6 +360,8 @@ export default function BottomSheet(props: BottomSheetProps) {
                     currentDirectionId={currentDirectionId}
                     currentRouteData={activeBusRoutesData[effectiveLine]}
                     focusedBusVehicles={busVehicles}
+                    busesOtherWay={busesOtherWay}
+                    onShowVehicle={onShowVehicle}
                     busStatus={busStatus}
                     busDataQuality={busDataQuality}
                     busLastUpdate={busLastUpdate}

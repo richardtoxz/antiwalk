@@ -96,7 +96,7 @@ export function useBusLineData({
   } = useBusRealtimeData(selectedLines, activeBusRoutesData);
 
   // Match each vehicle to its running direction (recovering when GPS lags on previous trip).
-  const directionMatchedVehicles = useMemo(() => {
+  const { directionMatchedVehicles, otherWay } = useMemo(() => {
     const tripToDir: Record<string, number> = {};
     const dirLines: Record<string, { directionId: number; line: LngLat[] }[]> = {};
 
@@ -112,6 +112,7 @@ export function useBusLineData({
     }
 
     const list: DirectionalBusVehicle[] = [];
+    const otherWay: Record<string, number> = {};
     for (const [key, vehicles] of Object.entries(busVehiclesByTrip)) {
       const sep = key.lastIndexOf(":");
       const line = key.slice(0, sep);
@@ -130,9 +131,10 @@ export function useBusLineData({
           if (other) directionId = other.directionId;
         }
         if (directionId === selectedDir) list.push(vehicle);
+        else otherWay[line] = (otherWay[line] ?? 0) + 1;
       }
     }
-    return list;
+    return { directionMatchedVehicles: list, otherWay };
   }, [busVehiclesByTrip, activeBusRoutesData, effectiveLineDirections]);
 
   // Filter vehicles and cached-route status strictly by focusedLine (Fix P0).
@@ -241,6 +243,7 @@ export function useBusLineData({
     effectiveLineDirections,
     directionMatchedVehicles,
     focusedBusVehicles,
+    busesOtherWay: (focusedLine && otherWay[focusedLine]) || 0,
     isBusLoading,
     busError,
     hasFocusedCachedRoute,

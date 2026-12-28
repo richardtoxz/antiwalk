@@ -225,6 +225,7 @@ export default function TransitShell() {
     refreshBusPopupHtml,
     fitJourneyBounds,
     openManagedPopup,
+    openBusPopup,
     closePopupByKind,
   } = useMapLayers({
     mapInstance,
@@ -251,6 +252,18 @@ export default function TransitShell() {
     onOpenRideCandidate: openRideCandidate,
     onCompletePicking: selection.completePicking,
   });
+
+  const { focusedBusVehicles } = bus;
+  const showVehicle = useCallback(
+    (vehicleId: string) => {
+      const vehicle = focusedBusVehicles.find((v) => String(v.vehicleId) === vehicleId);
+      if (!mapInstance || !vehicle) return;
+      mapInstance.stop();
+      void mapInstance.once("moveend", () => openBusPopup(`${vehicle.lineShortName}:${vehicleId}`));
+      focusMapLocation(vehicle.lat, vehicle.lng);
+    },
+    [mapInstance, focusedBusVehicles, openBusPopup, focusMapLocation],
+  );
 
   const { layerStatus: mobilityLayerStatus } = useMobilityMapLayers({
     mapInstance,
@@ -420,7 +433,7 @@ export default function TransitShell() {
           onRetryBus={bus.retryBus}
           busLastUpdate={bus.busLastUpdate}
           busStatus={bus.focusedBusStatus}
-          journey={state.journey}
+          floatingCard={rideCandidate ?? ownRide?.shareToken ?? state.journey}
           selectedStopId={state.selectedStopId}
           onSelectStop={selection.selectStop}
           socketState={socketState}
@@ -434,6 +447,8 @@ export default function TransitShell() {
           onChangeLineDirection={selection.changeLineDirection}
           activeBusRoutesData={bus.activeBusRoutesData}
           busVehicles={bus.focusedBusVehicles}
+          busesOtherWay={bus.busesOtherWay}
+          onShowVehicle={showVehicle}
           routeLine={focusedRouteLine}
           selectedStopBoard={state.selectedStopBoard}
           onOpenStopBoard={handleOpenStopBoard}

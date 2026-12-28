@@ -91,6 +91,8 @@ export interface BusLineDetailViewProps {
   currentDirectionId: number;
   currentRouteData?: BusRouteDetailsResponse;
   focusedBusVehicles: BusVehicle[];
+  busesOtherWay: number;
+  onShowVehicle: (vehicleId: string) => void;
   busStatus?: BusDataStatus;
   busDataQuality?: string;
   busLastUpdate: string | null;
@@ -116,6 +118,8 @@ export default function BusLineDetailView({
   currentDirectionId,
   currentRouteData,
   focusedBusVehicles,
+  busesOtherWay,
+  onShowVehicle,
   busStatus,
   busDataQuality: busDataQualityProp,
   busLastUpdate,
@@ -282,6 +286,7 @@ export default function BusLineDetailView({
   };
 
   const renderVehicleMarker = (vehicle: ProjectedVehicle, index: number) => {
+    const nextStop = vehicle.nextStopIndex === null ? null : routeStops[vehicle.nextStopIndex];
     const away = selectedStopIndex >= 0 ? stopsAwayFrom(vehicle, selectedStopIndex) : undefined;
     const isFresh = vehicle.quality === "fresh";
     const crowding = crowdingLabel(vehicle.crowding, now);
@@ -319,7 +324,11 @@ export default function BusLineDetailView({
         >
           <Bus className="h-3 w-3" aria-hidden />
         </span>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-foreground/[0.05] px-2.5 py-1.5 text-xs dark:bg-white/[0.07]">
+        <button
+          type="button"
+          onClick={() => onShowVehicle(vehicle.vehicleId)}
+          className="glass-interactive flex min-h-11 w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-foreground/[0.05] px-2.5 py-1.5 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-white/[0.07]"
+        >
           <span className="font-semibold tabular-nums text-foreground">Ônibus {vehicle.vehicleId}</span>
           {statusBadge}
           {vehicle.delayMinutes !== null && vehicle.delayMinutes >= 3 && (
@@ -333,7 +342,8 @@ export default function BusLineDetailView({
               {crowding}
             </span>
           )}
-        </div>
+          {!showAllStops && nextStop && <span className="w-full truncate text-foreground/75">Próxima parada: {nextStop.name}</span>}
+        </button>
       </li>
     );
   };
@@ -458,7 +468,11 @@ export default function BusLineDetailView({
               aria-hidden
             />
             <span>
-              {disconnected ? "Sem sinal ao vivo no momento" : DATA_LABELS[computedQuality] ?? "Aguardando sinal"}
+              {disconnected
+                ? "Sem sinal ao vivo no momento"
+                : computedQuality === "empty" && busesOtherWay > 0
+                  ? `Nenhum ônibus neste sentido agora, ${busesOtherWay} no outro`
+                  : (DATA_LABELS[computedQuality] ?? "Aguardando sinal")}
             </span>
           </span>
         )}

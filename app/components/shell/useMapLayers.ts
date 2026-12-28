@@ -764,6 +764,28 @@ export function useMapLayers({
     [mapInstance, shellRef],
   );
 
+  const openBusPopup = useCallback(
+    (key: string, at?: maplibregl.LngLat) => {
+      const now = Date.now();
+      const vehicle = vehiclesRef.current.find(
+        (v) => `${v.lineShortName}:${v.vehicleId}` === key && positionQuality(v, now) !== "expired",
+      );
+      if (!mapInstance || !vehicle) return;
+
+      const popup = new maplibregl.Popup({ maxWidth: "300px" })
+        .setLngLat(at ?? [vehicle.lng, vehicle.lat])
+        .setHTML(vehiclePopup(vehicle, now, { canStartRide: canStartRideRef.current }));
+      openManagedPopup(mapInstance, popup, "bus", key);
+
+      popup.getElement()?.addEventListener("click", (event) => {
+        if (!(event.target instanceof Element) || !event.target.closest(`[${START_RIDE_ATTRIBUTE}]`)) return;
+        onOpenRideCandidateRef.current(key);
+        popup.remove();
+      });
+    },
+    [mapInstance, openManagedPopup],
+  );
+
   // Interactive layer clicks & hover: registered ONCE per mapInstance (reads pickingRef, includes terminals).
   useEffect(() => {
     if (!mapInstance) return;
@@ -794,23 +816,7 @@ export function useMapLayers({
       if (pickingRef.current) return;
       const feature = e.features?.[0];
       if (!feature?.properties) return;
-      const key = `${feature.properties.lineShortName}:${feature.properties.vehicleId}`;
-      const now = Date.now();
-      const vehicle = vehiclesRef.current.find(
-        (v) => `${v.lineShortName}:${v.vehicleId}` === key && positionQuality(v, now) !== "expired",
-      );
-      if (!vehicle) return;
-
-      const popup = new maplibregl.Popup({ maxWidth: "300px" })
-        .setLngLat(e.lngLat)
-        .setHTML(vehiclePopup(vehicle, now, { canStartRide: canStartRideRef.current }));
-      openManagedPopup(mapInstance, popup, "bus", key);
-
-      popup.getElement()?.addEventListener("click", (event) => {
-        if (!(event.target instanceof Element) || !event.target.closest(`[${START_RIDE_ATTRIBUTE}]`)) return;
-        onOpenRideCandidateRef.current(key);
-        popup.remove();
-      });
+      openBusPopup(`${feature.properties.lineShortName}:${feature.properties.vehicleId}`, e.lngLat);
     };
 
     const handleMetroTrainClick = (e: maplibregl.MapLayerMouseEvent) => {
@@ -881,7 +887,7 @@ export function useMapLayers({
         mapInstance.off("mouseleave", layer, handleMouseLeave);
       }
     };
-  }, [mapInstance, openManagedPopup]);
+  }, [mapInstance, openBusPopup, openManagedPopup]);
 
   // Map-tap picking for journey origin/destination and saved Casa/Trabalho shortcuts.
   useEffect(() => {
@@ -922,6 +928,7 @@ export function useMapLayers({
     refreshBusPopupHtml,
     fitJourneyBounds,
     openManagedPopup,
+    openBusPopup,
     closePopupByKind,
   };
 }
