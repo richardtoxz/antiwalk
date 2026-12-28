@@ -170,6 +170,9 @@ function listen(): void {
     document.addEventListener("visibilitychange", onVisibilityChange);
   }
 
+  // Opened without a connection: no event will say so.
+  if (isBrowserOffline()) onOffline();
+
   cleanupListeners = () => {
     window.removeEventListener("offline", onOffline);
     window.removeEventListener("online", onOnline);

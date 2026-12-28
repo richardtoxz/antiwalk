@@ -6,6 +6,7 @@ import {
   reportUnreachable,
   resetConnectionForTests,
   retryNow,
+  subscribeConnection,
 } from "../lib/transport/connection.ts";
 
 const originalFetch = globalThis.fetch;
@@ -80,6 +81,19 @@ test("probes are suspended while navigator.onLine is false", async () => {
     retryNow();
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(fetchCalls, 0);
+
+    // The app opened without a connection says so before any request fails.
+    resetConnectionForTests();
+    const windowDesc = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
+    try {
+      subscribeConnection(() => {});
+      assert.equal(readConnection().status, "offline");
+      resetConnectionForTests();
+    } finally {
+      if (windowDesc) Object.defineProperty(globalThis, "window", windowDesc);
+      else delete (globalThis as Record<string, unknown>).window;
+    }
   } finally {
     if (navigatorDesc) {
       Object.defineProperty(globalThis, "navigator", navigatorDesc);
