@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import { useQueryClient } from "@tanstack/react-query";
 import type * as GeoJSON from "geojson";
 import type * as maplibregl from "maplibre-gl";
@@ -36,7 +37,6 @@ import type { MetroScheduleEntry } from "@/lib/transport/types";
 import { usePageVisible } from "@/lib/transport/visibility";
 import BottomNav from "./BottomNav";
 import BottomSheet from "./BottomSheet";
-import MapView from "./Map";
 import type { RideCandidate } from "./RidePanel";
 import SearchBar from "./SearchBar";
 import { useTheme } from "./ThemeProvider";
@@ -56,6 +56,22 @@ import { useTransit3DLayer } from "./shell/useTransit3DLayer";
 import { resolveEffectivePlatform, useTransitSelection } from "./shell/useTransitSelection";
 import { useUrlSync } from "./shell/useUrlSync";
 import { useVehicleAnimation } from "./shell/useVehicleAnimation";
+
+function MapMissing() {
+  return (
+    <p className="flex h-full items-center justify-center p-8 text-center text-sm">
+      Não foi possível carregar o mapa. A busca, os horários e as rotas continuam disponíveis.
+    </p>
+  );
+}
+
+// The map library is larger than the rest of the app: search and buttons do not wait for it. It is asked for here,
+// not when first drawn, so that it starts to load at once.
+const mapModule =
+  typeof window === "undefined"
+    ? Promise.resolve({ default: MapMissing })
+    : import("./Map").catch(() => ({ default: MapMissing }));
+const MapView = dynamic(() => mapModule, { ssr: false });
 
 function resolveTodayMetroStatus(schedule: MetroScheduleEntry[] | undefined): MetroScheduleEntry | undefined {
   if (!schedule || schedule.length === 0) return undefined;
@@ -162,6 +178,7 @@ export default function TransitShell() {
 
   const transit3D = useTransit3DLayer({
     mapInstance,
+    lineOpen: state.selectedLines.length > 0,
     routeLineFeatures: bus.routeLineFeatures,
     routeStopsFeatures: bus.routeStopsFeatures,
     lastVehicleFrameRef,
@@ -258,7 +275,6 @@ export default function TransitShell() {
     picking: state.picking,
     directionMatchedVehicles: bus.directionMatchedVehicles,
     ownRide,
-    use3D: transit3D.use3D,
     ensure3DLayerOnTop: transit3D.ensureLayerOnTop,
     onSelectStationCode: selection.selectStationCode,
     onSelectStop: selection.selectStop,
@@ -295,7 +311,6 @@ export default function TransitShell() {
     directionMatchedVehicles: bus.directionMatchedVehicles,
     activeBusRoutesData: bus.activeBusRoutesData,
     routeLineFeatures: bus.routeLineFeatures,
-    use3D: transit3D.use3D,
     visible,
     transit3DRef: transit3D.transit3DRef,
     watchFrameRateRef: transit3D.watchFrameRateRef,

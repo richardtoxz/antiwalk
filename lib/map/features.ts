@@ -56,6 +56,16 @@ export function latLngToLngLat(lat: number, lng: number): [number, number] {
   return [lng, lat];
 }
 
+/** South-west and north-east corners of the points. */
+export function boundsOf(points: [number, number][]): [[number, number], [number, number]] {
+  const lngs = points.map(([lng]) => lng);
+  const lats = points.map(([, lat]) => lat);
+  return [
+    [Math.min(...lngs), Math.min(...lats)],
+    [Math.max(...lngs), Math.max(...lats)],
+  ];
+}
+
 export function createRouteLineFeatureCollection(
   activeBusRoutesData: Record<string, BusRouteDetailsResponse>,
   lineDirections: Record<string, number>,

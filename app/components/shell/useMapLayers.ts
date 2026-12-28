@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import type * as GeoJSON from "geojson";
-import * as maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification } from "maplibre-gl";
 import {
+  boundsOf,
   escapeHtml,
   latLngToLngLat,
   ROUTE_LAYER_ID,
@@ -18,6 +19,7 @@ import {
   VEHICLES_LAYER_ID,
   VEHICLES_SOURCE_ID,
 } from "@/lib/map/features";
+import { MapPopup } from "@/lib/map/popup";
 import { pathThrough, type LngLat } from "@/lib/map/vehicle-motion";
 import { saveSavedPlace } from "@/lib/navigation/saved-places";
 import type { JourneyLeg, JourneyOption, Place } from "@/lib/transport/journeys";
@@ -25,6 +27,7 @@ import {
   getMetroLinesGeoJSON,
   getMetroStationsGeoJSON,
   getMetroTrainsGeoJSON,
+  METRO_STATIONS_MAP,
   parseActiveTrains,
   type RawTrainArrival,
 } from "@/lib/transport/metro-data";
@@ -33,7 +36,6 @@ import type { OwnRide } from "@/lib/transport/rides";
 import type { BusRouteDetailsResponse } from "@/lib/transport/types";
 import { visibleMapPadding } from "./map-padding";
 import type { PickingTarget } from "./useTransitSelection";
-import { setVehicleIconsHidden } from "./useTransit3DLayer";
 import type { DirectionalBusVehicle } from "./useVehicleAnimation";
 
 const STOPS_EDGE_LAYER_ID = "bus-stops-edge-layer";
@@ -191,7 +193,6 @@ export function useMapLayers({
   picking,
   directionMatchedVehicles,
   ownRide,
-  use3D,
   ensure3DLayerOnTop,
   onSelectStationCode,
   onSelectStop,
@@ -215,7 +216,6 @@ export function useMapLayers({
   picking: PickingTarget | null;
   directionMatchedVehicles: DirectionalBusVehicle[];
   ownRide: OwnRide | null;
-  use3D: boolean;
   ensure3DLayerOnTop: (map: maplibregl.Map) => void;
   onSelectStationCode: (code: string) => void;
   onSelectStop: (stopId: number, lineShortName: string) => void;
@@ -238,7 +238,6 @@ export function useMapLayers({
   const pickingRef = useRef(picking);
   const vehiclesRef = useRef(directionMatchedVehicles);
   const canStartRideRef = useRef(!ownRide);
-  const use3DRef = useRef(use3D);
   const ensure3DOnTopRef = useRef(ensure3DLayerOnTop);
   const onSelectStationRef = useRef(onSelectStationCode);
   const onSelectStopRef = useRef(onSelectStop);
@@ -276,9 +275,6 @@ export function useMapLayers({
   useEffect(() => {
     canStartRideRef.current = !ownRide;
   }, [ownRide]);
-  useEffect(() => {
-    use3DRef.current = use3D;
-  }, [use3D]);
   useEffect(() => {
     ensure3DOnTopRef.current = ensure3DLayerOnTop;
   }, [ensure3DLayerOnTop]);
@@ -537,14 +533,9 @@ export function useMapLayers({
               "icon-ignore-placement": true,
               "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.9, 14, 1, 17, 1.4],
             },
-            paint: {
-              "icon-opacity": use3DRef.current
-                ? 0
-                : ["case", ["==", ["get", "quality"], "fresh"], 1, 0.5],
-            },
+            // The 3D layer, below, hides them once it has loaded.
+            paint: { "icon-opacity": ["case", ["==", ["get", "quality"], "fresh"], 1, 0.5] },
           });
-        } else {
-          setVehicleIconsHidden(map, use3DRef.current);
         }
 
         if (!map.getLayer("bus-vehicles-text-layer")) {
@@ -744,12 +735,7 @@ export function useMapLayers({
     if (coordinates.length === 0) return;
 
     lastFittedRouteKeyRef.current = targetKey;
-    const bounds = coordinates.reduce(
-      (acc, coord) => acc.extend(coord as [number, number]),
-      new maplibregl.LngLatBounds(coordinates[0] as [number, number], coordinates[0] as [number, number]),
-    );
-
-    mapInstance.fitBounds(bounds, {
+    mapInstance.fitBounds(boundsOf(coordinates), {
       padding: visibleMapPadding(true, shellRef.current),
       maxZoom: 14,
       duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700,
@@ -765,9 +751,7 @@ export function useMapLayers({
       }
       const points = option.legs.flatMap((l) => l.path);
       if (points.length === 0 || !mapInstance) return;
-      const bounds = new maplibregl.LngLatBounds(points[0], points[0]);
-      points.forEach((p) => bounds.extend(p));
-      mapInstance.fitBounds(bounds, {
+      mapInstance.fitBounds(boundsOf(points), {
         padding: visibleMapPadding(false, shellRef.current),
         maxZoom: 15,
         duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
@@ -784,7 +768,7 @@ export function useMapLayers({
       );
       if (!mapInstance || !vehicle) return;
 
-      const popup = new maplibregl.Popup({ maxWidth: "300px" })
+      const popup = new MapPopup({ maxWidth: "300px" })
         .setLngLat(at ?? [vehicle.lng, vehicle.lat])
         .setHTML(vehiclePopup(vehicle, now, { canStartRide: canStartRideRef.current }));
       openManagedPopup(mapInstance, popup, "bus", key);
@@ -820,7 +804,7 @@ export function useMapLayers({
       if (typeof lineShortName === "string" && Number.isFinite(parsedStopId)) {
         onSelectStopRef.current(parsedStopId, lineShortName);
       }
-      const popup = new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setText(String(name ?? "Parada"));
+      const popup = new MapPopup({ closeButton: false }).setLngLat(e.lngLat).setText(String(name ?? "Parada"));
       openManagedPopup(mapInstance, popup, "stop");
     };
 
@@ -835,7 +819,7 @@ export function useMapLayers({
       if (pickingRef.current) return;
       const feature = e.features?.[0];
       if (!feature?.properties) return;
-      const { id, linha, sentido, destino_final, minutesToArrival } = feature.properties;
+      const { id, linha, sentido, destino_final, nextStationCode, minutesToArrival } = feature.properties;
       const minutes = Number(minutesToArrival);
       const hasMinutes = minutesToArrival != null && minutesToArrival !== "" && Number.isFinite(minutes);
       const etaBadge =
@@ -845,7 +829,7 @@ export function useMapLayers({
             ? `<span class="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-foreground dark:bg-white/12">Chega em ${escapeHtml(minutes)} min</span>`
             : `<span class="inline-flex items-center rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-[11px] font-medium text-foreground/75 dark:bg-white/12">Previsão indisponível</span>`;
 
-      const popup = new maplibregl.Popup({ closeButton: false, maxWidth: "300px" }).setLngLat(e.lngLat).setHTML(`
+      const popup = new MapPopup({ closeButton: false, maxWidth: "300px" }).setLngLat(e.lngLat).setHTML(`
         <div class="min-w-[216px] max-w-[260px] p-1 text-foreground">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-sm font-bold leading-tight tabular-nums">Trem ${escapeHtml(id)}</div>
@@ -854,6 +838,7 @@ export function useMapLayers({
           <div class="mt-2 space-y-1 rounded-xl bg-foreground/[0.06] px-2.5 py-2 text-xs dark:bg-white/[0.08]">
             <div><span class="text-foreground/75">Sentido:</span> <span class="font-medium text-foreground">${escapeHtml(sentido)}</span></div>
             <div><span class="text-foreground/75">Destino:</span> <span class="font-medium text-foreground">${escapeHtml(destino_final)}</span></div>
+            <div><span class="text-foreground/75">Próxima:</span> <span class="font-medium text-foreground">${escapeHtml(METRO_STATIONS_MAP[nextStationCode]?.name)}</span></div>
           </div>
           <div class="mt-2 flex items-center justify-between gap-2">${etaBadge}</div>
           <div class="mt-1.5 text-[11px] text-foreground/75">Posição estimada pela previsão de chegada.</div>

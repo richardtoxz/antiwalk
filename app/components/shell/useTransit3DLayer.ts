@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type * as GeoJSON from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import { safelyRunMapOperation, VEHICLES_LAYER_ID } from "@/lib/map/features";
@@ -45,7 +45,7 @@ function readSlow3DOnServer(): boolean {
 }
 
 // Flat icons stay in place (they keep the click target); in 3D mode they are fully transparent.
-export function setVehicleIconsHidden(map: maplibregl.Map, hidden: boolean) {
+function setVehicleIconsHidden(map: maplibregl.Map, hidden: boolean) {
   if (!map.getStyle() || !map.getLayer(VEHICLES_LAYER_ID)) return;
   safelyRunMapOperation("toggle-2d-vehicle-icons", () => {
     map.setPaintProperty(
@@ -58,12 +58,15 @@ export function setVehicleIconsHidden(map: maplibregl.Map, hidden: boolean) {
 
 export function useTransit3DLayer({
   mapInstance,
+  lineOpen,
   routeLineFeatures,
   routeStopsFeatures,
   lastVehicleFrameRef,
   toVehicles3DRef,
 }: {
   mapInstance: maplibregl.Map | null;
+  /** Whether any line is open: without one there is nothing to draw in 3D. */
+  lineOpen: boolean;
   routeLineFeatures: GeoJSON.FeatureCollection<GeoJSON.LineString>;
   routeStopsFeatures: GeoJSON.FeatureCollection<GeoJSON.Point>;
   lastVehicleFrameRef: React.RefObject<GeoJSON.FeatureCollection<GeoJSON.Point>>;
@@ -73,6 +76,10 @@ export function useTransit3DLayer({
   const slow3DActive = useSyncExternalStore(subscribeBusMode, readSlow3DActive, readSlow3DOnServer);
   const capable3D = useSyncExternalStore(subscribeBusMode, () => resolveUses3D(busMode), () => false);
   const use3D = capable3D && !(busMode === "auto" && slow3DActive);
+
+  // The 3D code is large: it loads with the first line, and stays for the next ones.
+  const [needed, setNeeded] = useState(lineOpen);
+  if (lineOpen && !needed) setNeeded(true);
 
   const transit3DRef = useRef<Transit3DLayer | null>(null);
   const stops3DRef = useRef<Stop3D[]>([]);
@@ -124,7 +131,7 @@ export function useTransit3DLayer({
   }, []);
 
   useEffect(() => {
-    if (!mapInstance || !use3D) return;
+    if (!mapInstance || !use3D || !needed) return;
     let cancelled = false;
     let layer: Transit3DLayer | null = null;
 
@@ -141,6 +148,22 @@ export function useTransit3DLayer({
         console.error("[map] Failed to load 3D transit layer", error);
       });
 
+    return () => {
+      cancelled = true;
+      transit3DRef.current = null;
+      safelyRunMapOperation("cleanup-transit-3d-layer", () => {
+        if (!mapInstance.getStyle()) return;
+        if (mapInstance.getLayer(TRANSIT_3D_LAYER_ID)) {
+          mapInstance.removeLayer(TRANSIT_3D_LAYER_ID);
+        }
+        setVehicleIconsHidden(mapInstance, false);
+      });
+      layer?.releaseGPUResources();
+    };
+  }, [mapInstance, use3D, needed, ensureLayerOnTop, lastVehicleFrameRef, toVehicles3DRef]);
+
+  useEffect(() => {
+    if (!mapInstance || !use3D) return;
     // Tilting is what shows the models in 3D; it stays off in light mode.
     safelyRunMapOperation("enable-3d-camera", () => {
       mapInstance.dragRotate.enable();
@@ -155,23 +178,14 @@ export function useTransit3DLayer({
     });
 
     return () => {
-      cancelled = true;
-      transit3DRef.current = null;
-      safelyRunMapOperation("cleanup-transit-3d-layer", () => {
+      safelyRunMapOperation("disable-3d-camera", () => {
         mapInstance.dragRotate.disable();
         mapInstance.touchZoomRotate.disableRotation();
         mapInstance.touchPitch.disable();
         mapInstance.easeTo({ pitch: 0, bearing: 0, duration: 0 });
-        if (mapInstance.getStyle()) {
-          if (mapInstance.getLayer(TRANSIT_3D_LAYER_ID)) {
-            mapInstance.removeLayer(TRANSIT_3D_LAYER_ID);
-          }
-          setVehicleIconsHidden(mapInstance, false);
-        }
       });
-      layer?.releaseGPUResources();
     };
-  }, [mapInstance, use3D, ensureLayerOnTop, lastVehicleFrameRef, toVehicles3DRef]);
+  }, [mapInstance, use3D]);
 
   // Stops for the 3D layer, oriented by the route's direction at each stop.
   useEffect(() => {

@@ -53,7 +53,6 @@ export function useVehicleAnimation({
   directionMatchedVehicles,
   activeBusRoutesData,
   routeLineFeatures,
-  use3D,
   visible,
   transit3DRef,
   watchFrameRateRef,
@@ -67,7 +66,6 @@ export function useVehicleAnimation({
   directionMatchedVehicles: DirectionalBusVehicle[];
   activeBusRoutesData: Record<string, BusRouteDetailsResponse>;
   routeLineFeatures: GeoJSON.FeatureCollection<GeoJSON.LineString>;
-  use3D: boolean;
   visible: boolean;
   transit3DRef: React.RefObject<Transit3DLayer | null>;
   watchFrameRateRef: React.RefObject<boolean>;
@@ -84,7 +82,6 @@ export function useVehicleAnimation({
   const rafRef = useRef<number | null>(null);
   const cleanupVisRef = useRef<(() => void) | null>(null);
 
-  const use3DRef = useRef(use3D);
   const visibleRef = useRef(visible);
   const onSlow3DRef = useRef(onSlow3D);
   const onBusPositionFrameRef = useRef(onBusPositionFrame);
@@ -93,9 +90,6 @@ export function useVehicleAnimation({
   const routesDataRef = useRef(activeBusRoutesData);
   const routeLinesRef = useRef(routeLineFeatures);
 
-  useEffect(() => {
-    use3DRef.current = use3D;
-  }, [use3D]);
   useEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
@@ -257,6 +251,7 @@ export function useVehicleAnimation({
       let last2DSyncAt = -Infinity;
       let frames = 0;
       let hiddenDuringWindow = document.hidden || !visibleRef.current;
+      const startedIn3D = transit3DRef.current !== null;
 
       const handleVisibilityChange = () => {
         if (document.hidden) hiddenDuringWindow = true;
@@ -274,7 +269,7 @@ export function useVehicleAnimation({
         const isStart = frames === 0;
         const isEnd = k >= 1;
         const shouldSync2D =
-          !use3DRef.current || isStart || isEnd || time - last2DSyncAt >= TWO_D_SYNC_INTERVAL_IN_3D_MS;
+          !transit3DRef.current || isStart || isEnd || time - last2DSyncAt >= TWO_D_SYNC_INTERVAL_IN_3D_MS;
 
         if (shouldSync2D) {
           last2DSyncAt = time;
@@ -290,8 +285,9 @@ export function useVehicleAnimation({
           cleanupVisRef.current?.();
           cleanupVisRef.current = null;
 
-          // Only judge 3D FPS if the tab stayed visible for the entire animation window.
+          // Only judge 3D FPS if the 3D layer was there and the tab visible for the entire animation window.
           if (
+            startedIn3D &&
             watchFrameRateRef.current &&
             !hiddenDuringWindow &&
             visibleRef.current &&

@@ -14,7 +14,10 @@ import { PMTiles, Protocol } from "pmtiles";
 import { CachedSource, createIndexedDbByteStore, type ByteStore } from "@/lib/map/cached-source";
 import { buildMapStyle, mapTilesAbsoluteUrl } from "@/lib/map/style";
 import { BUS_ICON_PREFIX, drawBusIcon } from "@/lib/map/bus-icon";
+import { setPopupClass } from "@/lib/map/popup";
 import { useTheme } from "./ThemeProvider";
+
+setPopupClass(maplibregl.Popup);
 
 // Lets MapLibre read tiles straight from a PMTiles archive with range requests.
 let registeredPmtilesUrl: string | null = null;

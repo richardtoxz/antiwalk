@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import * as maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import { safelyRunMapOperation, upsertGeoJsonSource } from "@/lib/map/features";
 import {
   BIKE_LANES_LAYER_ID,
@@ -32,6 +32,7 @@ import {
   createTerminalsGeoJSON,
   sanitizeBikeLanesGeoJSON,
 } from "@/lib/map/mobility-layers";
+import { MapPopup } from "@/lib/map/popup";
 import {
   getBikeLanes,
   getBikeRacks,
@@ -682,7 +683,7 @@ export function useMobilityMapLayers({
       lngLat: maplibregl.LngLatLike,
       html: string,
     ) => {
-      const popup = new maplibregl.Popup({ maxWidth: "300px" })
+      const popup = new MapPopup({ maxWidth: "300px" })
         .setLngLat(lngLat)
         .setHTML(html);
       openMobilityLayerRef.current = layerKey;

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  boundsOf,
   createRouteLineFeatureCollection,
   createStopsFeatureCollection,
   createVehicleFeatureCollection,
@@ -21,6 +22,10 @@ const route = {
     { directionId: 1, tripId: 2, tripDetails: trip([[-15.78, -47.87], [-15.79, -47.88], [-15.80, -47.89]], []) },
   ],
 } as unknown as BusRouteDetailsResponse;
+
+test('boundsOf gives the south-west and north-east corners', () => {
+  assert.deepEqual(boundsOf([[-47.9, -15.8], [-48.1, -15.7], [-47.8, -16]]), [[-48.1, -16], [-47.8, -15.7]]);
+});
 
 test('isValidLngLat validates geographic bounds and rejects Null Island (0, 0)', () => {
   assert.equal(isValidLngLat(-15.79, -47.88), true);
