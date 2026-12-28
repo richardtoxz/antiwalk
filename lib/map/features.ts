@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import type * as GeoJSON from "geojson";
-import { positionQuality, positionAgeLabel } from "../transport/quality.ts";
+import { positionQuality, positionAgeLabel, wheelchairLabel } from "../transport/quality.ts";
 import type { BusRouteDetailsResponse, BusVehicle } from "@/lib/transport/types";
 
 export const ROUTE_SOURCE_ID = "bus-route-source";
@@ -43,10 +43,11 @@ export function vehiclePopup(
   const badge = isFresh
     ? '<span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-cta/25 px-2.5 py-0.5 text-[11px] font-semibold text-foreground"><span class="h-1.5 w-1.5 rounded-full bg-cta" aria-hidden="true"></span>Ao vivo</span>'
     : '<span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.08] px-2.5 py-0.5 text-[11px] font-medium text-foreground/75 dark:bg-white/12"><span class="h-1.5 w-1.5 rounded-full bg-foreground/50" aria-hidden="true"></span>Sem confirmação</span>';
+  const access = wheelchairLabel(vehicle.wheelchairAccessible);
   const ride = canStartRide
     ? `<button type="button" ${START_RIDE_ATTRIBUTE} class="glass-interactive mt-3 min-h-11 w-full rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground">Estou neste ônibus</button>`
     : "";
-  return `<div class="min-w-[220px] max-w-[264px] p-1 text-foreground"><div class="flex flex-wrap items-start justify-between gap-2 pr-8"><div class="min-w-0"><div class="text-sm font-bold leading-tight tabular-nums">Linha ${escapeHtml(vehicle.lineShortName)}</div><div class="mt-0.5 text-xs text-foreground/75 tabular-nums">Veículo ${escapeHtml(vehicle.vehicleId)}</div></div>${badge}</div><div class="mt-2.5 space-y-1 rounded-xl bg-foreground/[0.06] px-2.5 py-2 text-xs dark:bg-white/[0.08]"><div class="font-medium text-foreground">${escapeHtml(status)}</div><div class="text-foreground/75 tabular-nums">${escapeHtml(positionAgeLabel(vehicle, now))}</div>${isFresh ? "" : '<div class="text-[11px] font-medium text-amber-900 dark:text-amber-300">Posição sem confirmação recente.</div>'}</div>${ride}</div>`;
+  return `<div class="min-w-[220px] max-w-[264px] p-1 text-foreground"><div class="flex flex-wrap items-start justify-between gap-2 pr-8"><div class="min-w-0"><div class="text-sm font-bold leading-tight tabular-nums">Linha ${escapeHtml(vehicle.lineShortName)}</div><div class="mt-0.5 text-xs text-foreground/75 tabular-nums">Veículo ${escapeHtml(vehicle.vehicleId)}</div></div>${badge}</div><div class="mt-2.5 space-y-1 rounded-xl bg-foreground/[0.06] px-2.5 py-2 text-xs dark:bg-white/[0.08]"><div class="font-medium text-foreground">${escapeHtml(status)}</div><div class="text-foreground/75 tabular-nums">${escapeHtml(positionAgeLabel(vehicle, now))}</div>${access ? `<div class="text-foreground/75">${access}</div>` : ""}${isFresh ? "" : '<div class="text-[11px] font-medium text-amber-900 dark:text-amber-300">Posição sem confirmação recente.</div>'}</div>${ride}</div>`;
 }
 
 export function latLngToLngLat(lat: number, lng: number): [number, number] {

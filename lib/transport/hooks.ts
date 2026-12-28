@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ROUTE_DETAILS_TTL_MS,
@@ -10,6 +10,7 @@ import {
   routeDetailsCacheKey,
   startRouteMonitoring,
 } from "./bus.ts";
+import { getServiceAlerts, parseServiceAlerts } from "./alerts.ts";
 import { readCacheEntry, writeCacheEntry } from "./cache.ts";
 import { HttpError, fetchJson } from "./http.ts";
 import { getWebPush } from "./push.ts";
@@ -17,6 +18,7 @@ import { BACKEND_BACK_EVENT } from "./connection.ts";
 import { isUsableRouteCache } from "./quality.ts";
 import { transportQueryKeys } from "./query-keys.ts";
 import { usePageVisible } from "./visibility.ts";
+import { transportSocketClient } from "./websocket.ts";
 import type { BusRouteDetailsResponse } from "./types";
 import {
   getMetroSchedule,
@@ -64,6 +66,31 @@ export function useMetroTrainsQuery(
     enabled: Boolean(stationCode && platform),
     staleTime: 5000,
     refetchInterval,
+  });
+}
+
+/** Service alerts: loaded once over HTTP, then replaced by each change the socket announces. */
+export function useServiceAlertsQuery() {
+  const visible = usePageVisible();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!visible) return;
+    const receive = (message: unknown) => {
+      const alerts = parseServiceAlerts((message as { data?: unknown } | null)?.data);
+      if (alerts) queryClient.setQueryData(transportQueryKeys.alerts(), alerts);
+    };
+    transportSocketClient.subscribe("service:alerts", receive);
+    return () => transportSocketClient.unsubscribe("service:alerts", receive);
+  }, [visible, queryClient]);
+
+  return useQuery({
+    queryKey: transportQueryKeys.alerts(),
+    queryFn: ({ signal }) => getServiceAlerts(signal),
+    staleTime: 5 * 60_000,
+    // Expired alerts are not announced, and the socket can be down.
+    refetchInterval: 10 * 60_000,
+    retry: false,
   });
 }
 

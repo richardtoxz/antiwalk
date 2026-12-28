@@ -33,6 +33,11 @@ export function positionAgeLabel<T extends Pick<BusVehicle, "observedAt">>(
     : `Posição recebida há ${Math.floor(seconds / 60)} min`;
 }
 
+/** Null when the operator does not say. */
+export function wheelchairLabel(accessible: boolean | null | undefined): string | null {
+  return accessible === true ? "Acessível para cadeirantes" : accessible === false ? "Sem acessibilidade" : null;
+}
+
 export function isUsableRouteDetails(
   data: unknown
 ): data is BusRouteDetailsResponse {

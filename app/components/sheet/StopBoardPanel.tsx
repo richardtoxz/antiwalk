@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Star, X } from "lucide-react";
+import { Accessibility, AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Star, X } from "lucide-react";
 import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
@@ -12,6 +12,7 @@ import {
 import { getErrorMessage } from "@/lib/transport/hooks";
 import { localTime } from "@/lib/transport/journeys";
 import { walkingLabel } from "@/lib/transport/nearby";
+import { wheelchairLabel } from "@/lib/transport/quality";
 import {
   analyzeArrivalsHeadway,
   evaluateCatchability,
@@ -24,6 +25,7 @@ import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import LineChip from "../LineChip";
 import BoardingAlerts from "./BoardingAlerts";
+import { WheelchairBadge } from "./WheelchairBadge";
 import { useTransientStatus } from "./useTransientStatus";
 
 export interface StopBoardStop {
@@ -105,6 +107,7 @@ export default function StopBoardPanel({
     stopId: stop.stopId,
     line: null,
   });
+  const [wantsAccessible, setWantsAccessible] = useState(false);
 
   const query = useQuery({
     queryKey: stopBoardQueryKey(stop.stopId),
@@ -158,17 +161,23 @@ export default function StopBoardPanel({
       ? lineFilterState.line
       : null;
 
+  // Without a single vehicle that says so, the filter would only hide everything.
+  const hasAccessibilityData = arrivals.some((arrival) => typeof arrival.wheelchairAccessible === "boolean");
+  const onlyAccessible = hasAccessibilityData && wantsAccessible;
+
   const filteredArrivals = useMemo(
     () =>
-      activeLineFilter
-        ? arrivals.filter((arrival) => arrival.line.trim() === activeLineFilter)
-        : arrivals,
-    [arrivals, activeLineFilter],
+      arrivals.filter(
+        (arrival) =>
+          (!activeLineFilter || arrival.line.trim() === activeLineFilter) &&
+          (!onlyAccessible || arrival.wheelchairAccessible === true),
+      ),
+    [arrivals, activeLineFilter, onlyAccessible],
   );
 
   // Run bunching detection when viewing a single line (explicitly filtered or sole line at this stop).
   const filteredHeadway = useMemo(() => {
-    if (!activeLineFilter && availableLines.length !== 1) return null;
+    if (onlyAccessible || (!activeLineFilter && availableLines.length !== 1)) return null;
     const normalized = filteredArrivals.map((arrival) => {
       const arrivalTs = Date.parse(arrival.arrivalAt);
       const minutes =
@@ -178,7 +187,7 @@ export default function StopBoardPanel({
       return { minutes, arrivalAt: arrival.arrivalAt };
     });
     return analyzeArrivalsHeadway(normalized);
-  }, [activeLineFilter, availableLines.length, filteredArrivals, referenceNow]);
+  }, [onlyAccessible, activeLineFilter, availableLines.length, filteredArrivals, referenceNow]);
 
   const isFavorite = favoriteStops.some((item) => item.stopId === stop.stopId);
   const walkMinutes = walkingMinutesFromMeters(stop.distanceMeters);
@@ -319,49 +328,67 @@ export default function StopBoardPanel({
             </p>
           )}
 
-          {availableLines.length >= 2 && (
+          {(availableLines.length >= 2 || hasAccessibilityData) && (
             <div
               className="flex flex-wrap gap-1.5"
               role="group"
-              aria-label="Filtrar chegadas por linha"
+              aria-label="Filtrar chegadas"
             >
-              <button
-                type="button"
-                aria-pressed={activeLineFilter === null}
-                onClick={() => setLineFilterState({ stopId: stop.stopId, line: null })}
-                className={cn(
-                  "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activeLineFilter === null
-                    ? "bg-foreground text-background shadow-xs"
-                    : "glass-pill text-foreground",
-                )}
-              >
-                Todas
-              </button>
-              {availableLines.map((line) => {
-                const selected = activeLineFilter === line;
-                return (
+              {availableLines.length >= 2 && (
+                <>
                   <button
-                    key={line}
                     type="button"
-                    aria-pressed={selected}
-                    onClick={() =>
-                      setLineFilterState({
-                        stopId: stop.stopId,
-                        line: selected ? null : line,
-                      })
-                    }
+                    aria-pressed={activeLineFilter === null}
+                    onClick={() => setLineFilterState({ stopId: stop.stopId, line: null })}
                     className={cn(
-                      "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      selected
+                      "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      activeLineFilter === null
                         ? "bg-foreground text-background shadow-xs"
                         : "glass-pill text-foreground",
                     )}
                   >
-                    {line}
+                    Todas
                   </button>
-                );
-              })}
+                  {availableLines.map((line) => {
+                    const selected = activeLineFilter === line;
+                    return (
+                      <button
+                        key={line}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setLineFilterState({
+                            stopId: stop.stopId,
+                            line: selected ? null : line,
+                          })
+                        }
+                        className={cn(
+                          "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          selected
+                            ? "bg-foreground text-background shadow-xs"
+                            : "glass-pill text-foreground",
+                        )}
+                      >
+                        {line}
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+              {hasAccessibilityData && (
+                <button
+                  type="button"
+                  aria-pressed={onlyAccessible}
+                  onClick={() => setWantsAccessible(!onlyAccessible)}
+                  className={cn(
+                    "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    onlyAccessible ? "bg-foreground text-background shadow-xs" : "glass-pill text-foreground",
+                  )}
+                >
+                  <Accessibility className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  Só acessíveis
+                </button>
+              )}
             </div>
           )}
 
@@ -386,13 +413,14 @@ export default function StopBoardPanel({
                     : arrival.minutes;
                 const countdown = minutes <= 0 ? "Agora" : `em ${minutes} min`;
                 const catchability = evaluateCatchability(minutes, walkMinutes);
+                const access = wheelchairLabel(arrival.wheelchairAccessible);
 
                 return (
                   <li key={`${arrival.routeId}:${arrival.tripId}:${arrival.arrivalAt}:${index}`}>
                     <button
                       type="button"
                       onClick={() => onSelectLine(arrival.line, stop.stopId)}
-                      aria-label={`Abrir linha ${arrival.line} sentido ${arrival.headsign} focando ${stop.name}, ${countdown}`}
+                      aria-label={`Abrir linha ${arrival.line} sentido ${arrival.headsign} focando ${stop.name}, ${countdown}${access ? `, ${access.toLowerCase()}` : ""}`}
                       className="glass-card glass-interactive flex min-h-16 w-full items-center gap-3 rounded-[1.25rem] px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="min-w-0 flex-1">
@@ -412,6 +440,7 @@ export default function StopBoardPanel({
                               <span>Programado</span>
                             </span>
                           )}
+                          <WheelchairBadge accessible={arrival.wheelchairAccessible} />
                           {catchability && (
                             <span
                               className={cn(
@@ -446,6 +475,20 @@ export default function StopBoardPanel({
                 );
               })}
             </ul>
+          ) : onlyAccessible ? (
+            <div className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
+              <p className="font-semibold text-foreground">Nenhuma chegada acessível prevista</p>
+              <p className="mt-1 text-xs leading-relaxed text-foreground/75">
+                Não há veículos confirmados como acessíveis com os filtros atuais.
+              </p>
+              <button
+                type="button"
+                onClick={() => setWantsAccessible(false)}
+                className="glass-pill glass-interactive mt-3 inline-flex min-h-11 items-center justify-center px-3.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Mostrar todas as chegadas
+              </button>
+            </div>
           ) : (
             <div className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
               <p className="font-semibold text-foreground">Nenhuma chegada prevista agora</p>

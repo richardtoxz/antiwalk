@@ -16,6 +16,8 @@ export const transportQueryKeys = {
       ["bus", "fallback-vehicles", routeId] as const,
     arrivals: (routeId: number, stopId: number) =>
       ["bus", "arrivals", routeId, stopId] as const,
+    reliability: (routeId: number, tripId?: string | number) =>
+      ["bus", "reliability", routeId, tripId ?? null] as const,
   },
   journey: {
     all: ["journey"] as const,
@@ -29,6 +31,7 @@ export const transportQueryKeys = {
     around: (key: readonly [string, string] | null, kindsKey?: string) =>
       ["nearby", key, kindsKey ?? "bus,metro"] as const,
   },
+  alerts: () => ["alerts"] as const,
   mobility: {
     all: ["mobility"] as const,
     bikeStations: (filter?: string) =>

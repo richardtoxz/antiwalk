@@ -103,12 +103,19 @@ export interface ProjectedVehicle {
   distanceToNextStopMeters: number;
   quality: PositionQuality;
   delayMinutes: number | null;
+  wheelchairAccessible: boolean | null;
 }
 
 type ProjectableStop = Pick<BusStop, "stopId" | "lat" | "lng" | "name">;
 type ProjectableVehicle = Pick<
   BusVehicle,
-  "vehicleId" | "lat" | "lng" | "observedAt" | "delayMinutes" | "delaySeconds"
+  | "vehicleId"
+  | "lat"
+  | "lng"
+  | "observedAt"
+  | "delayMinutes"
+  | "delaySeconds"
+  | "wheelchairAccessible"
 >;
 
 function extractDelayMinutes(
@@ -200,6 +207,7 @@ export function projectVehiclesOntoStops(
       distanceToNextStopMeters,
       quality,
       delayMinutes: extractDelayMinutes(vehicle),
+      wheelchairAccessible: vehicle.wheelchairAccessible ?? null,
     });
   }
 

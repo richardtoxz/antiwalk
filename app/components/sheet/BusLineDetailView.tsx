@@ -11,6 +11,7 @@ import {
   type FavoriteStop,
 } from "@/lib/navigation/favorite-stops";
 import { lineSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
+import { busLineAlerts } from "@/lib/transport/alerts";
 import { positionQuality } from "@/lib/transport/quality";
 import type { BusDataStatus } from "@/lib/transport/realtime";
 import {
@@ -23,6 +24,9 @@ import type { BusRouteDetailsResponse, BusVehicle, SearchSelection } from "@/lib
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
+import { ServiceAlertsSection } from "../ServiceAlerts";
+import RouteReliabilityLine from "./RouteReliabilityLine";
+import { WheelchairBadge } from "./WheelchairBadge";
 import { useTransientStatus } from "./useTransientStatus";
 
 const HEX_COLOR_RE = /^#?([0-9a-f]{6})$/i;
@@ -327,6 +331,7 @@ export default function BusLineDetailView({
               +{vehicle.delayMinutes} min
             </span>
           )}
+          <WheelchairBadge accessible={vehicle.wheelchairAccessible} />
         </div>
       </li>
     );
@@ -396,6 +401,8 @@ export default function BusLineDetailView({
           <span>{actionStatus}</span>
         </p>
       )}
+
+      <ServiceAlertsSection select={(alerts) => busLineAlerts(alerts, focusedLine, currentRouteData?.route.routeId)} />
 
       {currentRouteData && currentRouteData.directions.length > 1 && (
         <div className="glass-card mt-3 rounded-[1.25rem] p-2.5" role="group" aria-label="Sentido da linha">
@@ -493,6 +500,10 @@ export default function BusLineDetailView({
             </p>
           )}
         </div>
+      )}
+
+      {currentRouteData && (
+        <RouteReliabilityLine routeId={currentRouteData.route.routeId} tripId={currentDirection?.tripId} />
       )}
 
       {isBusLoading && <BusLoadingSkeleton />}

@@ -164,6 +164,7 @@ export interface Arrival {
   minutes: number;
   vehicleId?: string | number;
   observedAt?: string;
+  wheelchairAccessible?: boolean | null;
 }
 
 export interface ArrivalsResponse {

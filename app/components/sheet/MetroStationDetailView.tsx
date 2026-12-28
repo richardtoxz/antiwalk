@@ -2,6 +2,7 @@
 
 import { AlertCircle, Check, Clock, Radio, Share2, Star, TrainFront } from "lucide-react";
 import { stationSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
+import { stationAlerts } from "@/lib/transport/alerts";
 import { evaluateMetroClosing } from "@/lib/transport/metro-closing";
 import type {
   MetroRealtimeMode,
@@ -12,6 +13,7 @@ import type {
 } from "@/lib/transport/types";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import { ServiceAlertsSection } from "../ServiceAlerts";
 import { formatMetroOperation } from "../SettingsPanel";
 import { useTransientStatus } from "./useTransientStatus";
 
@@ -248,6 +250,8 @@ export default function MetroStationDetailView({
           </div>
         </div>
       )}
+
+      <ServiceAlertsSection select={(alerts) => stationAlerts(alerts, selectedStationCode, selectedPlatform)} />
 
       <div role="status" className="mt-3 flex flex-wrap items-center gap-2">
         <span

@@ -15,6 +15,7 @@ import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ConnectionBanner, { useConnection } from "../ConnectionBanner";
 import RidePanel, { type RideCandidate } from "../RidePanel";
+import { ServiceAlertBanner } from "../ServiceAlerts";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 import MapLayersMenu from "./MapLayersMenu";
 import type {
@@ -142,6 +143,15 @@ export default function ShellOverlays({
         >
           <ConnectionBanner className="mb-0" />
         </aside>
+      )}
+
+      {!disconnected && !plannerOpen && !picking && !rideCandidate && !ownRide && !journey && (
+        <ServiceAlertBanner
+          className={cn(
+            "fixed left-3 right-3 top-[calc(max(1rem,env(safe-area-inset-top))+4.25rem)] z-20 md:right-auto md:w-[360px]",
+            isOpenExplore ? "md:left-[96px] md:top-[5.5rem] lg:w-[400px]" : "md:left-[472px] md:top-4 lg:left-[512px]",
+          )}
+        />
       )}
 
       <MapLayersMenu
