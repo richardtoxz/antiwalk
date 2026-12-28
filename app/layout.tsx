@@ -24,10 +24,10 @@ const themeScript = `
 `;
 
 // During a deploy a file can be missing for a moment, before any code of the app runs. error.tsx covers the rest,
-// with the same key against a loop.
+// with the same key against a loop. Without internet a reload only loses what is on the screen.
 const missingFileScript = `
 addEventListener('error', function(event) {
-  if (String(event.target.src || event.target.href).indexOf('/_next/static/') < 0) return;
+  if (!navigator.onLine || String(event.target.src || event.target.href).indexOf('/_next/static/') < 0) return;
   try {
     if (Date.now() - Number(sessionStorage.getItem('antiwalk-chunk-reload')) < 60000) return;
     sessionStorage.setItem('antiwalk-chunk-reload', String(Date.now()));
