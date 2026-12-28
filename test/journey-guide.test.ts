@@ -96,7 +96,7 @@ test("quem perde o ônibus sabe quando passa o próximo, ou que aquele é o últ
   assert.equal(bus(), null, "o servidor antigo não diz");
   assert.deepEqual(bus(at("22:35")), { last: false, text: "Se perder, o próximo da linha passa às 22:35." });
   assert.deepEqual(bus("2026-12-29T05:10:00.000-03:00"), {
-    last: true, text: "Último ônibus da linha 0.110 por enquanto: o próximo só às 05:10.",
+    last: true, text: "Último ônibus da linha 0.110 por enquanto: o próximo só às 05:10 do dia seguinte.",
   });
   assert.equal(bus(null)?.last, true);
   assert.equal(nextBusNote(journey.legs[0]), null);

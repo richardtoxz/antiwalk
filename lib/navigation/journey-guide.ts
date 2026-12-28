@@ -1,5 +1,5 @@
 // What to do now and next on a chosen journey, by the clock and by the GPS of the buses it uses.
-import { CURRENT_LOCATION, localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
+import { CURRENT_LOCATION, localTime, timeWithDay, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
 import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
 
 export interface JourneyMoment {
@@ -65,8 +65,9 @@ export function nextBusNote(leg: JourneyLeg): { last: boolean; text: string } | 
   if (leg.mode !== "bus" || leg.nextDepartureAt === undefined) return null;
   if (leg.nextDepartureAt === null) return { last: true, text: `Último ônibus da linha ${leg.line} nas próximas 24 horas.` };
   const time = localTime(leg.nextDepartureAt);
+  const day = timeWithDay(leg.nextDepartureAt, Date.parse(leg.departureAt)).startsWith("às") ? "" : " do dia seguinte";
   return Date.parse(leg.nextDepartureAt) - Date.parse(leg.departureAt) > LAST_BUS_GAP_MS
-    ? { last: true, text: `Último ônibus da linha ${leg.line} por enquanto: o próximo só às ${time}.` }
+    ? { last: true, text: `Último ônibus da linha ${leg.line} por enquanto: o próximo só às ${time}${day}.` }
     : { last: false, text: `Se perder, o próximo da linha passa às ${time}.` };
 }
 
