@@ -9,7 +9,8 @@ export default defineConfig({
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",
-      runWorkerFirst: ["/*", "!/_next/static/*", "!/*/_next/static/*"],
+      // Files that skip the Worker do not count against the daily requests of the free plan.
+      runWorkerFirst: ["/*", "!/_next/static/*", "!/*/_next/static/*", "!/icon*", "!/apple-icon.png", "!/manifest.json", "!/sw.js"],
     },
     env: {
       ASSETS: bindings.assets(),
