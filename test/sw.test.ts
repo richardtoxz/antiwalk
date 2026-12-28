@@ -247,7 +247,7 @@ test("push shows one persistent notification without a window and handles malfor
   });
   const payload = { title: "Desça na próxima parada!", body: "0.110 · Quadra 5", tag: "alight-abc" };
   await sb.dispatchLifecycle("push", { data: { json: () => ({ ...payload, url: "/?linha=0.110" }) } });
-  assert.deepEqual(structuredClone(shown), [{ ...payload, icon: "/icon-192x192.png", data: { url: "/?linha=0.110" } }]);
+  assert.deepEqual(structuredClone(shown), [{ ...payload, renotify: true, icon: "/icon-192x192.png", data: { url: "/?linha=0.110" } }]);
   await sb.dispatchLifecycle("push", { data: { json: () => JSON.parse("{") } });
   assert.equal(shown[1].title, "Antiwalk");
   assert.equal(shown.length, 2);

@@ -173,13 +173,16 @@ self.addEventListener('push', event => {
     // Even an unreadable push must result in a visible notification.
   }
   const title = typeof data?.title === 'string' && data.title.trim() ? data.title : 'Antiwalk';
+  const tag = typeof data?.tag === 'string' ? data.tag : undefined;
   event.waitUntil(self.registration.showNotification(title, {
     body: typeof data?.body === 'string' ? data.body : 'Abra o app para acompanhar seu ônibus.',
-    tag: typeof data?.tag === 'string' ? data.tag : undefined,
+    tag,
+    // A repeated alert replaces the one of yesterday, and has to be heard too.
+    renotify: Boolean(tag),
     icon: '/icon-192x192.png',
     data: { url: data?.url },
   }));
-  const boarding = typeof data?.tag === 'string' && /^board-([\w-]{22})$/.exec(data.tag);
+  const boarding = tag && /^board-([\w-]{22})$/.exec(tag);
   if (boarding) event.waitUntil(finishBoardingAlert(boarding[1]));
 });
 
