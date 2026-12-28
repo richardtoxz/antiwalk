@@ -173,6 +173,7 @@ export default function JourneyPanel({
   const handledAutoKeyRef = useRef(0);
   const pendingTurnstilePlanRef = useRef(false);
   const originRef = useRef(origin);
+  const destinationRef = useRef(destination);
   const maxWalkRef = useRef(maxWalk);
   const timeModeRef = useRef(timeMode);
   const targetTimeRef = useRef(targetTime);
@@ -183,6 +184,10 @@ export default function JourneyPanel({
   useEffect(() => {
     originRef.current = origin;
   }, [origin]);
+
+  useEffect(() => {
+    destinationRef.current = destination;
+  }, [destination]);
 
   useEffect(() => {
     maxWalkRef.current = maxWalk;
@@ -251,10 +256,6 @@ export default function JourneyPanel({
       if (abortRef.current?.signal === vars.signal) {
         abortRef.current = null;
       }
-      if (TURNSTILE_ENABLED) {
-        setTurnstileToken("");
-        setTurnstileResetKey((k) => k + 1);
-      }
     },
   });
 
@@ -270,7 +271,10 @@ export default function JourneyPanel({
     };
   }, []);
 
+  // Any change to the search makes its pending automatic plan and its error obsolete.
   const cancelInFlightRequest = useCallback(() => {
+    pendingTurnstilePlanRef.current = false;
+    setJourneyError(null);
     if (abortRef.current) {
       requestSeqRef.current += 1;
       abortRef.current.abort();
@@ -314,7 +318,14 @@ export default function JourneyPanel({
         includeBike: effectiveIncludeBike,
         page: effectivePage,
       });
+      setJourneyData(null);
       setJourneyError(null);
+      // Each token is good for one request: ask for the next one as this one leaves.
+      if (TURNSTILE_ENABLED) {
+        turnstileTokenRef.current = "";
+        setTurnstileToken("");
+        setTurnstileResetKey((k) => k + 1);
+      }
 
       mutateJourneysRef.current({
         origin: params.origin,
@@ -410,6 +421,12 @@ export default function JourneyPanel({
     setTurnstileError(message);
   }, []);
 
+  useEffect(() => {
+    if (isOpen) return;
+    cancelAutoGeo();
+    pendingTurnstilePlanRef.current = false;
+  }, [isOpen, cancelAutoGeo]);
+
   // Auto-plan when opened from SearchBar "Ir até..."
   useEffect(() => {
     if (!autoPlanKey || handledAutoKeyRef.current === autoPlanKey || !destination) {
@@ -450,10 +467,12 @@ export default function JourneyPanel({
             lng: coords.lng,
           };
           onOrigin(located);
+          const target = destinationRef.current;
+          if (!target) return;
           if (!TURNSTILE_ENABLED || turnstileTokenRef.current) {
             submitJourneys({
               origin: located,
-              destination,
+              destination: target,
               walk: maxWalkRef.current,
               token: turnstileTokenRef.current || undefined,
               timeMode: timeModeRef.current,
@@ -527,6 +546,7 @@ export default function JourneyPanel({
       }
     });
 
+    let tab: KeyboardEvent | null = null;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!dialog) return;
 
@@ -536,32 +556,25 @@ export default function JourneyPanel({
         return;
       }
 
-      if (event.key === "Tab") {
-        const focusables = getFocusableElements(dialog);
-        if (focusables.length === 0) {
-          event.preventDefault();
-          return;
-        }
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
+      tab = event.key === "Tab" ? event : null;
+    };
 
-        if (event.shiftKey) {
-          if (!active || !dialog.contains(active) || active === first) {
-            event.preventDefault();
-            last.focus();
-          }
-        } else if (!active || !dialog.contains(active) || active === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
+    // Bring the focus back only after it leaves: the security check lives in a closed
+    // shadow root, so no list of focusable elements could include it.
+    const handleFocusIn = (event: FocusEvent) => {
+      const backwards = tab?.shiftKey;
+      tab = null;
+      if (backwards === undefined || !dialog || dialog.contains(event.target as Node)) return;
+      const focusables = getFocusableElements(dialog);
+      (backwards ? focusables.at(-1) : focusables[0])?.focus();
     };
 
     document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
     return () => {
       window.cancelAnimationFrame(focusFrame);
       document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
       const restoreTarget = previousFocusRef.current;
       if (restoreTarget && restoreTarget.isConnected) {
         restoreTarget.focus();
