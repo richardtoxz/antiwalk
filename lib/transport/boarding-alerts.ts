@@ -14,6 +14,8 @@ export interface PlannedBus {
   /** When it should pass, in milliseconds. */
   expectedAt: number;
   leadMinutes: number;
+  /** Again from Monday to Friday, at the same time of the timetable. */
+  repeat?: boolean;
 }
 
 interface AlertReceipt {
@@ -27,6 +29,7 @@ export interface BoardingAlert extends BoardingLine, AlertReceipt {
   stopName?: string;
   /** When the bus of a planned journey should pass, in milliseconds. */
   expectedAt?: number;
+  repeat?: boolean;
 }
 
 // Separate from the route cache. The service worker also removes the one-shot
@@ -77,13 +80,14 @@ export async function createBoardingAlert(
     body: JSON.stringify({
       routeId, stopId, thresholdMinutes: planned?.leadMinutes ?? 5, subscription,
       ...(planned ? { tripId: planned.tripId, expectedAt: new Date(planned.expectedAt).toISOString() } : {}),
+      ...(planned?.repeat ? { repeat: true } : {}),
       ...(turnstileToken ? { "cf-turnstile-response": turnstileToken } : {}),
     }),
     timeoutMs: 20_000,
   });
   if (!validReceipt(receipt, Date.now())) throw new Error("Invalid boarding alert");
   const { id, ownerToken, expiresAt } = receipt;
-  const alert: BoardingAlert = { id, ownerToken, expiresAt, routeId, line, stopId, stopName, expectedAt: planned?.expectedAt };
+  const alert: BoardingAlert = { id, ownerToken, expiresAt, routeId, line, stopId, stopName, expectedAt: planned?.expectedAt, repeat: planned?.repeat };
   try {
     await set(id, alert, store);
   } catch {

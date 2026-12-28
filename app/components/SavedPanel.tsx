@@ -125,7 +125,7 @@ function ActiveAlerts({ onNotice }: { onNotice: (message: string) => void }) {
               </span>
               <span className="block truncate text-xs tabular-nums text-foreground/75">
                 {alert.expectedAt
-                  ? `Hora de sair para o ônibus das ${localTime(new Date(alert.expectedAt).toISOString())}`
+                  ? `Sair para o das ${localTime(new Date(alert.expectedAt).toISOString())}${alert.repeat ? ", de seg a sex" : ""}`
                   : `5 min antes de passar, até ${localTime(alert.expiresAt)}`}
               </span>
             </span>

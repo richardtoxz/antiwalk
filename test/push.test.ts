@@ -119,7 +119,7 @@ test("ride and boarding reuse one opt-in, send scoped credentials and cancel ind
   assert.equal(parseOwnRide(JSON.stringify(readOwnRide()))?.pushEnabled, true);
   const line = { routeId: 912, line: own.line };
   const alert = await createBoardingAlert(push, { ...line, stopId: 42 }, undefined, "turnstile");
-  assert.deepEqual(await readBoardingAlerts(), [{ ...receipt, ...line, stopId: 42, stopName: undefined, expectedAt: undefined }]);
+  assert.deepEqual(await readBoardingAlerts(), [{ ...receipt, ...line, stopId: 42, stopName: undefined, expectedAt: undefined, repeat: undefined }]);
   assert.equal(notifications.requestPermission.mock.callCount(), 1);
   assert.equal(manager.subscribe.mock.callCount(), 1);
   await assert.rejects(setRidePush(own, null), { status: 403 });
@@ -152,10 +152,10 @@ test("an expired boarding alert disappears, failed cancellation retains the rece
     Response.json({ id: own.shareToken, ownerToken: own.ownerToken, expiresAt: new Date(expires).toISOString() }),
     Response.json({}, { status: 503 }),
   );
-  const planned = { tripId: 7, expectedAt: Date.parse("2026-12-28T10:12:00Z"), leadMinutes: 17 };
+  const planned = { tripId: 7, expectedAt: Date.parse("2026-12-28T10:12:00Z"), leadMinutes: 17, repeat: true };
   const alert = await createBoardingAlert(push, { stopId: 42, stopName: "Eixo", routeId: 912, line: own.line }, planned);
   assert.deepEqual(calls[1].body, {
-    routeId: 912, stopId: 42, thresholdMinutes: 17, tripId: 7, expectedAt: "2026-12-28T10:12:00.000Z", subscription,
+    routeId: 912, stopId: 42, thresholdMinutes: 17, tripId: 7, expectedAt: "2026-12-28T10:12:00.000Z", repeat: true, subscription,
   });
   await assert.rejects(cancelBoardingAlert(alert), { status: 503 });
   assert.deepEqual(await readBoardingAlerts(expires - 1), [alert]);

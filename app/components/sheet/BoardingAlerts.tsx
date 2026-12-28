@@ -17,6 +17,9 @@ import { pushErrorMessage } from "@/lib/transport/push";
 import { cn } from "@/lib/utils";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
 
+/** Whether it is Monday to Friday in Brasília, three hours behind UTC. */
+const isWeekday = (at: number) => new Date(at - 3 * 60 * 60_000).getUTCDay() % 6 !== 0;
+
 const alertsKey = ["push", "boarding-alerts"] as const;
 
 /** The alerts this device created, kept up to date as they fire. */
@@ -53,6 +56,7 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
 }) {
   const { push, data, refresh } = useBoardingAlerts();
   const [open, setOpen] = useState(false);
+  const [repeat, setRepeat] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -75,7 +79,7 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
     setError(null);
     try {
       if (alert) await cancelBoardingAlert(alert);
-      else await createBoardingAlert(push, { ...item, stopId, stopName }, planned, token);
+      else await createBoardingAlert(push, { ...item, stopId, stopName }, planned && { ...planned, repeat }, token);
       await refresh();
     } catch (failure) {
       setError(pushErrorMessage(failure));
@@ -109,6 +113,17 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
               ? `Avisamos ${planned.leadMinutes} min antes de o ônibus passar, pelo GPS dele ou, sem GPS, pela tabela.`
               : "Escolha a linha. O aviso depende do GPS ao vivo e vale por até 1 hora."}
           </p>
+          {planned && isWeekday(planned.expectedAt) && !active.length && (
+            <label className="mb-1 flex min-h-11 items-center gap-2.5 text-xs font-semibold">
+              <input
+                type="checkbox"
+                checked={repeat}
+                onChange={(event) => setRepeat(event.target.checked)}
+                className="h-4 w-4 accent-foreground"
+              />
+              Repetir de segunda a sexta
+            </label>
+          )}
           <div className="flex flex-wrap gap-1.5">
             {[...lines.values()].map((item) => {
               const alert = active.find((a) => a.routeId === item.routeId);
@@ -118,14 +133,14 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
                   type="button"
                   onClick={() => toggle(item, alert)}
                   disabled={busy !== null || (!alert && TURNSTILE_ENABLED && !token)}
-                  aria-label={`${alert ? "Cancelar" : "Ativar"} aviso de embarque da linha ${item.line}`}
+                  aria-label={`${alert ? "Cancelar" : "Ligar"} aviso da linha ${item.line}`}
                   className={cn(
                     "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                     alert ? "bg-cta/25 text-foreground" : "glass-pill text-foreground",
                   )}
                 >
                   {alert && <X className="h-3.5 w-3.5" aria-hidden />}
-                  {busy === item.routeId ? "Atualizando…" : alert ? `Cancelar · ${item.line}` : item.line}
+                  {busy === item.routeId ? "Atualizando…" : alert ? `Cancelar · ${item.line}` : planned ? "Ligar aviso" : item.line}
                 </button>
               );
             })}
