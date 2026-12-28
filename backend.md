@@ -20,20 +20,32 @@ Este documento lista só o que o frontend usa. A referência completa da API fic
 | GET | `/api/metro/trens/:estacao/:plataforma` | Próximos trens de uma plataforma |
 | GET | `/api/metro/trens/all` | Fallback HTTP global com previsões de todas as estações e plataformas para manter os trens no mapa quando o WebSocket cair |
 
-### WebSocket do Metrô
+### WebSocket (Metrô e avisos de serviço)
 
 O cliente envia mensagens JSON no formato:
 
 ```json
-{ "action": "subscribe" | "unsubscribe", "topic": "metro:trains" | "metro:schedule" }
+{ "action": "subscribe" | "unsubscribe", "topic": "metro:trains" | "metro:schedule" | "service:alerts" }
 ```
 
 Tópicos usados:
 
 - `metro:trains`: previsões de todas as plataformas, usadas para estimar a posição dos trens. Cada mensagem recebida tem `{ "topic": "metro:trains", "data": [{ "station": "CTL", "platform": "1", "lista": "minutos,servico,id,,,destino;...", "fetchedAt": "<ISO-8601>" }] }`.
 - `metro:schedule`: atualizações do horário de funcionamento do dia (`{ "topic": "metro:schedule", "data": [...] }`).
+- `service:alerts`: avisos operacionais e status de telemetria de plataformas (`{ "topic": "service:alerts", "data": { "alerts": [...], "total": 0, "sources": { "external": "...", "metro": "...", "observedPlatforms": 0 } } }`).
 
-Quando o WebSocket estiver desconectado e a aba visível, o cliente faz polling leve em `GET /api/metro/trens/all` (a cada 30 s) e normaliza o mapa `Record<stationCode, Record<platform_N, MetroTrainsResponse>>` para o mesmo formato usado pelo mapa.
+Quando o WebSocket estiver desconectado e a aba visível, o cliente faz polling leve em `GET /api/metro/trens/all` (a cada 30 s) e normaliza o mapa `Record<stationCode, Record<platform_N, MetroTrainsResponse>>` para o mesmo formato usado pelo mapa. Para avisos de serviço, o fallback HTTP consulta `GET /alerts` no máximo a cada 90 s (cache mínimo de 60 s, pausado quando a aba fica oculta).
+
+## Avisos de serviço
+
+| Método | Caminho | Uso no app |
+|---|---|---|
+| GET | `/alerts?line=&routeId=&stationCode=&stopId=` | Fallback HTTP para avisos de serviço (interrupções, alterações de horário, avisos gerais e status de telemetria de plataformas) quando o tópico WebSocket `service:alerts` não está ativo |
+
+Cada item em `alerts` traz `id`, `source`, `kind` (`"interruption" | "schedule_change" | "platform_status" | "advisory"` ou outros), `title`, `description`, `targets` (`[{ routeId?, line?, stationCode?, stopId?, platform? }]`) e campos opcionais `url`, `startAt` e `endAt`. O objeto `sources` informa o estado de `external`, `metro` (`"disabled" | "unavailable" | "stale" | "available"`) e `observedPlatforms`.
+
+- Avisos de rede (`interruption`, `schedule_change` ou sem `targets`, nunca `platform_status`) aparecem em um cartão compacto e dispensável sobre o mapa (dispensa salva por `id` no `localStorage`).
+- Avisos direcionados à estação de metrô aberta ou à linha de ônibus focada aparecem nos respectivos painéis de detalhe. Avisos `platform_status` são apresentados como indisponibilidade de previsão ao vivo da plataforma (com o nome da estação no lugar da sigla), evitando leitura de fechamento da estação.
 
 ## Ônibus
 
@@ -43,12 +55,13 @@ Quando o WebSocket estiver desconectado e a aba visível, o cliente faz polling 
 | GET | `/lines/:linha/routes` | Converte o número da linha no `routeId` |
 | GET | `/routes/:routeId` | Itinerário: sentidos, traçado e paradas |
 | GET | `/routes/:routeId/vehicles` | Posições atuais da frota (usado quando o tempo real cai) |
+| GET | `/routes/:routeId/reliability?tripId=` | Confiabilidade típica da linha/sentido no horário atual (atraso médio, intervalo médio e dias observados na janela de 28 dias; cache de 15 min, sem polling) |
 | POST | `/monitor/:routeId` | Pede ao servidor para acompanhar a linha |
 | GET | `/api/monitor/sse/:ids` | Posições ao vivo por SSE, para os IDs separados por vírgula |
 | GET | `/stops/:stopId/arrivals` | Painel multi-linha da parada: próximas chegadas de todas as linhas que passam no ponto |
 | GET | `/stops/:stopId/arrivals?routeId=` | Próximas chegadas de uma linha específica em uma parada, ao vivo ou programadas |
 
-Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes` e `tripId`. A interface classifica a posição pela idade do GPS e descarta as que passam de dois minutos.
+Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes`, `tripId` e o campo opcional `wheelchairAccessible` (`true | false | null`). Itens de `/stops/:stopId/arrivals` também podem incluir `wheelchairAccessible`; a interface exibe o selo de acessibilidade quando `true`, `"Sem acessibilidade"` apenas quando explicitamente `false` e nada quando `null` (habilitando o filtro `Só acessíveis` no painel da parada somente quando há ao menos um valor conhecido). A interface classifica a posição pela idade do GPS e descarta as que passam de dois minutos.
 
 ### Formato SSE de ônibus (`GET /api/monitor/sse/:ids`)
 
