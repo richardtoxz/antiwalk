@@ -94,7 +94,8 @@ export interface JourneyLeg {
   tripId?: number | string;
   directionId?: number;
   from: Place;
-  to: Place;
+  /** A metro ride can end past the stations where its train is predicted. */
+  to: Place & { estimated?: boolean };
   departureAt: string;
   arrivalAt: string;
   source: "scheduled" | "realtime" | "estimated";

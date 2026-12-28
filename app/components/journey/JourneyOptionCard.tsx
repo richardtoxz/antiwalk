@@ -56,7 +56,8 @@ function badgeClassName(kind: JourneyBadge["kind"]): string {
   return "border border-foreground/18 bg-foreground/[0.07] text-foreground dark:bg-white/[0.09] font-semibold";
 }
 
-function stopsLabel(count: number): string {
+function stopsLabel(count: number, mode: JourneyOption["legs"][number]["mode"]): string {
+  if (mode === "metro") return count === 1 ? "1 estação" : `${count} estações`;
   return count === 1 ? "1 parada" : `${count} paradas`;
 }
 
@@ -219,7 +220,7 @@ export default function JourneyOptionCard({
                   <span>Metrô</span>
                   {stopsCount !== null && (
                     <span className="opacity-90">
-                      · {stopsLabel(stopsCount)}
+                      · {stopsLabel(stopsCount, leg.mode)}
                     </span>
                   )}
                   {leg.source === "estimated" && (
@@ -237,7 +238,7 @@ export default function JourneyOptionCard({
                   <span>{leg.line}</span>
                   {stopsCount !== null && (
                     <span className="font-medium text-foreground/75">
-                      · {stopsLabel(stopsCount)}
+                      · {stopsLabel(stopsCount, leg.mode)}
                     </span>
                   )}
                   {leg.source === "realtime" && (
@@ -481,13 +482,13 @@ export default function JourneyOptionCard({
                         Embarque: {leg.from.name}
                       </p>
                       <p className="mt-0.5 break-words text-xs text-foreground/80">
-                        Desembarque: {leg.to.name} ({localTime(leg.arrivalAt)})
+                        Desembarque: {leg.to.name} ({leg.to.estimated && "cerca de "}{localTime(leg.arrivalAt)})
                       </p>
                       <p className="mt-0.5 text-xs text-foreground/80 tabular-nums">
                         {leg.mode === "metro"
                           ? metroSourceLabel(leg.source)
                           : busSourceLabel(leg.source)}
-                        {stopsCount !== null ? ` · ${stopsLabel(stopsCount)}` : ""}
+                        {stopsCount !== null ? ` · ${stopsLabel(stopsCount, leg.mode)}` : ""}
                         {proportion
                           ? ` · ${formatDurationMinutes(proportion.durationMinutes)}`
                           : ""}
