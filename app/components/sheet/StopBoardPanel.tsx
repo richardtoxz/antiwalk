@@ -182,6 +182,8 @@ export default function StopBoardPanel({
   // Run bunching detection when viewing a single line (explicitly filtered or sole line at this stop).
   const filteredHeadway = useMemo(() => {
     if (onlyAccessible || (!activeLineFilter && availableLines.length !== 1)) return null;
+    // Buses to different places, like both directions at a terminal, are not a convoy.
+    if (new Set(filteredArrivals.map((arrival) => arrival.headsign)).size > 1) return null;
     return analyzeArrivalsHeadway(
       filteredArrivals.map((arrival) => ({
         minutes: minutesUntil(arrival, referenceNow),
