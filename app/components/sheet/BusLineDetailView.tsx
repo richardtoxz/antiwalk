@@ -23,6 +23,7 @@ import type { BusRouteDetailsResponse, BusVehicle, SearchSelection } from "@/lib
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
+import RouteReliabilityLine from "./RouteReliabilityLine";
 import ServiceAlertsSection from "./ServiceAlertsSection";
 import { useTransientStatus } from "./useTransientStatus";
 
@@ -496,6 +497,13 @@ export default function BusLineDetailView({
             </p>
           )}
         </div>
+      )}
+
+      {!disconnected && (
+        <RouteReliabilityLine
+          routeId={currentRouteData?.route.routeId}
+          tripId={currentDirection?.tripId}
+        />
       )}
 
       {isBusLoading && <BusLoadingSkeleton />}
