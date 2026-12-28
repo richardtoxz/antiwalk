@@ -17,7 +17,7 @@ import { recentsStore, rememberSearch } from "@/lib/navigation/selection-store";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { getLineNames } from "@/lib/transport/bus";
 import { getPlaces, placeKindLabel, type Place } from "@/lib/transport/journeys";
-import { findLines, normalizeText } from "@/lib/transport/line-search";
+import { findLines, hasWord, indexLines, searchable, searchWords } from "@/lib/transport/line-search";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import type { MetroStationsResponse, SearchSelection } from "@/lib/transport/types";
 import { cn } from "@/lib/utils";
@@ -111,7 +111,7 @@ function SearchSkeleton({ rows, label }: { rows: number; label: string }) {
 
 interface IndexedSelection {
   selection: SearchSelection;
-  haystack: string;
+  text: string;
 }
 
 interface SearchBarProps {
@@ -152,13 +152,12 @@ export default function SearchBar({
       const selection = stationSelection(stationCode, station.nome, station.linha);
       return {
         selection,
-        haystack: normalizeText(`${selection.title} ${selection.subtitle} ${stationCode}`),
+        text: searchable(`Estação ${selection.title} ${selection.subtitle} ${stationCode}`),
       };
     });
   }, [stations]);
 
   const trimmedQuery = query.trim();
-  const normalizedQuery = useMemo(() => normalizeText(trimmedQuery), [trimmedQuery]);
 
   const { data: lineNames } = useQuery({
     queryKey: transportQueryKeys.bus.lineNames(),
@@ -169,7 +168,8 @@ export default function SearchBar({
   });
 
   // Filter stations and lines independently so neither category can starve the other.
-  const foundLines = useMemo(() => findLines(lines, lineNames, trimmedQuery), [lines, lineNames, trimmedQuery]);
+  const indexedLines = useMemo(() => indexLines(lines, lineNames), [lines, lineNames]);
+  const foundLines = useMemo(() => findLines(indexedLines, trimmedQuery), [indexedLines, trimmedQuery]);
   const lineResults = useMemo(
     () => foundLines.lines.slice(0, MAX_LINE_RESULTS).map((line) => lineSelection(line, lineNames?.get(line))),
     [foundLines, lineNames],
@@ -177,16 +177,17 @@ export default function SearchBar({
   const moreLines = foundLines.lines.length - lineResults.length;
 
   const stationResults = useMemo(() => {
-    if (!normalizedQuery) return [];
+    const words = searchWords(trimmedQuery);
+    if (words.length === 0) return [];
     const matches: SearchSelection[] = [];
     for (const item of indexedStations) {
-      if (item.haystack.includes(normalizedQuery)) {
+      if (words.every((word) => hasWord(item.text, word))) {
         matches.push(item.selection);
         if (matches.length >= MAX_STATION_RESULTS) break;
       }
     }
     return matches;
-  }, [indexedStations, normalizedQuery]);
+  }, [indexedStations, trimmedQuery]);
 
   // Synchronous focus inside click handler so iOS Safari opens the virtual keyboard reliably.
   const handleExpand = useCallback(() => {
