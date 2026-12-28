@@ -14,7 +14,10 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Bus, MapPin, Route, Search, TrainFront, X } from "lucide-react";
 import { lineSelection, stationSelection } from "@/lib/navigation/favorites";
 import { recentsStore, rememberSearch } from "@/lib/navigation/selection-store";
+import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
+import { getLineNames } from "@/lib/transport/bus";
 import { getPlaces, placeKindLabel, type Place } from "@/lib/transport/journeys";
+import { findLines, normalizeText } from "@/lib/transport/line-search";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import type { MetroStationsResponse, SearchSelection } from "@/lib/transport/types";
 import { cn } from "@/lib/utils";
@@ -22,13 +25,6 @@ import ThemeToggle from "./ThemeToggle";
 
 const MAX_STATION_RESULTS = 4;
 const MAX_LINE_RESULTS = 6;
-
-function normalizeText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
-}
 
 type SearchOption =
   | { optionId: string; kind: "selection"; selection: SearchSelection }
@@ -41,6 +37,7 @@ function OptionRow({
   title,
   subtitle,
   trailing,
+  onTrailing,
   onSelect,
   onHover,
 }: {
@@ -50,6 +47,8 @@ function OptionRow({
   title: string;
   subtitle: string;
   trailing?: string;
+  /** What the label at the end does, when it is not the same as the row. */
+  onTrailing?: () => void;
   onSelect: () => void;
   onHover: () => void;
 }) {
@@ -73,11 +72,17 @@ function OptionRow({
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-foreground">{title}</span>
-        <span className="block truncate text-xs text-foreground/75">{subtitle}</span>
+        <span className="line-clamp-2 text-sm font-semibold leading-snug text-foreground">{title}</span>
+        <span className="line-clamp-2 text-xs text-foreground/75">{subtitle}</span>
       </span>
       {trailing && (
-        <span className="glass-pill shrink-0 px-2.5 py-1 text-xs font-semibold text-foreground">
+        <span
+          onClick={onTrailing && ((e) => {
+            e.stopPropagation();
+            onTrailing();
+          })}
+          className="glass-pill flex min-h-9 shrink-0 items-center px-2.5 text-xs font-semibold text-foreground"
+        >
           {trailing}
         </span>
       )}
@@ -113,6 +118,7 @@ interface SearchBarProps {
   isLoading?: boolean;
   onSelectResult: (result: SearchSelection) => void;
   onGoTo?: (place: Place) => void;
+  onOpenStop?: (stop: FavoriteStop) => void;
   onOpenPlanner: () => void;
 }
 
@@ -122,6 +128,7 @@ export default function SearchBar({
   isLoading = false,
   onSelectResult,
   onGoTo,
+  onOpenStop,
   onOpenPlanner,
 }: SearchBarProps) {
   const [isExpanded, setIsExpanded] = useState(false);
@@ -148,31 +155,24 @@ export default function SearchBar({
     });
   }, [stations]);
 
-  const indexedLines = useMemo<IndexedSelection[]>(() => {
-    return lines.map((line) => {
-      const selection = lineSelection(line);
-      return {
-        selection,
-        haystack: normalizeText(`${selection.title} ${selection.subtitle} ${line}`),
-      };
-    });
-  }, [lines]);
-
   const trimmedQuery = query.trim();
   const normalizedQuery = useMemo(() => normalizeText(trimmedQuery), [trimmedQuery]);
 
+  const { data: lineNames } = useQuery({
+    queryKey: transportQueryKeys.bus.lineNames(),
+    queryFn: ({ signal }) => getLineNames(signal),
+    enabled: isExpanded,
+    staleTime: Infinity,
+    retry: false,
+  });
+
   // Filter stations and lines independently so neither category can starve the other.
-  const lineResults = useMemo(() => {
-    if (!normalizedQuery) return [];
-    const matches: SearchSelection[] = [];
-    for (const item of indexedLines) {
-      if (item.haystack.includes(normalizedQuery)) {
-        matches.push(item.selection);
-        if (matches.length >= MAX_LINE_RESULTS) break;
-      }
-    }
-    return matches;
-  }, [indexedLines, normalizedQuery]);
+  const foundLines = useMemo(() => findLines(lines, lineNames, trimmedQuery), [lines, lineNames, trimmedQuery]);
+  const lineResults = useMemo(
+    () => foundLines.lines.slice(0, MAX_LINE_RESULTS).map((line) => lineSelection(line, lineNames?.get(line))),
+    [foundLines, lineNames],
+  );
+  const moreLines = foundLines.lines.length - lineResults.length;
 
   const stationResults = useMemo(() => {
     if (!normalizedQuery) return [];
@@ -245,6 +245,16 @@ export default function SearchBar({
     [handleCollapse, onGoTo],
   );
 
+  /** A stop opens its departures. Any other place is somewhere to go. */
+  const handlePlace = useCallback(
+    (place: Place) => {
+      if (place.kind !== "bus" || !place.stopId || !onOpenStop) return handleGoTo(place);
+      onOpenStop({ stopId: place.stopId, name: place.name, lat: place.lat, lng: place.lng, lines: [] });
+      handleCollapse();
+    },
+    [handleCollapse, handleGoTo, onOpenStop],
+  );
+
   const handleSearch = useCallback((searchQuery: string) => {
     setQuery(searchQuery);
     setActiveIndex(-1);
@@ -287,9 +297,10 @@ export default function SearchBar({
       }));
     }
     const list: SearchOption[] = [];
-    lineResults.forEach((selection, idx) => {
+    const addLines = () => lineResults.forEach((selection, idx) => {
       list.push({ optionId: `search-opt-line-${idx}`, kind: "selection", selection });
     });
+    if (foundLines.byNumber) addLines();
     stationResults.forEach((selection, idx) => {
       list.push({ optionId: `search-opt-station-${idx}`, kind: "selection", selection });
     });
@@ -298,8 +309,9 @@ export default function SearchBar({
         list.push({ optionId: `search-opt-place-${idx}`, kind: "place", place });
       });
     }
+    if (!foundLines.byNumber) addLines();
     return list;
-  }, [showDropdown, trimmedQuery.length, recentSearches, lineResults, stationResults, placeTerm.length, placesPending, places]);
+  }, [showDropdown, trimmedQuery.length, recentSearches, foundLines.byNumber, lineResults, stationResults, placeTerm.length, placesPending, places]);
 
   const boundedActiveIndex =
     activeIndex >= 0 && activeIndex < navigableOptions.length ? activeIndex : -1;
@@ -344,7 +356,7 @@ export default function SearchBar({
       if (activeOption.kind === "selection") {
         handleResultClick(activeOption.selection);
       } else {
-        handleGoTo(activeOption.place);
+        handlePlace(activeOption.place);
       }
     }
   };
@@ -368,6 +380,41 @@ export default function SearchBar({
     stationResults.length === 0 &&
     placeTerm.length >= 3 &&
     places.length === 0;
+
+  const lineSection = lineResults.length > 0 && (
+    <div role="group" aria-labelledby="search-group-lines">
+      <h3
+        id="search-group-lines"
+        className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
+      >
+        Linhas de ônibus
+      </h3>
+      <div className="space-y-0.5">
+        {lineResults.map((result, idx) => {
+          const optionId = `search-opt-line-${idx}`;
+          const flatIndex = optionIndexById.get(optionId) ?? -1;
+          return (
+            <OptionRow
+              key={result.id}
+              id={optionId}
+              active={flatIndex === boundedActiveIndex}
+              icon={<Bus className="h-4 w-4" aria-hidden />}
+              title={result.title}
+              subtitle={result.subtitle}
+              onHover={() => setActiveIndex(flatIndex)}
+              onSelect={() => handleResultClick(result)}
+            />
+          );
+        })}
+      </div>
+      {moreLines > 0 && !foundLines.byNumber && (
+        <p className="px-2.5 pt-1 text-xs text-foreground/75">
+          {moreLines === 1 ? "Há mais 1 linha." : `Há mais ${moreLines} linhas.`} Escreva também o outro lugar, como
+          &ldquo;Gama W3 Sul&rdquo;.
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -529,34 +576,7 @@ export default function SearchBar({
               <div className="space-y-2.5">
                 {isLoading && <SearchSkeleton rows={2} label="Carregando linhas e estações…" />}
 
-                {lineResults.length > 0 && (
-                  <div role="group" aria-labelledby="search-group-lines">
-                    <h3
-                      id="search-group-lines"
-                      className="px-2.5 pb-1 pt-0.5 text-xs font-semibold text-foreground/75"
-                    >
-                      Linhas de ônibus
-                    </h3>
-                    <div className="space-y-0.5">
-                      {lineResults.map((result, idx) => {
-                        const optionId = `search-opt-line-${idx}`;
-                        const flatIndex = optionIndexById.get(optionId) ?? -1;
-                        return (
-                          <OptionRow
-                            key={result.id}
-                            id={optionId}
-                            active={flatIndex === boundedActiveIndex}
-                            icon={<Bus className="h-4 w-4" aria-hidden />}
-                            title={result.title}
-                            subtitle={result.subtitle}
-                            onHover={() => setActiveIndex(flatIndex)}
-                            onSelect={() => handleResultClick(result)}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                {foundLines.byNumber && lineSection}
 
                 {stationResults.length > 0 && (
                   <div role="group" aria-labelledby="search-group-stations">
@@ -619,10 +639,11 @@ export default function SearchBar({
                                 )
                               }
                               title={place.name}
-                              subtitle={placeKindLabel(place)}
+                              subtitle={place.kind === "bus" && place.stopId ? "Parada: ver próximos ônibus" : placeKindLabel(place)}
                               trailing="Traçar rota"
+                              onTrailing={() => handleGoTo(place)}
                               onHover={() => setActiveIndex(flatIndex)}
-                              onSelect={() => handleGoTo(place)}
+                              onSelect={() => handlePlace(place)}
                             />
                           );
                         })}
@@ -633,6 +654,8 @@ export default function SearchBar({
                     )}
                   </div>
                 )}
+
+                {!foundLines.byNumber && lineSection}
 
                 {noMatchesYet && (
                   <div className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">

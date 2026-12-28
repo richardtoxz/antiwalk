@@ -11,7 +11,7 @@ export interface Place {
   kind?: "bus" | "metro" | "bike" | "address" | "terminal" | "poi" | (string & {});
   stationCode?: string;
   stationId?: string;
-  /** Stop of a bus line, in the places of a journey leg. */
+  /** A single stop: not set for a whole terminal, which has many. */
   stopId?: number;
   bikesAvailable?: number;
   docksAvailable?: number;

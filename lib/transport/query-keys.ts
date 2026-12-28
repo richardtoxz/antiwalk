@@ -10,6 +10,7 @@ export const transportQueryKeys = {
   bus: {
     all: ["bus"] as const,
     lines: () => ["bus", "lines"] as const,
+    lineNames: () => ["bus", "line-names"] as const,
     lineRoutes: (line?: string) => ["bus", "line-routes", line] as const,
     route: (routeId?: number) => ["bus", "route", routeId] as const,
     fallbackVehicles: (routeId: number) =>

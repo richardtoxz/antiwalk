@@ -3,6 +3,7 @@ import { fetchJson } from "./http.ts";
 import type {
   BusLineRoutesResponse,
   BusLinesResponse,
+  BusRoutesResponse,
   BusVehicle,
 } from "./types";
 
@@ -19,6 +20,12 @@ export async function getBusLines(): Promise<BusLinesResponse> {
   return getOrSetCache("bus:lines:v1", ONE_DAY, async () =>
     fetchJson<BusLinesResponse>("/lines")
   );
+}
+
+/** Every line with the places in its name: larger than the list of lines, so only the search asks for it. */
+export async function getLineNames(signal?: AbortSignal): Promise<Map<string, string>> {
+  const { routes } = await fetchJson<BusRoutesResponse>("/routes", { signal });
+  return new Map(routes.map((route) => [route.shortName.trim(), route.longName]));
 }
 
 export async function getLineRoutes(line: string): Promise<BusLineRoutesResponse> {
