@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Bus, MapPin, Search, TrainFront, X } from "lucide-react";
+import { ArrowLeft, Bus, MapPin, Route, Search, TrainFront, X } from "lucide-react";
 import { lineSelection, stationSelection } from "@/lib/navigation/favorites";
 import { recentsStore, rememberSearch } from "@/lib/navigation/selection-store";
 import { getPlaces, placeKindLabel, type Place } from "@/lib/transport/journeys";
@@ -113,6 +113,7 @@ interface SearchBarProps {
   isLoading?: boolean;
   onSelectResult: (result: SearchSelection) => void;
   onGoTo?: (place: Place) => void;
+  onOpenPlanner: () => void;
 }
 
 export default function SearchBar({
@@ -121,6 +122,7 @@ export default function SearchBar({
   isLoading = false,
   onSelectResult,
   onGoTo,
+  onOpenPlanner,
 }: SearchBarProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [query, setQuery] = useState("");
@@ -452,6 +454,18 @@ export default function SearchBar({
                   aria-label="Limpar busca"
                 >
                   <X className="h-5 w-5" aria-hidden />
+                </button>
+              )}
+
+              {!isExpanded && !query && (
+                <button
+                  type="button"
+                  onClick={onOpenPlanner}
+                  aria-label="Traçar rota"
+                  className="glass-interactive flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-cta px-3 text-sm font-semibold text-cta-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Route className="h-[18px] w-[18px]" aria-hidden />
+                  <span className="max-[359px]:hidden">Rota</span>
                 </button>
               )}
 

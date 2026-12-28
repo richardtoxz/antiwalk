@@ -399,6 +399,7 @@ export default function TransitShell() {
           isLoading={linesQuery.isLoading || stationsQuery.isLoading}
           onSelectResult={selection.selectResult}
           onGoTo={selection.openPlannerTo}
+          onOpenPlanner={() => selection.setPlannerOpen(true)}
         />
       </div>
 
