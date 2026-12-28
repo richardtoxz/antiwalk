@@ -139,8 +139,6 @@ function pruneRecordByRouteIds<T>(
   return Object.fromEntries(kept) as Record<number, T>;
 }
 
-const RECONNECT_RETRY_COOLDOWN_MS = 1500;
-
 export function useActiveRoutesDetailsSWR(activeRouteIds: number[]) {
   const [routesData, setRoutesData] = useState<
     Record<number, BusRouteDetailsResponse>
@@ -156,7 +154,6 @@ export function useActiveRoutesDetailsSWR(activeRouteIds: number[]) {
   const mountedRef = useRef(true);
   const controllersRef = useRef<Map<number, AbortController>>(new Map());
   const fetchedRevisionRef = useRef<Map<number, number>>(new Map());
-  const lastAutoRetryRef = useRef(0);
 
   const idsKey = useMemo(() => {
     const unique = new Set<number>();
@@ -190,23 +187,11 @@ export function useActiveRoutesDetailsSWR(activeRouteIds: number[]) {
     setRevision((value) => value + 1);
   }, []);
 
+  // Not on the "online" event: that request can still fail, and this one, which comes after it, must not be skipped.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleReconnect = () => {
-      const now = Date.now();
-      if (now - lastAutoRetryRef.current < RECONNECT_RETRY_COOLDOWN_MS) {
-        return;
-      }
-      lastAutoRetryRef.current = now;
-      setRevision((value) => value + 1);
-    };
-    window.addEventListener("online", handleReconnect);
-    window.addEventListener(BACKEND_BACK_EVENT, handleReconnect);
-    return () => {
-      window.removeEventListener("online", handleReconnect);
-      window.removeEventListener(BACKEND_BACK_EVENT, handleReconnect);
-    };
-  }, []);
+    window.addEventListener(BACKEND_BACK_EVENT, retry);
+    return () => window.removeEventListener(BACKEND_BACK_EVENT, retry);
+  }, [retry]);
 
   useEffect(() => {
     mountedRef.current = true;
