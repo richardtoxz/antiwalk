@@ -556,11 +556,12 @@ export default function BusLineDetailView({
               {(vehiclesByAfterStop.get(-1) ?? []).map(renderVehicleMarker)}
               {routeStops.map((stop, index) => {
                 const isEdge = index === 0 || index === routeStops.length - 1;
-                const isSelected = stop.stopId === selectedStopId;
+                // A circular line lists its first stop again at the end: open only one of them.
+                const isSelected = index === selectedStopIndex;
                 const isStopFavorite = favoriteStops.some((item) => item.stopId === stop.stopId);
 
                 if (!showAllStops && !isEdge && !isSelected) {
-                  const previousShown = index - 1 === 0 || routeStops[index - 1]?.stopId === selectedStopId;
+                  const previousShown = index - 1 === 0 || index - 1 === selectedStopIndex;
                   if (!previousShown) return null;
                   let hidden = 0;
                   for (let i = index; i < routeStops.length - 1 && routeStops[i].stopId !== selectedStopId; i++) {

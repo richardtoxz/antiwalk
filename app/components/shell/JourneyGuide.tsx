@@ -169,7 +169,13 @@ export default function JourneyGuide({
       )}
 
       {open && (
-        <div id={stepsId} className="mt-3 max-h-[38dvh] overflow-y-auto border-t border-foreground/10 pt-3">
+        <div
+          id={stepsId}
+          role="group"
+          aria-label="Passos da viagem"
+          tabIndex={0}
+          className="mt-3 max-h-[38dvh] overflow-y-auto border-t border-foreground/10 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <ol className="flex flex-col gap-3">
             {moments.map((moment, i) => (
               <li
