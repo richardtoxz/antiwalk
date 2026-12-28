@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { sseTransportClient } from "./sse.ts";
 import { getRouteVehicles } from "./bus.ts";
+import { parseCrowding } from "./crowding.ts";
 import { transportQueryKeys } from "./query-keys.ts";
 import { usePageVisible } from "./visibility.ts";
 import type { BusRouteDetailsResponse, BusVehicle } from "./types";
@@ -48,6 +49,16 @@ function isValidVehiclePosition(value: unknown): value is BusVehicle {
     typeof vehicle.lng === "number" &&
     Number.isFinite(vehicle.lng)
   );
+}
+
+function sanitizeVehicleCrowding(vehicle: BusVehicle): BusVehicle {
+  if (!Object.prototype.hasOwnProperty.call(vehicle, "crowding")) {
+    return vehicle;
+  }
+  return {
+    ...vehicle,
+    crowding: parseCrowding((vehicle as { crowding?: unknown }).crowding),
+  };
 }
 
 export function parseBusRealtimeMessage(
@@ -100,13 +111,13 @@ export function parseBusRealtimeMessage(
       const tripId = String(group.tripId);
       trips[tripId] = group.vehicles
         .filter(isValidVehiclePosition)
-        .map((vehicle) => ({ ...vehicle, tripId }));
+        .map((vehicle) => ({ ...sanitizeVehicleCrowding(vehicle), tripId }));
     }
   } else if (data.tripId != null) {
     const tripId = String(data.tripId);
     trips[tripId] = data.vehicles
       .filter(isValidVehiclePosition)
-      .map((vehicle) => ({ ...vehicle, tripId }));
+      .map((vehicle) => ({ ...sanitizeVehicleCrowding(vehicle), tripId }));
   } else {
     for (const rawVehicle of data.vehicles) {
       if (!isValidVehiclePosition(rawVehicle) || rawVehicle.tripId == null) {
@@ -114,7 +125,7 @@ export function parseBusRealtimeMessage(
       }
       const tripId = String(rawVehicle.tripId);
       trips[tripId] ??= [];
-      trips[tripId].push({ ...rawVehicle, tripId });
+      trips[tripId].push({ ...sanitizeVehicleCrowding(rawVehicle), tripId });
     }
   }
 
@@ -283,7 +294,7 @@ export function useBusRealtimeData(
           const key = `${line}:${tripId}`;
           busVehiclesByTrip[key] ??= [];
           busVehiclesByTrip[key].push({
-            ...rawVehicle,
+            ...sanitizeVehicleCrowding(rawVehicle),
             tripId,
             lineShortName: line,
           });

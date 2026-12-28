@@ -1,6 +1,7 @@
 // Shared rides: a passenger says which bus they are on and gets a link that follows that bus
 // by its own GPS. Everything here works without the network, so it can be tested alone.
 import { snapToRoute, type LngLat } from "../geo/route-geometry.ts";
+import type { VehicleCrowding } from "./crowding.ts";
 import { positionAgeLabel, positionQuality } from "./quality.ts";
 
 export type RideEndReason =
@@ -40,6 +41,7 @@ export interface Ride {
   createdAt: string;
   expiresAt: string;
   updatedAt: string;
+  crowding?: VehicleCrowding | null;
 }
 
 export interface RideTrip {

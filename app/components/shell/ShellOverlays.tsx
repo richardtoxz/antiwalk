@@ -10,6 +10,7 @@ import {
 } from "@/lib/navigation/journey-fare";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { localTime, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import type { VehicleCrowding } from "@/lib/transport/crowding";
 import type { OwnRide } from "@/lib/transport/rides";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -33,14 +34,24 @@ const FLOATING_CARD =
 function RidePanelWithClock({
   candidate,
   own,
+  ownStreamCrowding,
   onCloseCandidate,
 }: {
   candidate: RideCandidate | null;
   own: OwnRide | null;
+  ownStreamCrowding?: VehicleCrowding | null;
   onCloseCandidate: () => void;
 }) {
   const now = useVisibleClock();
-  return <RidePanel candidate={candidate} own={own} now={now} onCloseCandidate={onCloseCandidate} />;
+  return (
+    <RidePanel
+      candidate={candidate}
+      own={own}
+      ownStreamCrowding={ownStreamCrowding}
+      now={now}
+      onCloseCandidate={onCloseCandidate}
+    />
+  );
 }
 
 function pickingPromptText(target: PickingTarget): string {
@@ -70,6 +81,7 @@ export interface ShellOverlaysProps {
   onCancelPicking: () => void;
   rideCandidate: RideCandidate | null;
   ownRide: OwnRide | null;
+  ownRideStreamCrowding?: VehicleCrowding | null;
   onCloseRideCandidate: () => void;
   journey: JourneyOption | null;
   onOpenPlanner: () => void;
@@ -100,6 +112,7 @@ export default function ShellOverlays({
   onCancelPicking,
   rideCandidate,
   ownRide,
+  ownRideStreamCrowding,
   onCloseRideCandidate,
   journey,
   onOpenPlanner,
@@ -199,6 +212,7 @@ export default function ShellOverlays({
           <RidePanelWithClock
             candidate={rideCandidate}
             own={ownRide}
+            ownStreamCrowding={ownRideStreamCrowding}
             onCloseCandidate={onCloseRideCandidate}
           />
         </div>

@@ -39,6 +39,7 @@ import { useVisibleClock } from "@/lib/transport/visibility";
 import LineChip from "./LineChip";
 import MapView from "./Map";
 import { useTheme } from "./ThemeProvider";
+import VehicleCrowding from "./VehicleCrowding";
 import RideStatusPill, {
   RIDE_PRIMARY_BUTTON,
   RIDE_SECONDARY_BUTTON,
@@ -672,6 +673,16 @@ export default function RideView({ token }: { token: string }) {
               <span className="text-xs leading-snug">{lastUpdate}</span>
             )}
           </div>
+        )}
+        {ride.status === "active" && (
+          <VehicleCrowding
+            vehicleId={ride.vehicleId}
+            streamCrowding={ride.crowding}
+            fetchFromApi={ride.crowding === undefined}
+            allowReport={false}
+            now={now}
+            variant="card"
+          />
         )}
         {ride.status === "active" &&
           ride.alightStop &&

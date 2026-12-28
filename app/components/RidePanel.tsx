@@ -12,6 +12,10 @@ import {
   X,
 } from "lucide-react";
 import { useAlightAlert } from "@/lib/hooks/useAlightAlert";
+import {
+  pickFresherCrowding,
+  type VehicleCrowding as VehicleCrowdingData,
+} from "@/lib/transport/crowding";
 import { useWebPush } from "@/lib/transport/hooks";
 import { HttpError } from "@/lib/transport/http";
 import { pushErrorMessage, setRidePush } from "@/lib/transport/push";
@@ -31,6 +35,7 @@ import { useRide } from "@/lib/transport/use-ride";
 import { cn } from "@/lib/utils";
 import LineChip from "./LineChip";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "./TurnstileWidget";
+import VehicleCrowding, { CrowdingBadge } from "./VehicleCrowding";
 import RideStatusPill, {
   RIDE_DANGER_BUTTON,
   RIDE_ICON_BUTTON,
@@ -50,11 +55,15 @@ export interface RideCandidate {
   textColor: string;
   /** Stops still ahead of the bus, in trip order. */
   stops: RideStop[];
+  /** Live crowding attached to this vehicle, when available. */
+  crowding?: VehicleCrowdingData | null;
 }
 
 interface RidePanelProps {
   candidate: RideCandidate | null;
   own: OwnRide | null;
+  /** Crowding from the active bus SSE stream for the owned ride vehicle; undefined means not in stream. */
+  ownStreamCrowding?: VehicleCrowdingData | null;
   now: number;
   onCloseCandidate: () => void;
 }
@@ -112,6 +121,7 @@ const shareNotice: Record<ShareResult, string | null> = {
 export default function RidePanel({
   candidate,
   own,
+  ownStreamCrowding,
   now,
   onCloseCandidate,
 }: RidePanelProps) {
@@ -128,6 +138,7 @@ export default function RidePanel({
       <OwnRideCard
         key={own.shareToken}
         own={own}
+        streamCrowding={ownStreamCrowding}
         now={now}
         notice={notice}
         onNotice={setNotice}
@@ -139,6 +150,7 @@ export default function RidePanel({
       <StartRideCard
         key={`${candidate.routeId}:${candidate.tripId}:${candidate.vehicleId}`}
         candidate={candidate}
+        now={now}
         onClose={onCloseCandidate}
         onStarted={async (started, ride) => {
           onCloseCandidate();
@@ -152,10 +164,12 @@ export default function RidePanel({
 
 function StartRideCard({
   candidate,
+  now,
   onClose,
   onStarted,
 }: {
   candidate: RideCandidate;
+  now: number;
   onClose: () => void;
   onStarted: (own: OwnRide, ride: Ride) => void;
 }) {
@@ -233,6 +247,12 @@ function StartRideCard({
           <p className="mt-0.5 truncate text-xs text-foreground/75 tabular-nums">
             Veículo {candidate.vehicleId} · Sentido {candidate.headsign}
           </p>
+          <CrowdingBadge
+            crowding={candidate.crowding}
+            now={now}
+            showReports
+            className="mt-1.5"
+          />
         </div>
         <button
           type="button"
@@ -307,11 +327,13 @@ function StartRideCard({
 
 function OwnRideCard({
   own,
+  streamCrowding,
   now,
   notice,
   onNotice,
 }: {
   own: OwnRide;
+  streamCrowding?: VehicleCrowdingData | null;
   now: number;
   notice: string | null;
   onNotice: (notice: string | null) => void;
@@ -531,6 +553,22 @@ function OwnRideCard({
             <X className="h-3.5 w-3.5" aria-hidden />
           </button>
         </div>
+      )}
+
+      {!done && (
+        <VehicleCrowding
+          vehicleId={own.vehicleId}
+          streamCrowding={
+            now > 0
+              ? pickFresherCrowding(streamCrowding, ride?.crowding, now)
+              : null
+          }
+          fetchFromApi={
+            streamCrowding === undefined && ride?.crowding === undefined
+          }
+          now={now}
+          variant="card"
+        />
       )}
 
       {!done && ride?.alightStop && (

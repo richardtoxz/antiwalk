@@ -11,6 +11,7 @@ import {
   startRouteMonitoring,
 } from "./bus.ts";
 import { readCacheEntry, writeCacheEntry } from "./cache.ts";
+import { getVehicleCrowding, isValidCrowdingVehicleId } from "./crowding.ts";
 import { HttpError, fetchJson } from "./http.ts";
 import { getWebPush } from "./push.ts";
 import { BACKEND_BACK_EVENT } from "./connection.ts";
@@ -33,6 +34,31 @@ export function useWebPush(enabled = true) {
     retry: false,
   });
   return enabled && !query.error ? query.data ?? null : null;
+}
+
+/**
+ * Reads cached crowding for a vehicle, optionally fetching GET /vehicles/:vehicleId/crowding
+ * for a single focused vehicle (e.g. active shared ride) when live stream data isn't available.
+ * When `fetchFromApi` is false, this subscribes to local POST updates without making network requests.
+ */
+export function useVehicleCrowdingQuery(
+  vehicleId: string | null | undefined,
+  fetchFromApi = false,
+) {
+  const visible = usePageVisible();
+  const validId =
+    typeof vehicleId === "string" && isValidCrowdingVehicleId(vehicleId)
+      ? vehicleId
+      : "";
+  const query = useQuery({
+    queryKey: transportQueryKeys.bus.crowding(validId),
+    queryFn: ({ signal }) => getVehicleCrowding(validId, signal),
+    enabled: Boolean(validId) && fetchFromApi && visible,
+    staleTime: 2 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  return query.error ? null : (query.data ?? null);
 }
 
 export function useMetroStationsQuery() {

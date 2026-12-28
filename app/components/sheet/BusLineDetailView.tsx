@@ -23,6 +23,7 @@ import type { BusRouteDetailsResponse, BusVehicle, SearchSelection } from "@/lib
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
+import VehicleCrowding from "../VehicleCrowding";
 import { useTransientStatus } from "./useTransientStatus";
 
 const HEX_COLOR_RE = /^#?([0-9a-f]{6})$/i;
@@ -189,6 +190,14 @@ export default function BusLineDetailView({
     [disconnected, focusedBusVehicles, routeStops, effectiveRouteLine, now],
   );
 
+  const crowdingByVehicleId = useMemo(() => {
+    const map = new Map<string, BusVehicle["crowding"]>();
+    for (const vehicle of focusedBusVehicles) {
+      map.set(String(vehicle.vehicleId), vehicle.crowding);
+    }
+    return map;
+  }, [focusedBusVehicles]);
+
   const vehiclesByAfterStop = useMemo(() => {
     const grouped = new Map<number, ProjectedVehicle[]>();
     for (const vehicle of projectedVehicles) {
@@ -319,14 +328,22 @@ export default function BusLineDetailView({
         >
           <Bus className="h-3 w-3" aria-hidden />
         </span>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-border/60 bg-foreground/[0.05] px-2.5 py-1.5 text-xs dark:bg-white/[0.07]">
-          <span className="font-semibold tabular-nums text-foreground">Ônibus {vehicle.vehicleId}</span>
-          {statusBadge}
-          {vehicle.delayMinutes !== null && vehicle.delayMinutes >= 3 && (
-            <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-950 dark:text-amber-200">
-              +{vehicle.delayMinutes} min
-            </span>
-          )}
+        <div className="rounded-xl border border-border/60 bg-foreground/[0.05] px-2.5 py-1.5 text-xs dark:bg-white/[0.07]">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-semibold tabular-nums text-foreground">Ônibus {vehicle.vehicleId}</span>
+            {statusBadge}
+            {vehicle.delayMinutes !== null && vehicle.delayMinutes >= 3 && (
+              <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-950 dark:text-amber-200">
+                +{vehicle.delayMinutes} min
+              </span>
+            )}
+          </div>
+          <VehicleCrowding
+            vehicleId={vehicle.vehicleId}
+            streamCrowding={crowdingByVehicleId.get(vehicle.vehicleId)}
+            now={now}
+            variant="inline"
+          />
         </div>
       </li>
     );

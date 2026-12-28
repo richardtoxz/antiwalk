@@ -224,6 +224,7 @@ export function useBusLineData({
         color: routeData.route.color ?? "#F5A300",
         textColor: routeData.route.textColor ?? "#000000",
         stops: stopsAhead(shape, trip.tripDetails.stops, [vehicle.lng, vehicle.lat]),
+        crowding: vehicle.crowding,
       };
     },
     [directionMatchedVehicles, activeBusRoutesData, effectiveLineDirections],

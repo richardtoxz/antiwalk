@@ -1,3 +1,4 @@
+import type { VehicleCrowding } from "./crowding.ts";
 import { fetchJson } from "./http.ts";
 
 export interface Place {
@@ -164,6 +165,7 @@ export interface Arrival {
   minutes: number;
   vehicleId?: string | number;
   observedAt?: string;
+  crowding?: VehicleCrowding | null;
 }
 
 export interface ArrivalsResponse {

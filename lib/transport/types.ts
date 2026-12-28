@@ -1,3 +1,5 @@
+import type { VehicleCrowding } from "./crowding.ts";
+
 export interface MetroStation {
   nome: string;
   linha: string;
@@ -134,6 +136,7 @@ export interface BusVehicle {
   tripId?: string | number;
   stopId?: string | null;
   tripHeadsign?: string | null;
+  crowding?: VehicleCrowding | null;
 }
 
 export interface BusRealtimePayload {

@@ -302,6 +302,14 @@ export default function TransitShell() {
     }
   }, []);
 
+  const ownRideStreamCrowding = useMemo(() => {
+    if (!ownRide) return undefined;
+    const match = bus.directionMatchedVehicles.find(
+      (vehicle) => String(vehicle.vehicleId) === ownRide.vehicleId,
+    );
+    return match ? match.crowding : undefined;
+  }, [ownRide, bus.directionMatchedVehicles]);
+
   const hasSelection =
     state.focusedLine !== null ||
     state.selectedLines.length > 0 ||
@@ -360,6 +368,7 @@ export default function TransitShell() {
         onCancelPicking={selection.cancelPicking}
         rideCandidate={rideCandidate}
         ownRide={ownRide}
+        ownRideStreamCrowding={ownRideStreamCrowding}
         onCloseRideCandidate={closeRideCandidate}
         journey={state.journey}
         onOpenPlanner={() => selection.setPlannerOpen(true)}
