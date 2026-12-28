@@ -119,22 +119,22 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
       (window as unknown as { __antiwalkMap?: maplibregl.Map }).__antiwalkMap = map.current;
     }
 
-    map.current.on("styleimagemissing", (event) => {
-      if (!map.current || map.current.hasImage(event.id)) {
+    map.current.setMissingStyleImageResolver((id) => {
+      if (!map.current || map.current.hasImage(id)) {
         return;
       }
 
-      if (event.id.startsWith(BUS_ICON_PREFIX)) {
-        const icon = drawBusIcon(event.id.slice(BUS_ICON_PREFIX.length));
+      if (id.startsWith(BUS_ICON_PREFIX)) {
+        const icon = drawBusIcon(id.slice(BUS_ICON_PREFIX.length));
         if (icon) {
-          map.current.addImage(event.id, { width: icon.width, height: icon.height, data: icon.data }, { pixelRatio: icon.pixelRatio });
+          map.current.addImage(id, { width: icon.width, height: icon.height, data: icon.data }, { pixelRatio: icon.pixelRatio });
           return;
         }
       }
 
       const size = 2;
       const transparentPixelData = new Uint8Array(size * size * 4);
-      map.current.addImage(event.id, {
+      map.current.addImage(id, {
         width: size,
         height: size,
         data: transparentPixelData,
