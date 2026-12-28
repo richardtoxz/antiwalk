@@ -1,4 +1,4 @@
-import { reportReachable, reportUnreachable } from "./connection.ts";
+import { reportReachable } from "./connection.ts";
 import { BACKEND_WS_URL } from "./config.ts";
 import type { SocketConnectionState } from "./types";
 
@@ -196,19 +196,16 @@ export class TransportSocketClient {
       socket = new wsCtor(this.url);
     } catch {
       this.socket = null;
-      reportUnreachable();
       this.setState("error");
       this.scheduleReconnect();
       return;
     }
 
     this.socket = socket;
-    let opened = false;
 
     socket.addEventListener("open", () => {
       if (this.socket !== socket) return;
 
-      opened = true;
       this.reconnectAttempts = 0;
       this.setState("open");
       reportReachable();
@@ -260,8 +257,7 @@ export class TransportSocketClient {
     socket.addEventListener("close", () => {
       if (this.socket !== socket) return;
 
-      // A socket that never opened means the server could not be reached.
-      if (!opened) reportUnreachable();
+      // Says nothing about the server: some networks block only WebSocket. HTTP requests report outages.
       this.socket = null;
       this.setState("closed");
       this.scheduleReconnect();

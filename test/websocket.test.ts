@@ -227,7 +227,8 @@ test("WebSocket constructor exceptions are caught safely", () => {
 
   assert.doesNotThrow(() => client.subscribe("metro:trains", () => {}));
   assert.ok(states.includes("error"));
-  assert.equal(readConnection().status, "server-down");
+  // Networks that block only WebSocket must not look like an outage of the whole API.
+  assert.equal(readConnection().status, "online");
 
   client.disconnect();
 });

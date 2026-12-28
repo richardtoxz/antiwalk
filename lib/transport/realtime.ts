@@ -225,6 +225,7 @@ export function useBusRealtimeData(
       enabled: visible && isFallback,
       refetchInterval: visible && isFallback ? 15000 : false,
       staleTime: 10000,
+      gcTime: 30_000, // a line opened again later must not start from old positions
       retry: 1,
     })),
     combine: (results) => {

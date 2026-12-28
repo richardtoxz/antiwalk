@@ -99,7 +99,7 @@ function ArrivalPanelContent({
     const freshRealtime =
       arrival.source === "scheduled" ||
       (Boolean(arrival.observedAt) &&
-        referenceNow - Date.parse(arrival.observedAt!) <= 45_000);
+        referenceNow - Date.parse(arrival.observedAt!) <= 120_000);
     return notPast && freshRealtime;
   });
 

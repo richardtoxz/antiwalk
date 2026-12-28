@@ -114,7 +114,7 @@ export function useMetroRealtime({
   });
 
   const allMetroTrains = useMemo<RawTrainArrival[]>(() => {
-    if (socketState === "open" && wsMode === "ws" && wsMetroTrains.length > 0) {
+    if (socketState === "open" && wsMode === "ws") {
       return wsMetroTrains;
     }
     if (httpAllTrainsQuery.data && httpAllTrainsQuery.data.length > 0) {
