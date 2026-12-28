@@ -321,8 +321,10 @@ export function useDraggableSheet({
   const lastCardRef = useRef<typeof floatingCard>(null);
   useEffect(() => {
     if (floatingCard === lastCardRef.current) return;
+    // After a reload the card comes first: it waits for the sheet to lower it.
+    if (floatingCard && (isDesktop || !isMobileDraggable)) return;
     lastCardRef.current = floatingCard;
-    if (!floatingCard || isDesktop || !isMobileDraggable) return;
+    if (!floatingCard) return;
     const frame = requestAnimationFrame(() => snapTo("peek"));
     return () => cancelAnimationFrame(frame);
   }, [floatingCard, isDesktop, isMobileDraggable, snapTo]);
