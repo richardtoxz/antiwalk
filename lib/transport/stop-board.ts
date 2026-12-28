@@ -1,6 +1,6 @@
 // Multi-line stop departure board client and pure commuter transit helpers
 // (catchability, live vehicle projection onto stop timelines, and headway / bus-bunching analysis).
-import { snapToRoute, type LngLat } from "../geo/route-geometry.ts";
+import { distanceMeters, snapToRoute, type LngLat } from "../geo/route-geometry.ts";
 import { fetchJson } from "./http.ts";
 import { timeWithDay, type Arrival, type ArrivalsResponse } from "./journeys.ts";
 import { EXPIRED_POSITION_MS, positionQuality, type PositionQuality } from "./quality.ts";
@@ -288,6 +288,19 @@ export function stopsAwayFrom(
   if (nextStopIndex === null) return null;
   const pass = stops.findIndex((stop, index) => index >= nextStopIndex && stop.stopId === stopId);
   return pass < 0 ? null : pass - nextStopIndex;
+}
+
+const NEAREST_STOP_MAX_METERS = 1000;
+
+/** The stop of a line to board at from here, or null when none is in walking distance. */
+export function nearestStop(stops: readonly ProjectableStop[], { lat, lng }: { lat: number; lng: number }) {
+  let nearest: { index: number; meters: number } | null = null;
+  // Nobody boards at the last stop.
+  for (let index = 0; index < stops.length - 1; index++) {
+    const meters = distanceMeters([lng, lat], [stops[index].lng, stops[index].lat]);
+    if (meters <= (nearest?.meters ?? NEAREST_STOP_MAX_METERS)) nearest = { index, meters };
+  }
+  return nearest;
 }
 
 export interface HeadwayAnalysis {

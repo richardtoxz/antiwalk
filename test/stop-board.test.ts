@@ -6,6 +6,7 @@ import {
   analyzeLineHeadway,
   evaluateCatchability,
   getStopBoardArrivals,
+  nearestStop,
   nextBusLabel,
   nextDeparturesLabel,
   projectVehiclesOntoStops,
@@ -277,6 +278,14 @@ test("projectVehiclesOntoStops preserves forward stop order on a circular loop r
     projectVehiclesOntoStops([{ ...buses[0], seq: 2 }, buses[1]], near, loop, now).map((bus) => [bus.vehicleId, bus.nextStopIndex]),
     [["SEQ-1", 1], ["SEQ-3", 2]],
   );
+});
+
+test("nearestStop is the closest one to board at, within walking distance", () => {
+  const near = nearestStop(CORRIDOR_STOPS, { lat: -15.794, lng: -47.881 });
+  assert.equal(near?.index, 2);
+  assert.ok(near && near.meters > 100 && near.meters < 200);
+  assert.equal(nearestStop(CORRIDOR_STOPS, { lat: -15.815, lng: -47.88 }), null, "só o ponto final, onde ninguém embarca");
+  assert.equal(nearestStop([], { lat: -15.794, lng: -47.881 }), null);
 });
 
 test("analyzeLineHeadway tells the time between buses and distinguishes bunching", () => {

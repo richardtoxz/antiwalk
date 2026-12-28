@@ -1,8 +1,9 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { AlertCircle, AlertTriangle, Bus, Check, ChevronDown, Clock, LayoutList, Share2, Star } from "lucide-react";
+import { AlertCircle, AlertTriangle, Bus, Check, ChevronDown, Clock, LayoutList, LocateFixed, Share2, Star } from "lucide-react";
 import type { LngLat } from "@/lib/geo/route-geometry";
+import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
@@ -12,10 +13,12 @@ import {
 } from "@/lib/navigation/favorite-stops";
 import { lineSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
 import { busLineAlerts } from "@/lib/transport/alerts";
+import { walkingLabel } from "@/lib/transport/nearby";
 import { positionQuality } from "@/lib/transport/quality";
 import type { BusDataStatus } from "@/lib/transport/realtime";
 import {
   analyzeLineHeadway,
+  nearestStop,
   projectVehiclesOntoStops,
   stopsAwayFrom,
   type ProjectedVehicle,
@@ -215,6 +218,10 @@ export default function BusLineDetailView({
         ? tappedStopIndex
         : routeStops.findIndex((s) => s.stopId === selectedStopId);
 
+  // shortcut: located once, when the line opens. Follow the position if people keep this screen open while walking.
+  const { position } = useGeolocation({ autoLocateWhenGranted: true });
+  const nearest = useMemo(() => (position ? nearestStop(routeStops, position) : null), [routeStops, position]);
+
   // At the terminal of a circular line the API also lists the buses that end there.
   const isLoopTerminal =
     (selectedStopIndex === 0 || selectedStopIndex === routeStops.length - 1) &&
@@ -246,6 +253,11 @@ export default function BusLineDetailView({
   const hasHiddenStops =
     !showAllStops &&
     routeStops.some((_, index) => index > 0 && index < routeStops.length - 1 && index !== selectedStopIndex);
+
+  const openStop = (index: number) => {
+    setTappedStopIndex(index);
+    onSelectStop(routeStops[index].stopId);
+  };
 
   const handleToggleFavorite = () => {
     if (!onToggleFavorite) return;
@@ -578,6 +590,22 @@ export default function BusLineDetailView({
           </div>
           <p className="mt-0.5 text-xs text-foreground/75">Toque em uma parada para ver horários</p>
 
+          {nearest && selectedStopIndex < 0 && (
+            <button
+              type="button"
+              onClick={() => openStop(nearest.index)}
+              className="glass-card glass-interactive mt-2 flex min-h-14 w-full items-center gap-3 rounded-[1.25rem] px-3.5 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <LocateFixed className="h-5 w-5 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs tabular-nums text-foreground/80">
+                  Parada mais perto de você, {walkingLabel(nearest.meters)}
+                </span>
+                <span className="line-clamp-2 text-sm font-semibold leading-snug">{routeStops[nearest.index].name}</span>
+              </span>
+            </button>
+          )}
+
           <div className="relative mt-2">
             <span
               className="pointer-events-none absolute bottom-6 left-[5px] top-6 w-0.5 rounded-full opacity-40"
@@ -650,10 +678,7 @@ export default function BusLineDetailView({
                       />
                       <button
                         type="button"
-                        onClick={() => {
-                          setTappedStopIndex(index);
-                          onSelectStop(isSelected ? null : stop.stopId);
-                        }}
+                        onClick={() => (isSelected ? onSelectStop(null) : openStop(index))}
                         aria-expanded={isSelected}
                         className={cn(
                           "flex min-h-12 w-full items-center gap-2 text-left text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
