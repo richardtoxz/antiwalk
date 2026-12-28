@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
-import { readLinkTarget, writeLinkTarget, type LinkTarget } from "@/lib/navigation/share-link";
+import { readLinkTarget, writeLinkTarget } from "@/lib/navigation/share-link";
 import { readActiveJourney } from "@/lib/navigation/journey-guide";
-import type { JourneyOption } from "@/lib/transport/journeys";
-import { readOwnRide, type OwnRide } from "@/lib/transport/rides";
+import { readSavedPlaces, type SavedPlaceSlot } from "@/lib/navigation/saved-places";
+import { readOwnRide } from "@/lib/transport/rides";
+import type { Hydration } from "./useTransitSelection";
 
 export interface UseUrlSyncOptions {
   hydratedFromUrl: boolean;
@@ -12,7 +13,7 @@ export interface UseUrlSyncOptions {
   focusedDirection: number;
   selectedStationCode: string | null;
   plannerOpen: boolean;
-  onHydrate: (payload: { target: LinkTarget; openPlanner: boolean; ride: OwnRide | null; journey: JourneyOption | null }) => void;
+  onHydrate: (payload: Hydration) => void;
 }
 
 /**
@@ -34,9 +35,13 @@ export function useUrlSync({
       if (cancelled) return;
       const search = window.location.search;
       const target = readLinkTarget(search);
-      const openPlanner = new URLSearchParams(search).get("rota") === "1";
+      const params = new URLSearchParams(search);
+      const openPlanner = params.get("rota") === "1";
+      // Shortcuts of the installed app: ?ir=casa and ?ir=trabalho.
+      const place = { casa: "home", trabalho: "work" }[params.get("ir") ?? ""] as SavedPlaceSlot | undefined;
+      const goTo = place && (readSavedPlaces()[place] ?? null);
       const ride = readOwnRide();
-      onHydrate({ target, openPlanner, ride, journey: readActiveJourney() });
+      onHydrate({ target, openPlanner, goTo, ride, journey: readActiveJourney() });
     });
     return () => {
       cancelled = true;

@@ -15,7 +15,7 @@ Rastreador e informador de horários de ônibus e metrô de Brasília (DF). Most
 - **Salvos**: casa, trabalho, linhas e pontos, estes com as próximas saídas.
 - **Viagem compartilhada**: quem está num ônibus toca nele no mapa, escolhe onde vai descer e envia um link. Quem recebe vê o ônibus andando no mapa e a previsão de chegada, sem instalar nada. O link para quando a viagem termina.
 - **Busca**: linhas, paradas, estações e endereços.
-- **PWA**: pode ser instalado no celular e mantém a interface e os itinerários recentes disponíveis sem conexão.
+- **PWA**: pode ser instalado no celular, com atalhos no ícone para ir para casa ou para o trabalho, e mantém a interface e os itinerários recentes disponíveis sem conexão.
 - **Tema claro e escuro**, navegação por teclado e controles de toque de pelo menos 44 px.
 
 ## Como funciona

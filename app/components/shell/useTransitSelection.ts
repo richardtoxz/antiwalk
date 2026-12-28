@@ -32,14 +32,18 @@ export interface TransitSelectionState {
   journey: JourneyOption | null;
 }
 
+/** What the page opens with: the link and what this device left open. */
+export interface Hydration {
+  target: LinkTarget;
+  openPlanner: boolean;
+  /** A saved place to plan to right away; null when it was not set yet. */
+  goTo?: Place | null;
+  ride: OwnRide | null;
+  journey?: JourneyOption | null;
+}
+
 export type TransitSelectionAction =
-  | {
-      type: "HYDRATE_FROM_URL";
-      target: LinkTarget;
-      openPlanner: boolean;
-      ride: OwnRide | null;
-      journey?: JourneyOption | null;
-    }
+  | ({ type: "HYDRATE_FROM_URL" } & Hydration)
   | { type: "SELECT_RESULT"; result: SearchSelection; stopId?: number | null }
   | { type: "SELECT_STATION_CODE"; code: string | null }
   | { type: "SELECT_FOCUSED_LINE"; line: string | null }
@@ -96,6 +100,12 @@ export function transitSelectionReducer(
   switch (action.type) {
     case "HYDRATE_FROM_URL": {
       if (state.hydratedFromUrl) return state;
+      if (action.goTo !== undefined) {
+        const opened = transitSelectionReducer(state, { ...action, goTo: undefined });
+        return action.goTo
+          ? transitSelectionReducer(opened, { type: "OPEN_PLANNER_TO", destination: action.goTo })
+          : { ...opened, activeTab: "saved" };
+      }
       const next: TransitSelectionState = {
         ...state,
         hydratedFromUrl: true,
@@ -494,7 +504,7 @@ export function useTransitSelection() {
   const [state, dispatch] = useReducer(transitSelectionReducer, INITIAL_TRANSIT_SELECTION_STATE);
 
   const hydrateFromUrl = useCallback(
-    (payload: { target: LinkTarget; openPlanner: boolean; ride: OwnRide | null; journey: JourneyOption | null }) => {
+    (payload: Hydration) => {
       dispatch({ type: "HYDRATE_FROM_URL", ...payload });
     },
     [],

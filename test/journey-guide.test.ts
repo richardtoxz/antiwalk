@@ -116,3 +116,14 @@ test("a viagem aberta volta ao recarregar, menos quando o link pede outra linha"
   assert.equal(hydrate({ line: "0.999" }).journey, null);
   assert.deepEqual(hydrate({ line: "0.999" }).selectedLines, ["0.999"]);
 });
+
+test("o atalho do ícone planeja até o lugar salvo ou pede para salvar, sem perder a viagem aberta", () => {
+  const home = { name: "Casa", lat: -15.8, lng: -47.9 };
+  const hydrate = (goTo: typeof home | null) =>
+    transitSelectionReducer(INITIAL_TRANSIT_SELECTION_STATE, {
+      type: "HYDRATE_FROM_URL", target: {}, openPlanner: false, goTo, ride: null, journey,
+    });
+  const planning = hydrate(home);
+  assert.deepEqual([planning.plannerOpen, planning.destination, planning.autoPlanKey, planning.journey], [true, home, 1, journey]);
+  assert.deepEqual([hydrate(null).plannerOpen, hydrate(null).activeTab], [false, "saved"]);
+});
