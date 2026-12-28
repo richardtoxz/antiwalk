@@ -647,6 +647,9 @@ export default function JourneyPanel({
     lastSubmitted.targetTime === effectiveTargetTime &&
     lastSubmitted.includeBike === effectiveIncludeBike;
 
+  // Looking onwards, the server also counts the wait before leaving: that order is of arrival.
+  const byArrival = lastSubmitted?.page ? lastSubmitted.page.direction === "later" : lastSubmitted?.timeMode !== "arrive";
+
   const isLoading = journeyMutation.isPending || autoLocating;
   const canSearch =
     Boolean(origin && destination) &&
@@ -999,7 +1002,7 @@ export default function JourneyPanel({
                           : "glass-pill text-foreground/90 hover:text-foreground",
                       )}
                     >
-                      {label}
+                      {value === "fastest" && byArrival ? "Chega antes" : label}
                     </button>
                   );
                 })}
