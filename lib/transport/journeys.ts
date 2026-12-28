@@ -254,6 +254,12 @@ function normalizePageCursor(
   return { direction: page.direction, departureAt };
 }
 
+/** A page while it can still be asked for: nothing is left before now, and the server refuses a time gone by. */
+export function pageFrom(page: JourneyPageCursor | null | undefined, now: number): JourneyPageCursor | null {
+  if (!page || Date.parse(page.departureAt) >= now) return page ?? null;
+  return page.direction === "later" ? { ...page, departureAt: new Date(now).toISOString() } : null;
+}
+
 export function getJourneys(
   origin: Place,
   destination: Place,

@@ -5,6 +5,7 @@ import {
   getLocationServices,
   placeKindLabel,
   clockWithDay,
+  pageFrom,
   timeWithDay,
   type JourneyLeg,
   type JourneyOption,
@@ -602,4 +603,14 @@ test("a próxima viagem de uma busca sem rota diz o dia quando não é hoje, no 
   assert.equal(clockWithDay("2026-12-31T23:50:00-03:00", now), "23:50");
   assert.equal(clockWithDay("2027-01-01T04:27:00-03:00", now), "amanhã às 04:27");
   assert.equal(clockWithDay("2026-12-30T23:58:00-03:00", now), "23:58", "uma viagem que passou da meia-noite");
+});
+
+test("depois que a primeira opção sai, as saídas posteriores são as de agora e não há anteriores", () => {
+  const now = Date.parse("2026-12-28T10:46:00.000Z");
+  const left = "2026-12-28T10:43:00.000Z";
+  assert.deepEqual(pageFrom({ direction: "later", departureAt: left }, now), { direction: "later", departureAt: "2026-12-28T10:46:00.000Z" });
+  assert.equal(pageFrom({ direction: "earlier", departureAt: left }, now), null);
+  const ahead = { direction: "earlier", departureAt: "2026-12-28T10:50:00.000Z" } as const;
+  assert.equal(pageFrom(ahead, now), ahead);
+  assert.equal(pageFrom(null, now), null);
 });

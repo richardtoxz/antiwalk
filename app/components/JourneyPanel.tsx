@@ -11,6 +11,7 @@ import {
   getJourneys,
   getLocationServices,
   localTime,
+  pageFrom,
   timeWithDay,
   type JourneyOption,
   type JourneyPageCursor,
@@ -22,7 +23,7 @@ import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import { useConnection } from "./ConnectionBanner";
 import { TURNSTILE_ENABLED } from "./TurnstileWidget";
-import type { JourneyTimeMode } from "./journey/DepartureTimePicker";
+import { isJourneyTimeWithinBackendWindow, type JourneyTimeMode } from "./journey/DepartureTimePicker";
 import JourneyForm from "./journey/JourneyForm";
 import JourneyOptionCard from "./journey/JourneyOptionCard";
 import {
@@ -658,10 +659,10 @@ export default function JourneyPanel({
     (!TURNSTILE_ENABLED || Boolean(turnstileToken));
   const canPaginate = temporalPlanning && canSearch;
   const earlierCursor = temporalPlanning
-    ? (journeyData?.pagination?.earlier ?? null)
+    ? pageFrom(journeyData?.pagination?.earlier, now)
     : null;
   const laterCursor = temporalPlanning
-    ? (journeyData?.pagination?.later ?? null)
+    ? pageFrom(journeyData?.pagination?.later, now)
     : null;
   const hasPagination = Boolean(earlierCursor || laterCursor);
 
@@ -675,13 +676,16 @@ export default function JourneyPanel({
 
   const handleRequestPage = (cursor: JourneyPageCursor | null) => {
     if (!origin || !destination || !canPaginate) return;
+    // The chosen time went by with the routes open: whoever is still here leaves now.
+    const late = !cursor && !isJourneyTimeWithinBackendWindow(effectiveTimeMode, effectiveTargetTime, now);
+    if (late) handleTimeChange("now", null);
     submitJourneys({
       origin,
       destination,
       walk: maxWalk,
       token: turnstileToken || undefined,
-      timeMode: effectiveTimeMode,
-      targetTime: effectiveTargetTime,
+      timeMode: late ? "now" : effectiveTimeMode,
+      targetTime: late ? null : effectiveTargetTime,
       includeBike: effectiveIncludeBike,
       temporalPlanning,
       page: cursor,
