@@ -58,7 +58,7 @@ const DATA_LABELS: Record<string, string> = {
 };
 
 function formatDistanceCompact(meters: number): string {
-  if (!Number.isFinite(meters) || meters <= 120) return "Chegando";
+  if (!Number.isFinite(meters) || meters <= 120) return "Chegando à próx.";
   if (meters >= 1000) {
     return `${(meters / 1000).toFixed(1).replace(".", ",")} km da próx.`;
   }
@@ -347,7 +347,7 @@ export default function BusLineDetailView({
           {statusBadge}
           {vehicle.delayMinutes !== null && vehicle.delayMinutes >= 3 && (
             <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-amber-950 dark:text-amber-200">
-              +{vehicle.delayMinutes} min
+              +{vehicle.delayMinutes} min atraso
             </span>
           )}
           <WheelchairBadge accessible={vehicle.wheelchairAccessible} />
