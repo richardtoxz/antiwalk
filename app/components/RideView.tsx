@@ -713,7 +713,7 @@ export default function RideView({ token }: { token: string }) {
                 ) : (
                   <Bell className="h-4 w-4 shrink-0" aria-hidden />
                 )}
-                <span>Avisar ao desembarcar</span>
+                <span>Avisar com esta página aberta</span>
               </span>
               <span className="text-[11px] font-medium text-foreground/75">
                 {alightAlertEnabled

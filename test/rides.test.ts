@@ -201,6 +201,12 @@ test("distance and position notes stay short, honest, and reject negative distan
     /fora do trajeto/
   );
   assert.equal(ridePositionNote(ride(), now), "Aguardando a posição do ônibus.");
+  // With an alert on, the note says when the server can no longer send it.
+  assert.equal(ridePositionNote(ride({ position: position(180) }), now, true), "Posição recebida há 3 min.");
+  for (const blind of [ride(), ride({ position: position(360) }), ride({ position: position(10), offRoute: true })]) {
+    assert.match(ridePositionNote(blind, now, true)!, /pode não tocar/);
+    assert.doesNotMatch(ridePositionNote(blind, now)!, /pode não tocar/);
+  }
   assert.equal(
     ridePositionNote(ride({ status: "ended", position: position(900) }), now),
     null

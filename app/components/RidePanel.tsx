@@ -121,6 +121,7 @@ export default function RidePanel({
   onCloseCandidate,
 }: RidePanelProps) {
   const [notice, setNotice] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!notice) return;
@@ -137,6 +138,8 @@ export default function RidePanel({
         now={now}
         notice={notice}
         onNotice={setNotice}
+        pushError={pushError}
+        onPushError={setPushError}
       />
     );
   }
@@ -148,9 +151,11 @@ export default function RidePanel({
         now={now}
         onClose={onCloseCandidate}
         onStarted={async (started, ride, share) => {
+          setPushError(null);
           onCloseCandidate();
           if (share) setNotice(shareNotice[await shareRide(ride, started.shareToken)]);
         }}
+        onAlertFailed={(reason) => setPushError(`O aviso para descer não foi ligado. ${reason}`)}
       />
     );
   }
@@ -162,11 +167,13 @@ function StartRideCard({
   now,
   onClose,
   onStarted,
+  onAlertFailed,
 }: {
   candidate: RideCandidate;
   now: number;
   onClose: () => void;
   onStarted: (own: OwnRide, ride: Ride, share: boolean) => void;
+  onAlertFailed: (reason: string) => void;
 }) {
   const selectId = useId();
   const push = useWebPush();
@@ -210,8 +217,8 @@ function StartRideCard({
       };
       saveOwnRide(own);
       onStarted(own, started.ride, goal === "share");
-      // The ride card shows whether the alert is on and lets the passenger try again.
-      if (goal === "alert") await setRidePush(own, push).catch(() => {});
+      // The ride card takes over from here: it says why and lets the passenger try again.
+      if (goal === "alert") await setRidePush(own, push).catch((failure) => onAlertFailed(pushErrorMessage(failure)));
     } catch (failure) {
       if (!mountedRef.current) return;
       setError(
@@ -331,19 +338,22 @@ function OwnRideCard({
   now,
   notice,
   onNotice,
+  pushError,
+  onPushError,
 }: {
   own: OwnRide;
   hasGuide: boolean;
   now: number;
   notice: string | null;
   onNotice: (notice: string | null) => void;
+  pushError: string | null;
+  onPushError: (error: string | null) => void;
 }) {
   const headingId = useId();
   const state = useRide(own.shareToken);
   const [minimized, setMinimized] = useState(false);
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
-  const [pushError, setPushError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(true);
@@ -367,19 +377,21 @@ function OwnRideCard({
   }, [done, hasGuide, lostBus]);
   const push = useWebPush(!done && Boolean(ride?.alightStop));
   const alightAlertEnabled = own.openAlert === true;
+  // Blocking notifications also turns this alert off.
   const pushOn = hasRidePush(own.shareToken);
+  const alertOn = alightAlertEnabled || pushOn;
   // Push may not come, and does not say that the bus was lost: any alert speaks up here at the end.
   const alight = useAlightAlert(ride, alightAlertEnabled || (pushOn && done), trip, own.shareToken, now);
-  const positionNote = ride ? ridePositionNote(ride, now) : null;
+  const positionNote = ride ? ridePositionNote(ride, now, alertOn) : null;
 
   const togglePush = async () => {
     if (!push || pushBusy) return;
     setPushBusy(true);
-    setPushError(null);
+    onPushError(null);
     try {
-      await setRidePush(own, own.pushEnabled ? null : push);
+      await setRidePush(own, pushOn ? null : push);
     } catch (failure) {
-      setPushError(pushErrorMessage(failure));
+      onPushError(pushErrorMessage(failure));
     } finally {
       setPushBusy(false);
     }
@@ -585,7 +597,7 @@ function OwnRideCard({
               ) : (
                 <Bell className="h-4 w-4 shrink-0" aria-hidden />
               )}
-              <span>{push ? "Com o app aberto" : "Avisar ao desembarcar"}</span>
+              <span>{push ? "Com o app aberto" : "Avisar com o app aberto"}</span>
             </span>
             <span className="text-[11px] font-medium text-foreground/75">
               {alightAlertEnabled
@@ -603,16 +615,22 @@ function OwnRideCard({
               className={cn(
                 RIDE_SECONDARY_BUTTON,
                 "mt-1.5 w-full text-xs",
-                own.pushEnabled && "border-cta/50 bg-cta/20",
+                pushOn && "border-cta/50 bg-cta/20",
               )}
             >
               <Smartphone className="h-4 w-4 shrink-0" aria-hidden />
-              {pushBusy ? "Atualizando…" : own.pushEnabled
+              {pushBusy ? "Atualizando…" : pushOn
                 ? "Cancelar aviso com a tela bloqueada"
                 : "Avisar com a tela bloqueada"}
             </button>
           )}
-          {push && pushError && (
+          {push && pushOn && !alightAlertEnabled && (
+            <p className="mt-1.5 text-xs text-foreground/75">
+              O celular pode atrasar o aviso quando a tela fica muito tempo
+              bloqueada. Para garantir, ligue também com o app aberto.
+            </p>
+          )}
+          {pushError && (
             <p role="alert" className="mt-2 text-xs font-medium text-destructive">{pushError}</p>
           )}
         </div>
@@ -641,6 +659,7 @@ function OwnRideCard({
           <p className="text-xs font-semibold leading-relaxed text-foreground">
             Encerrar esta viagem? Quem tem o link deixará de acompanhar o
             ônibus.
+            {alertOn && " O aviso para descer também será desligado."}
           </p>
           <div className="mt-2.5 flex flex-col gap-2 min-[340px]:flex-row">
             <button
