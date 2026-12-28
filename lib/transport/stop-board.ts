@@ -27,7 +27,7 @@ export function stopBoardQueryKey(stopId: number) {
 
 /**
  * Fetches upcoming arrivals across ALL bus lines serving a stop (no routeId filter),
- * matching websocket-serverDF GET /stops/:stopId/arrivals.
+ * matching websocket-serverDF GET /stops/:stopId/arrivals. The server locates the next buses by GPS.
  */
 export function getStopBoardArrivals(
   stopId: number,
@@ -36,7 +36,7 @@ export function getStopBoardArrivals(
   if (!Number.isSafeInteger(stopId) || stopId <= 0) {
     return Promise.reject(new RangeError("Invalid stopId for stop board arrivals"));
   }
-  return fetchJson<StopBoardArrivalsResponse>(`/stops/${stopId}/arrivals`, {
+  return fetchJson<StopBoardArrivalsResponse>(`/stops/${stopId}/arrivals?live=true`, {
     signal,
     timeoutMs: 20000,
   });

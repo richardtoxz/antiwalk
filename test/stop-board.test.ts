@@ -392,7 +392,7 @@ test("getStopBoardArrivals validates stopId and requests /stops/:stopId/arrivals
     const res = await getStopBoardArrivals(12345);
     assert.equal(res.stopId, "12345");
     assert.equal(requestedUrls.length, 1);
-    assert.match(requestedUrls[0], /\/stops\/12345\/arrivals$/);
+    assert.match(requestedUrls[0], /\/stops\/12345\/arrivals\?live=true$/);
     assert.equal(requestedUrls[0].includes("routeId"), false);
   } finally {
     globalThis.fetch = originalFetch;
