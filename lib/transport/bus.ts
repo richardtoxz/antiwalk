@@ -23,9 +23,11 @@ export async function getBusLines(): Promise<BusLinesResponse> {
 }
 
 /** Every line with the places in its name: larger than the list of lines, so only the search asks for it. */
-export async function getLineNames(signal?: AbortSignal): Promise<Map<string, string>> {
-  const { routes } = await fetchJson<BusRoutesResponse>("/routes", { signal });
-  return new Map(routes.map((route) => [route.shortName.trim(), route.longName]));
+export async function getLineNames(): Promise<Map<string, string>> {
+  return getOrSetCache("bus:line-names:v1", ONE_DAY, async () => {
+    const { routes } = await fetchJson<BusRoutesResponse>("/routes");
+    return new Map(routes.map((route) => [route.shortName.trim(), route.longName]));
+  });
 }
 
 export async function getLineRoutes(line: string): Promise<BusLineRoutesResponse> {

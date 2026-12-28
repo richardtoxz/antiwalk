@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { departuresByHour, remainingDeparturesLabel, scheduledLabel, stopDepartures, timetableDays } from "../lib/transport/timetable.ts";
+import { resetConnectionForTests } from "../lib/transport/connection.ts";
+import { departuresByHour, getStopTimetable, remainingDeparturesLabel, scheduledLabel, stopDepartures, timetableDays } from "../lib/transport/timetable.ts";
 
 const at = (time: string) => new Date(`2026-12-28T${time}:00-03:00`).toISOString();
 
@@ -21,6 +22,17 @@ test("o resumo diz a próxima e a última saída do dia", () => {
   assert.equal(remainingDeparturesLabel(departures, Date.parse(at("23:41"))), "Sem mais saídas hoje. A última foi às 23:40");
   assert.equal(remainingDeparturesLabel([], 0), "Sem saídas hoje");
   assert.deepEqual(departuresByHour(departures).map(([hour, times]) => [hour, times.length]), [["05", 2], ["23", 1]]);
+});
+
+test("sem internet, os horários da parada vêm da cópia do aparelho, só do mesmo dia", async (t) => {
+  t.after(resetConnectionForTests);
+  const timetable = { stopId: 7, date: "2026-12-28", unconfirmed: false, lines: [] };
+  const fetched = t.mock.method(globalThis, "fetch", async () => Response.json(timetable));
+  assert.deepEqual(await getStopTimetable(7, "2026-12-28"), timetable);
+  fetched.mock.mockImplementation(async () => { throw new TypeError("Failed to fetch"); });
+  assert.deepEqual(await getStopTimetable(7, "2026-12-28"), timetable);
+  await assert.rejects(getStopTimetable(7, "2026-12-29"));
+  await assert.rejects(getStopTimetable(7, "2027-01-04"), "a segunda-feira seguinte");
 });
 
 test("os ônibus da parada saem em ordem de horário, de todas as linhas ou de uma", () => {

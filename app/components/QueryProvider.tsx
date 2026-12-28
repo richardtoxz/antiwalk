@@ -37,7 +37,11 @@ export default function QueryProvider({ children }: { children: ReactNode }) {
             // The connection monitor retries unreachable servers itself; permanent 4xx and aborts are not retried.
             retry: shouldRetryQuery,
             refetchOnWindowFocus: false,
+            // Much of what is asked for is on the device. Without internet a request has to run, and fail, not wait.
+            networkMode: "always",
+            refetchOnReconnect: true,
           },
+          mutations: { networkMode: "always" },
         },
       })
   );

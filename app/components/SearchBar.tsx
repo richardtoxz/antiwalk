@@ -160,7 +160,7 @@ export default function SearchBar({
 
   const { data: lineNames } = useQuery({
     queryKey: transportQueryKeys.bus.lineNames(),
-    queryFn: ({ signal }) => getLineNames(signal),
+    queryFn: getLineNames,
     enabled: isExpanded,
     staleTime: Infinity,
     retry: false,

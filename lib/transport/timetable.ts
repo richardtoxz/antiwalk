@@ -1,3 +1,4 @@
+import { readCacheEntry, writeCacheEntry } from "./cache.ts";
 import { fetchJson } from "./http.ts";
 import { localTime } from "./journeys.ts";
 
@@ -28,8 +29,19 @@ export interface StopTimetable extends Pick<LineTimetable, "date" | "unconfirmed
   lines: { routeId: number; line: string; headsign: string; departures: string[] }[];
 }
 
-export function getStopTimetable(stopId: number, date: string, signal?: AbortSignal): Promise<StopTimetable> {
-  return fetchJson<StopTimetable>(`/stops/${stopId}/timetable?date=${date}`, { signal });
+/** The day of a stop, from the copy on the device when there is no connection. */
+export async function getStopTimetable(stopId: number, date: string, signal?: AbortSignal): Promise<StopTimetable> {
+  // One copy for each day of the week, so that they do not pile up.
+  const key = `bus:stop-timetable:${stopId}:${new Date(date).getUTCDay()}`;
+  try {
+    const timetable = await fetchJson<StopTimetable>(`/stops/${stopId}/timetable?date=${date}`, { signal });
+    void writeCacheEntry(key, timetable, 7 * DAY_MS);
+    return timetable;
+  } catch (error) {
+    const saved = await readCacheEntry<StopTimetable>(key);
+    if (saved?.data.date === date) return saved.data;
+    throw error;
+  }
 }
 
 /** The buses of a stop in time order, or only those of one line. */
