@@ -1,5 +1,5 @@
 // Clean pt-BR formatting and Web Share / Clipboard sharing for planned journey itineraries.
-import { localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
+import { CURRENT_LOCATION, localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
 import {
   formatDistanceMeters,
   formatDurationMinutes,
@@ -7,6 +7,7 @@ import {
   getOptionTravelMinutes,
   summarizeJourneyFare,
 } from "./journey-fare.ts";
+import { writePlanLink } from "./share-link.ts";
 
 export type ShareJourneyResult = "shared" | "copied" | "cancelled" | "failed";
 
@@ -67,10 +68,11 @@ export function formatJourneyShareText(
   const resolvedDestination =
     destinationName?.trim() || option.legs[option.legs.length - 1]?.to.name?.trim() || "";
 
-  const header =
-    resolvedOrigin && resolvedDestination
-      ? `Rota no Antiwalk: ${resolvedOrigin} → ${resolvedDestination}`
-      : "Rota no Antiwalk";
+  const header = !resolvedOrigin || !resolvedDestination
+    ? "Rota no Antiwalk"
+    : resolvedOrigin === CURRENT_LOCATION
+      ? `Rota no Antiwalk até ${resolvedDestination}`
+      : `Rota no Antiwalk: ${resolvedOrigin} → ${resolvedDestination}`;
 
   const summaryParts: string[] = [formatDurationMinutes(getOptionTravelMinutes(option))];
   const arrivalClock = localTime(option.arrivalAt);
@@ -165,5 +167,13 @@ export function shareJourneyOption(
   originName?: string,
   destinationName?: string,
 ): Promise<ShareJourneyResult> {
-  return shareJourneySummary(formatJourneyShareText(option, originName, destinationName));
+  const text = formatJourneyShareText(option, originName, destinationName);
+  const from = option.legs[0]?.from;
+  const to = option.legs.at(-1)?.to;
+  if (!from || !to) return shareJourneySummary(text);
+  const link = writePlanLink(
+    { ...from, name: originName?.trim() || from.name },
+    { ...to, name: destinationName?.trim() || to.name },
+  );
+  return shareJourneySummary(`${text}\n\nAbrir no Antiwalk: ${window.location.origin}/${link}`);
 }

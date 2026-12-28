@@ -38,6 +38,8 @@ export interface Hydration {
   openPlanner: boolean;
   /** A saved place to plan to right away; null when it was not set yet. */
   goTo?: Place | null;
+  /** Where that plan leaves from, instead of the current location. */
+  from?: Place | null;
   ride: OwnRide | null;
   journey?: JourneyOption | null;
 }
@@ -103,7 +105,10 @@ export function transitSelectionReducer(
       if (action.goTo !== undefined) {
         const opened = transitSelectionReducer(state, { ...action, goTo: undefined });
         return action.goTo
-          ? transitSelectionReducer(opened, { type: "OPEN_PLANNER_TO", destination: action.goTo })
+          ? transitSelectionReducer(
+              { ...opened, origin: action.from ?? opened.origin },
+              { type: "OPEN_PLANNER_TO", destination: action.goTo },
+            )
           : { ...opened, activeTab: "saved" };
       }
       const next: TransitSelectionState = {

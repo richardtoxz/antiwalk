@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { readLinkTarget, writeLinkTarget, type LinkTarget } from "@/lib/navigation/share-link";
+import { readLinkTarget, readPlanLink, writeLinkTarget, type LinkTarget } from "@/lib/navigation/share-link";
 import { readActiveJourney } from "@/lib/navigation/journey-guide";
 import { readSavedPlaces, type SavedPlaceSlot } from "@/lib/navigation/saved-places";
 import { readOwnRide } from "@/lib/transport/rides";
@@ -44,7 +44,7 @@ export function useUrlSync({
       const place = { casa: "home", trabalho: "work" }[params.get("ir") ?? ""] as SavedPlaceSlot | undefined;
       const goTo = place && (readSavedPlaces()[place] ?? null);
       const ride = readOwnRide();
-      onHydrate({ target, openPlanner, goTo, ride, journey: readActiveJourney() });
+      onHydrate({ target, openPlanner, goTo, ...readPlanLink(search), ride, journey: readActiveJourney() });
     });
     return () => {
       cancelled = true;

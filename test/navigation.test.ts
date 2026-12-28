@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readLinkTarget, writeLinkTarget } from "../lib/navigation/share-link.ts";
+import { readLinkTarget, readPlanLink, writeLinkTarget, writePlanLink } from "../lib/navigation/share-link.ts";
 import { createSelectionStore, isSelection, recentsStore, rememberSearch } from "../lib/navigation/selection-store.ts";
 import {
   MAX_FAVORITES,
@@ -80,6 +80,22 @@ function installMockBrowserStorage({ throwOnSet = false, throwOnGet = false } = 
     },
   };
 }
+
+test("o link de uma rota abre a mesma busca e nunca diz onde está quem compartilhou", () => {
+  const home = { name: "SQS 308, Bloco A & B", lat: -15.812345, lng: -47.901234 };
+  const work = { name: "Taguatinga Centro", lat: -15.833, lng: -48.056 };
+  assert.deepEqual(readPlanLink(writePlanLink(home, work)), {
+    from: { ...home, lat: -15.81235, lng: -47.90123 },
+    goTo: work,
+  });
+  const link = writePlanLink({ ...home, name: "Minha localização" }, work);
+  assert.equal(link, "?para=-15.83300,-48.05600,Taguatinga%20Centro");
+  assert.deepEqual(readPlanLink(link), { from: null, goTo: work });
+  assert.equal(readPlanLink("?para=-15.83300,-48.05600")?.goTo.name, "Local no mapa");
+  for (const bad of ["", "?linha=0.110", "?para=", "?para=Taguatinga", "?para=-95.10,-48.05", "?para=1,2,x", "?de=-15.8,-47.9"]) {
+    assert.equal(readPlanLink(bad), null, bad);
+  }
+});
 
 test("links open a line with its direction or a station", () => {
   assert.deepEqual(readLinkTarget("?linha=0.110&sentido=1"), { line: "0.110", direction: 1 });

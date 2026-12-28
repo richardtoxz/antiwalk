@@ -1,5 +1,6 @@
 // What a link opens: a bus line (with its direction) or a metro station.
 // Kept in the query string so the app stays a single page and old links keep working.
+import { CURRENT_LOCATION, type Place } from "../transport/journeys.ts";
 
 export type LinkTarget =
   | { line: string; direction?: number; station?: never }
@@ -61,4 +62,28 @@ export function writeLinkTarget(target: LinkTarget): string {
   }
   const query = params.toString();
   return query ? `?${query}` : "";
+}
+
+const MAX_PLACE_NAME = 80;
+
+// "-15.79900,-47.92600,Casa": a name can have commas too.
+const writePlace = ({ lat, lng, name }: Place) =>
+  `${lat.toFixed(5)},${lng.toFixed(5)},${encodeURIComponent(name.trim().slice(0, MAX_PLACE_NAME))}`;
+
+function readPlace(raw: string | null): Place | null {
+  const [, lat, lng, name = ""] = /^(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)(?:,(.*))?$/.exec(raw ?? "") ?? [];
+  if (!lat || Math.abs(Number(lat)) > 90 || Math.abs(Number(lng)) > 180) return null;
+  return { lat: Number(lat), lng: Number(lng), name: name.trim().slice(0, MAX_PLACE_NAME) || "Local no mapa" };
+}
+
+/** Query string that plans a journey. It never says where the person who shares it is. */
+export function writePlanLink(origin: Place, destination: Place): string {
+  const from = origin.name === CURRENT_LOCATION ? "" : `de=${writePlace(origin)}&`;
+  return `?${from}para=${writePlace(destination)}`;
+}
+
+export function readPlanLink(search: string): { from: Place | null; goTo: Place } | null {
+  const params = new URLSearchParams(search);
+  const goTo = readPlace(params.get("para"));
+  return goTo && { from: readPlace(params.get("de")), goTo };
 }
