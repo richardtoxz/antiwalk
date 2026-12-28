@@ -379,6 +379,7 @@ export default function TransitShell() {
 
       <ShellOverlays
         isOpenExplore={isOpenExplore}
+        panelOverMap={state.activeTab !== "explore" || state.nearbyOpen}
         isNearbyActive={isNearbyActive}
         onToggleNearby={() => {
           if (isNearbyActive) {

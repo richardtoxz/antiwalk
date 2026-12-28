@@ -44,6 +44,8 @@ function pickingPromptText(target: PickingTarget): string {
 
 export interface ShellOverlaysProps {
   isOpenExplore: boolean;
+  /** Whether a full panel, such as Salvos, takes the place of the map on phones. */
+  panelOverMap: boolean;
   isNearbyActive: boolean;
   onToggleNearby: () => void;
   mobilityLayers: MobilityLayersState;
@@ -75,6 +77,7 @@ export interface ShellOverlaysProps {
 
 export default function ShellOverlays({
   isOpenExplore,
+  panelOverMap,
   isNearbyActive,
   onToggleNearby,
   mobilityLayers,
@@ -180,7 +183,7 @@ export default function ShellOverlays({
       )}
 
       {(rideCandidate || ownRide) && !picking && (
-        <div className={plannerOpen ? "max-md:invisible max-md:pointer-events-none" : undefined}>
+        <div className={plannerOpen || panelOverMap ? "max-md:invisible max-md:pointer-events-none" : undefined}>
           <RidePanelWithClock
             candidate={rideCandidate}
             own={ownRide}
@@ -195,7 +198,7 @@ export default function ShellOverlays({
           journey={journey}
           origin={origin}
           destination={destination}
-          className={FLOATING_CARD}
+          className={cn(FLOATING_CARD, panelOverMap && "max-md:hidden")}
           onOtherRoutes={onOpenPlanner}
           onAlightAlert={onAlightAlert}
           onClose={onClearJourney}
