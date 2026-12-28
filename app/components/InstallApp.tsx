@@ -133,7 +133,7 @@ export default function InstallApp({ className }: { className?: string }) {
                   className="inline h-4 w-4 align-text-bottom"
                   aria-hidden
                 />{" "}
-                na barra do Safari.
+                no navegador.
               </span>
             </li>
             <li className="flex items-start gap-2.5">

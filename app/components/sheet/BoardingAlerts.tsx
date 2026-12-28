@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BellRing, ChevronDown, X } from "lucide-react";
 import {
@@ -14,6 +14,7 @@ import {
   type BoardingLine,
   type PlannedBus,
 } from "@/lib/transport/boarding-alerts";
+import { readInstallState, readInstallStateOnServer, subscribeInstallState } from "@/lib/pwa/install";
 import { useWebPush } from "@/lib/transport/hooks";
 import { pushErrorMessage } from "@/lib/transport/push";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,7 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
   planned?: PlannedBus;
 }) {
   const { push, data, refresh } = useBoardingAlerts();
+  const install = useSyncExternalStore(subscribeInstallState, readInstallState, readInstallStateOnServer);
   const [open, setOpen] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
@@ -61,6 +63,15 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
   const [token, setToken] = useState("");
   const [resetKey, setResetKey] = useState(0);
 
+  // Apple only allows alerts in web apps added to the home screen.
+  if (!push && install.kind === "ios" && arrivals.length > 0) {
+    return (
+      <p className="mt-3 text-xs leading-relaxed text-foreground/80">
+        Para receber avisos de ônibus no iPhone, toque em <strong>Compartilhar</strong> no navegador e em{" "}
+        <strong>Adicionar à Tela de Início</strong>. Depois abra o Antiwalk por lá.
+      </p>
+    );
+  }
   if (!push || !data) return null;
 
   // One action per route, even when the same line has several arrivals. Keep

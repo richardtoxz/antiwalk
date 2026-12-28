@@ -129,7 +129,7 @@ test("detects installed state for standalone, minimal-ui, and navigator.standalo
   });
 });
 
-test("detects iOS Safari (iPhone and iPadOS) and excludes third-party iOS browsers and webviews", async () => {
+test("detects the iOS browsers that can add to the home screen and excludes webviews", async () => {
   const iphoneSafari =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1";
   await withFakeBrowser({ userAgent: iphoneSafari }, (mod) => {
@@ -147,13 +147,21 @@ test("detects iOS Safari (iPhone and iPadOS) and excludes third-party iOS browse
     assert.deepEqual(mod.readInstallState(), { kind: "unavailable" });
   });
 
-  const nonSafariIosUAs = [
+  const otherBrowsers = [
     // Chrome iOS
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/128.0.6613.98 Mobile/15E148 Safari/604.1",
     // Firefox iOS
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/129.0 Mobile/15E148 Safari/605.1.15",
     // Edge iOS
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 EdgiOS/128.0 Mobile/15E148 Safari/605.1.15",
+  ];
+  for (const userAgent of otherBrowsers) {
+    await withFakeBrowser({ userAgent }, (mod) => {
+      assert.deepEqual(mod.readInstallState(), { kind: "ios" }, userAgent);
+    });
+  }
+
+  const webviews = [
     // Opera iOS
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) OPiOS/4.0.0 Mobile/15E148 Safari/604.1",
     // Google Search App
@@ -167,7 +175,7 @@ test("detects iOS Safari (iPhone and iPadOS) and excludes third-party iOS browse
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari/604.1 Instagram 345.0",
   ];
 
-  for (const userAgent of nonSafariIosUAs) {
+  for (const userAgent of webviews) {
     await withFakeBrowser({ userAgent }, (mod) => {
       assert.deepEqual(mod.readInstallState(), { kind: "unavailable" }, userAgent);
     });
