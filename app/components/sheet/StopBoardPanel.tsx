@@ -327,7 +327,7 @@ export default function StopBoardPanel({
 
           {(availableLines.length >= 2 || hasAccessibilityData) && (
             <div
-              className="flex flex-wrap gap-1.5"
+              className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5 md:mx-0 md:flex-wrap md:px-0 [&>button]:shrink-0"
               role="group"
               aria-label="Filtrar chegadas"
             >
