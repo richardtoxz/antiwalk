@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
 import { getErrorMessage } from "@/lib/transport/hooks";
 import { getArrivals, localTime, type Arrival } from "@/lib/transport/journeys";
+import { upcomingArrivals } from "@/lib/transport/stop-board";
 import type { BusStop } from "@/lib/transport/types";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -92,16 +93,7 @@ function ArrivalPanelContent({
         ? Date.parse(query.data.calculatedAt) || 0
         : 0;
 
-  const arrivals = (query.data?.arrivals || []).filter((arrival) => {
-    if (referenceNow <= 0) return true;
-    const arrivalTs = Date.parse(arrival.arrivalAt);
-    const notPast = Number.isFinite(arrivalTs) && arrivalTs >= referenceNow - 30_000;
-    const freshRealtime =
-      arrival.source === "scheduled" ||
-      (Boolean(arrival.observedAt) &&
-        referenceNow - Date.parse(arrival.observedAt!) <= 120_000);
-    return notPast && freshRealtime;
-  });
+  const arrivals = upcomingArrivals(query.data?.arrivals ?? [], referenceNow);
 
   return (
     <div

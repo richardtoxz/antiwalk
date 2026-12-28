@@ -8,6 +8,7 @@ import type { Vehicle3D } from "@/lib/map/transit-3d-layer";
 import { locateOnLine, type LngLat } from "@/lib/map/vehicle-motion";
 import { getLineRoutes } from "@/lib/transport/bus";
 import { getErrorMessage, useActiveRoutesDetailsSWR, useBusRealtimeData } from "@/lib/transport/hooks";
+import { positionQuality } from "@/lib/transport/quality";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import { stopsAhead } from "@/lib/transport/rides";
 import type { BusRouteDetailsResponse } from "@/lib/transport/types";
@@ -131,7 +132,9 @@ export function useBusLineData({
           if (other) directionId = other.directionId;
         }
         if (directionId === selectedDir) list.push(vehicle);
-        else otherWay[line] = (otherWay[line] ?? 0) + 1;
+        else if (directionId !== undefined && positionQuality(vehicle) !== "expired") {
+          otherWay[line] = (otherWay[line] ?? 0) + 1;
+        }
       }
     }
     return { directionMatchedVehicles: list, otherWay };
