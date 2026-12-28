@@ -21,6 +21,7 @@ import {
   type ProjectedVehicle,
 } from "@/lib/transport/stop-board";
 import type { BusRouteDetailsResponse, BusVehicle, SearchSelection } from "@/lib/transport/types";
+import { crowdingLabel } from "@/lib/transport/crowding";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
@@ -289,6 +290,7 @@ export default function BusLineDetailView({
   const renderVehicleMarker = (vehicle: ProjectedVehicle, index: number) => {
     const away = selectedStopIndex >= 0 ? stopsAwayFrom(vehicle, selectedStopIndex) : undefined;
     const isFresh = vehicle.quality === "fresh";
+    const crowding = crowdingLabel(vehicle.crowding, now);
     const statusBadge =
       away === 0 ? (
         <span className="inline-flex items-center gap-1 rounded-full bg-cta px-2 py-0.5 text-[11px] font-bold text-cta-foreground">
@@ -332,6 +334,11 @@ export default function BusLineDetailView({
             </span>
           )}
           <WheelchairBadge accessible={vehicle.wheelchairAccessible} />
+          {crowding && (
+            <span className="rounded-full bg-foreground/[0.08] px-2 py-0.5 text-[11px] font-medium text-foreground/85 dark:bg-white/12">
+              {crowding}
+            </span>
+          )}
         </div>
       </li>
     );

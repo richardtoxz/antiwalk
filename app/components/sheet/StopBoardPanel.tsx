@@ -13,11 +13,14 @@ import { getErrorMessage } from "@/lib/transport/hooks";
 import { localTime } from "@/lib/transport/journeys";
 import { walkingLabel } from "@/lib/transport/nearby";
 import { wheelchairLabel } from "@/lib/transport/quality";
+import { transportQueryKeys } from "@/lib/transport/query-keys";
 import {
   analyzeArrivalsHeadway,
   evaluateCatchability,
   getStopBoardArrivals,
+  getStopInfrastructure,
   stopBoardQueryKey,
+  stopInfrastructureLabel,
   walkingMinutesFromMeters,
   type CatchabilityResult,
 } from "@/lib/transport/stop-board";
@@ -56,6 +59,17 @@ function catchabilityBadgeClass(status: CatchabilityResult["status"]): string {
     case "plenty":
       return "bg-foreground/[0.08] text-foreground/85 dark:bg-white/[0.1]";
   }
+}
+
+function StopShelter({ stopId }: { stopId: number }) {
+  const { data } = useQuery({
+    queryKey: transportQueryKeys.bus.stopInfrastructure(stopId),
+    queryFn: ({ signal }) => getStopInfrastructure(stopId, signal),
+    staleTime: Infinity,
+    retry: false,
+  });
+  const label = data && stopInfrastructureLabel(data);
+  return label ? <p className="mt-2 text-xs text-foreground/75">{label}</p> : null;
 }
 
 function StopBoardSkeleton() {
@@ -290,6 +304,8 @@ export default function StopBoardPanel({
           <span>{statusMessage}</span>
         </p>
       )}
+
+      <StopShelter stopId={stop.stopId} />
 
       <BoardingAlerts key={stop.stopId} stopId={stop.stopId} arrivals={filteredArrivals} now={now} />
 

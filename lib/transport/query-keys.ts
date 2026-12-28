@@ -16,6 +16,8 @@ export const transportQueryKeys = {
       ["bus", "fallback-vehicles", routeId] as const,
     arrivals: (routeId: number, stopId: number) =>
       ["bus", "arrivals", routeId, stopId] as const,
+    crowding: (vehicleId: string) => ["bus", "crowding", vehicleId] as const,
+    stopInfrastructure: (stopId: number) => ["bus", "stop-infrastructure", stopId] as const,
     reliability: (routeId: number, tripId?: string | number) =>
       ["bus", "reliability", routeId, tripId ?? null] as const,
   },

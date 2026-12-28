@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type * as GeoJSON from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type { LngLat } from "@/lib/geo/route-geometry";
+import { createMetroEntranceFeatures } from "@/lib/map/features";
 import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
@@ -28,6 +29,7 @@ import {
   useMetroTrainsQuery,
 } from "@/lib/transport/hooks";
 import type { JourneyOption } from "@/lib/transport/journeys";
+import { METRO_STATIONS_MAP } from "@/lib/transport/metro-catalog";
 import { readOwnRide, readOwnRideOnServer, subscribeOwnRide } from "@/lib/transport/rides";
 import type { MetroScheduleEntry } from "@/lib/transport/types";
 import { usePageVisible } from "@/lib/transport/visibility";
@@ -117,6 +119,7 @@ export default function TransitShell() {
   });
 
   const selectedStation = state.selectedStationCode ? stationsQuery.data?.[state.selectedStationCode] : undefined;
+  const metroEntrances = useMemo(() => createMetroEntranceFeatures(selectedStation), [selectedStation]);
   const effectivePlatform = useMemo(
     () => resolveEffectivePlatform(selectedStation, state.selectedPlatform),
     [selectedStation, state.selectedPlatform],
@@ -192,6 +195,12 @@ export default function TransitShell() {
     [mapInstance],
   );
 
+  // A station opened by search, favorite or link is often far from what the map shows.
+  useEffect(() => {
+    const station = state.selectedStationCode ? METRO_STATIONS_MAP[state.selectedStationCode] : undefined;
+    if (station) focusMapLocation(station.latitude, station.longitude);
+  }, [state.selectedStationCode, focusMapLocation]);
+
   const handleOpenStopBoard = useCallback(
     (stop: FavoriteStop) => {
       openStopBoard(stop);
@@ -223,6 +232,7 @@ export default function TransitShell() {
     visible,
     routeLineFeatures: bus.routeLineFeatures,
     routeStopsFeatures: bus.routeStopsFeatures,
+    metroEntrances,
     lastVehicleFrameRef,
     allMetroTrains,
     focusedLine: state.focusedLine,

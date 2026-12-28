@@ -93,6 +93,25 @@ export function evaluateCatchability(
   return { status: "plenty", label: "Dá tempo com folga" };
 }
 
+/** What OpenStreetMap says about a stop. Null is unknown, not absent. */
+export interface StopInfrastructure {
+  shelter: boolean | null;
+  bench: boolean | null;
+}
+
+export function getStopInfrastructure(stopId: number, signal?: AbortSignal): Promise<StopInfrastructure> {
+  return fetchJson(`/stops/${stopId}/infrastructure`, { signal });
+}
+
+export function stopInfrastructureLabel({ shelter, bench }: StopInfrastructure): string {
+  return [
+    shelter === true && "Com abrigo",
+    shelter === false && "Sem abrigo",
+    bench === true && "Com banco",
+    bench === false && "Sem banco",
+  ].filter(Boolean).join(" · ");
+}
+
 export interface ProjectedVehicle {
   vehicleId: string;
   along: number;
@@ -104,6 +123,7 @@ export interface ProjectedVehicle {
   quality: PositionQuality;
   delayMinutes: number | null;
   wheelchairAccessible: boolean | null;
+  crowding: BusVehicle["crowding"];
 }
 
 type ProjectableStop = Pick<BusStop, "stopId" | "lat" | "lng" | "name">;
@@ -116,6 +136,7 @@ type ProjectableVehicle = Pick<
   | "delayMinutes"
   | "delaySeconds"
   | "wheelchairAccessible"
+  | "crowding"
 >;
 
 function extractDelayMinutes(
@@ -208,6 +229,7 @@ export function projectVehiclesOntoStops(
       quality,
       delayMinutes: extractDelayMinutes(vehicle),
       wheelchairAccessible: vehicle.wheelchairAccessible ?? null,
+      crowding: vehicle.crowding,
     });
   }
 

@@ -1,7 +1,17 @@
+import type { Crowding } from "./crowding.ts";
+
+export interface MetroEntrance {
+  lat: number;
+  lng: number;
+  wheelchair: "yes" | "limited" | "no" | null;
+}
+
 export interface MetroStation {
   nome: string;
   linha: string;
   plataformas: Record<string, string>;
+  services?: string[];
+  entrances?: MetroEntrance[];
 }
 
 export type MetroStationsResponse = Record<string, MetroStation>;
@@ -127,6 +137,7 @@ export interface BusVehicle {
   stopId?: string | null;
   tripHeadsign?: string | null;
   wheelchairAccessible?: boolean | null;
+  crowding?: Crowding | null;
 }
 
 export interface BusRealtimePayload {

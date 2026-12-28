@@ -31,6 +31,7 @@ import { useRide } from "@/lib/transport/use-ride";
 import { cn } from "@/lib/utils";
 import LineChip from "./LineChip";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "./TurnstileWidget";
+import CrowdingReport from "./ride/CrowdingReport";
 import RideStatusPill, {
   RIDE_DANGER_BUTTON,
   RIDE_ICON_BUTTON,
@@ -139,6 +140,7 @@ export default function RidePanel({
       <StartRideCard
         key={`${candidate.routeId}:${candidate.tripId}:${candidate.vehicleId}`}
         candidate={candidate}
+        now={now}
         onClose={onCloseCandidate}
         onStarted={async (started, ride) => {
           onCloseCandidate();
@@ -152,10 +154,12 @@ export default function RidePanel({
 
 function StartRideCard({
   candidate,
+  now,
   onClose,
   onStarted,
 }: {
   candidate: RideCandidate;
+  now: number;
   onClose: () => void;
   onStarted: (own: OwnRide, ride: Ride) => void;
 }) {
@@ -291,6 +295,7 @@ function StartRideCard({
           {error}
         </p>
       )}
+      <CrowdingReport vehicleId={candidate.vehicleId} now={now} />
       <div className="mt-3 flex items-start gap-2 rounded-xl bg-foreground/[0.06] px-3 py-2 text-xs text-foreground/80 dark:bg-white/[0.08]">
         <ShieldCheck
           className="mt-0.5 h-4 w-4 shrink-0 text-foreground"
@@ -532,6 +537,8 @@ function OwnRideCard({
           </button>
         </div>
       )}
+
+      {!done && <CrowdingReport vehicleId={own.vehicleId} now={now} />}
 
       {!done && ride?.alightStop && (
         <div className="mt-2.5">

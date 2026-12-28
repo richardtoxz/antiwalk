@@ -45,6 +45,8 @@ const POPUP_TOP_MARGIN = 92;
 const JOURNEY_SOURCE_ID = "journey-source";
 const JOURNEY_LAYER_ID = "journey-layer";
 const JOURNEY_BIKE_LAYER_ID = "journey-bike-layer";
+const METRO_ENTRANCES_SOURCE_ID = "metro-entrances-source";
+const METRO_ENTRANCES_LAYER_ID = "metro-entrances-layer";
 
 const INTERACTIVE_LAYERS = [
   "metro-stations-layer",
@@ -169,6 +171,7 @@ export function useMapLayers({
   visible,
   routeLineFeatures,
   routeStopsFeatures,
+  metroEntrances,
   lastVehicleFrameRef,
   allMetroTrains,
   focusedLine,
@@ -192,6 +195,7 @@ export function useMapLayers({
   visible: boolean;
   routeLineFeatures: GeoJSON.FeatureCollection<GeoJSON.LineString>;
   routeStopsFeatures: GeoJSON.FeatureCollection<GeoJSON.Point>;
+  metroEntrances: GeoJSON.FeatureCollection<GeoJSON.Point>;
   lastVehicleFrameRef: React.RefObject<GeoJSON.FeatureCollection<GeoJSON.Point>>;
   allMetroTrains: RawTrainArrival[];
   focusedLine: string | null;
@@ -217,6 +221,7 @@ export function useMapLayers({
   const themeRef = useRef(resolvedTheme);
   const routeLineRef = useRef(routeLineFeatures);
   const routeStopsRef = useRef(routeStopsFeatures);
+  const metroEntrancesRef = useRef(metroEntrances);
   const allMetroTrainsRef = useRef(allMetroTrains);
   const selectedStopIdRef = useRef(selectedStopId);
   const journeyRef = useRef(journey);
@@ -239,6 +244,9 @@ export function useMapLayers({
   useEffect(() => {
     routeStopsRef.current = routeStopsFeatures;
   }, [routeStopsFeatures]);
+  useEffect(() => {
+    metroEntrancesRef.current = metroEntrances;
+  }, [metroEntrances]);
   useEffect(() => {
     allMetroTrainsRef.current = allMetroTrains;
   }, [allMetroTrains]);
@@ -401,6 +409,38 @@ export function useMapLayers({
         } else {
           map.setPaintProperty("metro-stations-text-layer", "text-color", isDark ? "#EFE9DC" : "#141414");
           map.setPaintProperty("metro-stations-text-layer", "text-halo-color", isDark ? "#000000" : "#ffffff");
+        }
+
+        // Street entrances of the selected station
+        upsertGeoJsonSource(map, METRO_ENTRANCES_SOURCE_ID, metroEntrancesRef.current);
+        if (!map.getLayer(METRO_ENTRANCES_LAYER_ID)) {
+          map.addLayer({
+            id: METRO_ENTRANCES_LAYER_ID,
+            type: "circle",
+            source: METRO_ENTRANCES_SOURCE_ID,
+            minzoom: 14.5,
+            paint: {
+              "circle-radius": 6,
+              "circle-color": "#1d4ed8",
+              "circle-stroke-width": 2,
+              "circle-stroke-color": "#ffffff",
+            },
+          });
+          map.addLayer({
+            id: "metro-entrances-text-layer",
+            type: "symbol",
+            source: METRO_ENTRANCES_SOURCE_ID,
+            minzoom: 15,
+            layout: {
+              "text-field": ["match", ["get", "wheelchair"], "yes", "Acesso com acessibilidade", "limited", "Acesso com acessibilidade limitada", "Acesso"],
+              "text-font": ["Noto Sans Regular"],
+              "text-size": 11,
+              "text-offset": [0, 0.9],
+              "text-anchor": "top",
+              "text-max-width": 9,
+            },
+            paint: { "text-color": "#ffffff", "text-halo-color": "#1d4ed8", "text-halo-width": 1.5 },
+          });
         }
 
         // 2. Bus routes
@@ -585,6 +625,13 @@ export function useMapLayers({
       upsertGeoJsonSource(mapInstance, STOPS_SOURCE_ID, routeStopsFeatures);
     });
   }, [mapInstance, routeLineFeatures, routeStopsFeatures, syncAllLayers]);
+
+  useEffect(() => {
+    if (!mapInstance?.getSource(METRO_ENTRANCES_SOURCE_ID)) return;
+    safelyRunMapOperation("update-metro-entrances", () =>
+      upsertGeoJsonSource(mapInstance, METRO_ENTRANCES_SOURCE_ID, metroEntrances),
+    );
+  }, [mapInstance, metroEntrances]);
 
   // Incremental theme update for metro station labels (in case style diff didn't trigger style.load).
   useEffect(() => {

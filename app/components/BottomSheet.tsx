@@ -390,6 +390,7 @@ export default function BottomSheet(props: BottomSheetProps) {
                     onToggleFavorite={onToggleFavorite}
                     onShare={onShare}
                     onCloseStation={closeStation}
+                    onFocusLocation={onFocusStopLocation}
                     now={now}
                   />
                 )}
