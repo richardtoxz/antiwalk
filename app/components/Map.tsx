@@ -91,10 +91,22 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
       center: [-47.8822, -15.7942],
       zoom: 12,
       maxZoom: 18,
+      // The tiles cover -48.34,-16.16 to -47.28,-15.43. The room around them, larger to the
+      // south, lets a line in Gama or Santa Maria fit above the bottom sheet on phones.
       maxBounds: [
-        [-48.342125, -16.161104],
-        [-47.282869, -15.426097],
+        [-48.55, -16.9],
+        [-47.08, -15.2],
       ],
+      locale: {
+        "AttributionControl.ToggleAttribution": "Mostrar ou ocultar créditos do mapa",
+        "GeolocateControl.FindMyLocation": "Mostrar minha localização",
+        "GeolocateControl.LocationNotAvailable": "Localização indisponível",
+        "Map.Title": "Mapa",
+        "Marker.Title": "Marcador do mapa",
+        "NavigationControl.ZoomIn": "Aproximar",
+        "NavigationControl.ZoomOut": "Afastar",
+        "Popup.Close": "Fechar",
+      },
       pitchWithRotate: true,
       touchPitch: false,
       dragRotate: false,
