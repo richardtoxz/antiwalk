@@ -53,7 +53,8 @@ export interface MetroTrainsResponse {
   trens: MetroTrain[];
   status_operacional: "Operando" | "Perto de fechar" | "Fechado";
   status_api: "operacional" | "indisponivel" | "problemas" | "sem_dados";
-  mensagem_api?: string;
+  /** What the operator says when it has no trains to show. */
+  mensagem_api?: string | null;
 }
 
 export interface BusRouteSummary {

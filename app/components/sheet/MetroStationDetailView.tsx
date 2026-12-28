@@ -294,9 +294,19 @@ export default function MetroStationDetailView({
             <span className="text-xs font-medium text-foreground/75">{metroTrains.status_operacional}</span>
           </div>
           {metroTrains.trens.length === 0 ? (
-            <p className="glass-card rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
-              Sem trens previstos no momento para esta plataforma.
-            </p>
+            <div className="glass-card space-y-2 rounded-[1.25rem] p-3.5 text-sm text-foreground/80">
+              <p>
+                {metroTrains.status_operacional === "Fechado"
+                  ? `O metrô está fechado agora.${metroStatus ? ` Hoje: ${formatMetroOperation(metroStatus)}.` : ""}`
+                  : "Sem trens previstos no momento para esta plataforma."}
+              </p>
+              {metroTrains.mensagem_api && (
+                <p className="text-xs">
+                  <strong className="font-semibold">Aviso do Metrô-DF:</strong>{" "}
+                  {metroTrains.mensagem_api.replace(/^\s*Prezad[^:]*:\s*/i, "")}
+                </p>
+              )}
+            </div>
           ) : (
             <ul className="space-y-2">
               {metroTrains.trens
