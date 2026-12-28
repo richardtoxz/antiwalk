@@ -118,8 +118,8 @@ export default function DepartureTimePicker({
       </legend>
       <div
         className={cn(
-          "mt-2 grid gap-2",
-          temporalPlanning ? "grid-cols-3 gap-1.5" : "grid-cols-2",
+          "mt-2 grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-2",
+          temporalPlanning && "gap-1.5",
         )}
       >
         <button
@@ -135,7 +135,7 @@ export default function DepartureTimePicker({
           )}
         >
           <Clock className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="truncate">Sair agora</span>
+          <span className="leading-tight">Sair agora</span>
         </button>
 
         <button
@@ -151,7 +151,7 @@ export default function DepartureTimePicker({
           )}
         >
           <CalendarClock className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="truncate">
+          <span className="leading-tight">
             {temporalPlanning ? "Sair às" : "Agendar saída"}
           </span>
         </button>
@@ -172,7 +172,7 @@ export default function DepartureTimePicker({
             )}
           >
             <Flag className="h-4 w-4 shrink-0" aria-hidden />
-            <span className="truncate">Chegar até</span>
+            <span className="leading-tight">Chegar até</span>
           </button>
         )}
       </div>

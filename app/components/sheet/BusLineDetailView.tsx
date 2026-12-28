@@ -350,7 +350,7 @@ export default function BusLineDetailView({
 
   return (
     <div>
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <span
           className={cn(
             "shrink-0 rounded-xl px-3 py-1.5 text-base font-bold tabular-nums shadow-sm",
@@ -360,7 +360,7 @@ export default function BusLineDetailView({
         >
           {focusedLine}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_5rem]">
           <h2
             className="line-clamp-2 text-base font-semibold leading-snug text-foreground"
             title={currentRouteData?.route.longName}
@@ -374,7 +374,7 @@ export default function BusLineDetailView({
             </p>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {onToggleFavorite && (
             <button
               type="button"
@@ -437,7 +437,7 @@ export default function BusLineDetailView({
                       : "font-medium text-foreground/75 hover:bg-foreground/[0.05] hover:text-foreground dark:hover:bg-white/[0.08]",
                   )}
                 >
-                  <span className="block text-[10px] font-semibold uppercase tracking-wide opacity-70">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wide">
                     {dir.directionId === 0 ? "Ida" : "Volta"}
                   </span>
                   <span className="block truncate text-xs leading-snug" title={label}>

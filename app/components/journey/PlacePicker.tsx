@@ -146,7 +146,7 @@ export default function PlacePicker({
       >
         {label}
       </label>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           id={id}
           autoComplete="off"
@@ -207,7 +207,7 @@ export default function PlacePicker({
               choose(places[activeIndex]);
             }
           }}
-          className="min-h-11 min-w-0 flex-1 rounded-xl border border-foreground/20 bg-background/55 px-2.5 text-base font-medium text-foreground placeholder:font-normal placeholder:text-foreground/65 focus:border-foreground/65 focus:bg-background/85 focus:ring-2 focus:ring-foreground/15 focus:outline-none sm:px-3"
+          className="min-h-11 min-w-0 flex-[1_1_9rem] rounded-xl border border-foreground/20 bg-background/55 px-2.5 text-base font-medium text-foreground placeholder:font-normal placeholder:text-foreground/65 focus:border-foreground/65 focus:bg-background/85 focus:ring-2 focus:ring-foreground/15 focus:outline-none sm:px-3"
         />
         <button
           type="button"

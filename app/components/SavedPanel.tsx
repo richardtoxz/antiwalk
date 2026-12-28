@@ -408,19 +408,19 @@ export default function SavedPanel({
             const place = savedPlaces[slot];
             const { label, emptyHint, Icon } = SLOT_META[slot];
             return (
-              <div key={slot} className="flex items-center gap-1 pr-1.5">
+              <div key={slot} className="flex flex-wrap items-center justify-end gap-1 pr-1.5">
                 {place ? (
                   <>
                     <button
                       type="button"
                       onClick={() => onPlanToPlace?.(place)}
                       disabled={!onPlanToPlace}
-                      className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      className="flex min-h-14 min-w-0 flex-[1_1_10rem] flex-wrap cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cta/20 text-foreground">
                         <Icon className="h-4 w-4" aria-hidden />
                       </span>
-                      <span className="min-w-0 flex-1">
+                      <span className="min-w-0 flex-[1_1_4rem]">
                         <span className="block text-sm font-semibold text-foreground">{label}</span>
                         <span className="block truncate text-xs text-foreground/75">{place.name}</span>
                       </span>
@@ -452,12 +452,12 @@ export default function SavedPanel({
                   <button
                     type="button"
                     onClick={() => setEditingSlot(editingSlot === slot ? null : slot)}
-                    className="flex min-h-14 w-full cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="flex min-h-14 w-full flex-wrap cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.08] text-foreground dark:bg-white/[0.1]">
                       <Icon className="h-4 w-4" aria-hidden />
                     </span>
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 flex-[1_1_4rem]">
                       <span className="block text-sm font-semibold text-foreground">{label}</span>
                       <span className="block truncate text-xs text-foreground/75">{emptyHint}</span>
                     </span>
@@ -508,12 +508,12 @@ export default function SavedPanel({
         ) : (
           <ul className="glass-card divide-y divide-border/60 overflow-hidden rounded-[1.25rem]">
             {favoriteStops.map((stop, index) => (
-              <li key={stop.stopId} className="flex items-center gap-1 pr-1.5">
+              <li key={stop.stopId} className="flex flex-wrap items-center justify-end gap-1 pr-1.5">
                 <button
                   type="button"
                   disabled={!onOpenStopBoard}
                   onClick={() => onOpenStopBoard?.(stop)}
-                  className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] disabled:cursor-default dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="flex min-h-12 min-w-0 flex-[1_1_12rem] cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] disabled:cursor-default dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cta/20 text-foreground">
                     <MapPin className="h-4 w-4" aria-hidden />
@@ -555,11 +555,11 @@ export default function SavedPanel({
         ) : (
           <ul className="glass-card divide-y divide-border/60 overflow-hidden rounded-[1.25rem]">
             {favorites.map((item) => (
-              <li key={item.id} className="flex items-center gap-1 pr-1.5">
+              <li key={item.id} className="flex flex-wrap items-center justify-end gap-1 pr-1.5">
                 <button
                   type="button"
                   onClick={() => onSelectResult(item)}
-                  className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="flex min-h-12 min-w-0 flex-[1_1_12rem] cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <SelectionIcon type={item.type} />
                   <span className="min-w-0 flex-1">

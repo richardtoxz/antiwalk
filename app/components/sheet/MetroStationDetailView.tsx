@@ -159,11 +159,11 @@ export default function MetroStationDetailView({
 
   return (
     <div>
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
           <TrainFront className="h-5 w-5" aria-hidden />
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_5rem]">
           <h2 className="text-base font-semibold leading-snug text-foreground">
             {selectedStation?.nome ?? selectedStationCode}
           </h2>
@@ -174,7 +174,7 @@ export default function MetroStationDetailView({
             <span className="text-xs text-foreground/75">{formatMetroOperation(metroStatus)}</span>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {onToggleFavorite && (
             <button
               type="button"

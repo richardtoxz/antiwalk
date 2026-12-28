@@ -424,10 +424,14 @@ export default function SearchBar({
       <div
         ref={containerRef}
         data-map-inset="search"
+        // Tabbing out closes it. Taps on something that takes no focus have no relatedTarget.
+        onBlur={(e) => {
+          if (isExpanded && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) handleCollapse();
+        }}
         className={cn(
           "fixed z-30 transition-all duration-200 ease-out motion-reduce:transition-none",
           isExpanded
-            ? "inset-x-0 top-0 mx-0 md:inset-x-auto md:left-[96px] md:top-4 md:w-[360px] lg:w-[400px]"
+            ? "z-40 inset-x-0 top-0 mx-0 md:inset-x-auto md:left-[96px] md:top-4 md:w-[360px] lg:w-[400px]"
             : "top-[max(1rem,env(safe-area-inset-top))] left-1/2 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 md:left-[96px] md:top-4 md:w-[360px] md:max-w-none md:translate-x-0 lg:w-[400px]",
         )}
       >
