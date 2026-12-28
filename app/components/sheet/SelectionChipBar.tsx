@@ -38,6 +38,7 @@ export default function SelectionChipBar({
         >
           <button
             type="button"
+            aria-pressed={focusedLine === null}
             onClick={() => onSelectFocusedLine(null)}
             className="flex min-h-11 items-center gap-1.5 pl-3.5 pr-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-l-full"
           >
@@ -48,7 +49,7 @@ export default function SelectionChipBar({
             type="button"
             onClick={onCloseStation}
             aria-label="Fechar estação"
-            className="flex min-h-11 items-center pl-1.5 pr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-r-full"
+            className="flex min-h-11 min-w-11 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-r-full"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -67,6 +68,7 @@ export default function SelectionChipBar({
         >
           <button
             type="button"
+            aria-pressed={focusedLine === line}
             onClick={() => onSelectFocusedLine(line)}
             className="flex min-h-11 items-center gap-1.5 pl-3.5 pr-1.5 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-l-full"
           >
@@ -77,7 +79,7 @@ export default function SelectionChipBar({
             type="button"
             onClick={() => onCloseLine(line)}
             aria-label={`Fechar linha ${line}`}
-            className="flex min-h-11 items-center pl-1.5 pr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-r-full"
+            className="flex min-h-11 min-w-11 items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:rounded-r-full"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>

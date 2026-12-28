@@ -465,32 +465,34 @@ export default function BusLineDetailView({
       )}
 
       {(currentRouteData || !busError || disconnected) && (
-        <div className="mt-3 flex flex-wrap items-center gap-2" role="status">
-          {freshCount > 0 && !disconnected ? (
-            <span className="inline-flex items-center gap-2 rounded-full bg-cta px-3 py-1 text-xs font-bold text-cta-foreground tabular-nums shadow-xs">
-              <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta-foreground opacity-65 motion-reduce:hidden" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-cta-foreground" />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div role="status">
+            {freshCount > 0 && !disconnected ? (
+              <span className="inline-flex items-center gap-2 rounded-full bg-cta px-3 py-1 text-xs font-bold text-cta-foreground tabular-nums shadow-xs">
+                <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta-foreground opacity-65 motion-reduce:hidden" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-cta-foreground" />
+                </span>
+                <span>
+                  Ao vivo · {freshCount === 1 ? "1 ônibus no mapa" : `${freshCount} ônibus no mapa`}
+                </span>
               </span>
-              <span>
-                Ao vivo · {freshCount === 1 ? "1 ônibus no mapa" : `${freshCount} ônibus no mapa`}
+            ) : (
+              <span className="glass-pill inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-foreground/85">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full border border-foreground/50 bg-transparent"
+                  aria-hidden
+                />
+                <span>
+                  {disconnected
+                    ? "Sem sinal ao vivo no momento"
+                    : computedQuality === "empty"
+                      ? emptyLabel
+                      : (DATA_LABELS[computedQuality] ?? "Aguardando sinal")}
+                </span>
               </span>
-            </span>
-          ) : (
-            <span className="glass-pill inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-foreground/85">
-              <span
-                className="h-2 w-2 shrink-0 rounded-full border border-foreground/50 bg-transparent"
-                aria-hidden
-              />
-              <span>
-                {disconnected
-                  ? "Sem sinal ao vivo no momento"
-                  : computedQuality === "empty"
-                    ? emptyLabel
-                    : (DATA_LABELS[computedQuality] ?? "Aguardando sinal")}
-              </span>
-            </span>
-          )}
+            )}
+          </div>
           {(!disconnected || busLastUpdate) && (
             <span className="text-xs font-medium text-foreground/75 tabular-nums">
               {formatTimeAgo(busLastUpdate, now)}
@@ -516,7 +518,7 @@ export default function BusLineDetailView({
       )}
 
       {headway && !disconnected && (
-        <div className="mt-2.5" role="status">
+        <div className="mt-2.5">
           {headway.bunched ? (
             <p className="flex items-start gap-2 rounded-xl border border-amber-700/30 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
