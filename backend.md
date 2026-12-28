@@ -15,7 +15,7 @@ Este documento lista só o que o frontend usa. A referência completa da API fic
 
 | Método | Caminho | Uso no app |
 |---|---|---|
-| GET | `/api/metro/estacoes` | Estações e plataformas, para a busca e o mapa |
+| GET | `/api/metro/estacoes` | Estações, plataformas, serviços (`services`), acessos mapeados (`entrances` com coordenadas e `wheelchair`) e crédito OpenStreetMap (`source`), para a busca, o detalhe da estação e marcadores no mapa (zoom ≥ 15) |
 | GET | `/api/metro/schedule` | Horário de funcionamento do dia |
 | GET | `/api/metro/trens/:estacao/:plataforma` | Próximos trens de uma plataforma |
 | GET | `/api/metro/trens/all` | Fallback HTTP global com previsões de todas as estações e plataformas para manter os trens no mapa quando o WebSocket cair |
@@ -47,8 +47,11 @@ Quando o WebSocket estiver desconectado e a aba visível, o cliente faz polling 
 | GET | `/api/monitor/sse/:ids` | Posições ao vivo por SSE, para os IDs separados por vírgula |
 | GET | `/stops/:stopId/arrivals` | Painel multi-linha da parada: próximas chegadas de todas as linhas que passam no ponto |
 | GET | `/stops/:stopId/arrivals?routeId=` | Próximas chegadas de uma linha específica em uma parada, ao vivo ou programadas |
+| GET | `/stops/:stopId/infrastructure` | Estrutura física da parada no OpenStreetMap (`shelter`, `bench`, `distanceMeters`, `osmNodeId`, `source`), consultada sob demanda no painel da parada e mantida em cache durante a sessão |
+| GET | `/vehicles/:vehicleId/crowding` | Lotação atual de um único veículo (`cache: "no-store"`), usada como fallback na viagem compartilhada quando o veículo não está no stream SSE da linha |
+| POST | `/vehicles/:vehicleId/crowding` | Registra relato de lotação (`{ level: "empty" \| "moderate" \| "crowded", "cf-turnstile-response"? }` com ação Turnstile `crowding`); respostas 400, 403, 409 (sem GPS recente), 429 e 503 são tratadas sem bloquear o app |
 
-Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes` e `tripId`. A interface classifica a posição pela idade do GPS e descarta as que passam de dois minutos.
+Cada veículo traz `vehicleId`, `lat`, `lng`, `heading` (graus, 0 = norte), `observedAt` (horário do GPS), `delayMinutes`, `tripId` e opcionalmente `crowding` (`level`, `reports`, `updatedAt`, `expiresAt`). A interface classifica a posição pela idade do GPS, descarta posições que passam de dois minutos e nunca exibe relatos de lotação com mais de 18 minutos.
 
 ### Formato SSE de ônibus (`GET /api/monitor/sse/:ids`)
 
@@ -130,4 +133,4 @@ No fluxo SSE `GET /rides/:token/stream` (`Content-Type: text/event-stream`), cad
 
 ## Erros
 
-A API responde 400 para entradas inválidas, 401/403 para autorização ou verificação Turnstile inválida, 404 para linhas, paradas ou viagens desconhecidas, 408/429 para timeout ou limite de requisições e 503 quando um fornecedor está indisponível. O frontend não repete automaticamente erros 4xx permanentes (exceto 408 e 429) e, no caso dos ônibus e do metrô, passa a consultar as posições periodicamente por HTTP até o tempo real voltar.
+A API responde 400 para entradas inválidas, 401/403 para autorização ou verificação Turnstile inválida, 404 para linhas, paradas ou viagens desconhecidas, 409 para conflitos de estado (como relato de lotação sem GPS recente), 408/429 para timeout ou limite de requisições e 503 quando um fornecedor está indisponível. O frontend não repete automaticamente erros 4xx permanentes (exceto 408 e 429) e, no caso dos ônibus e do metrô, passa a consultar as posições periodicamente por HTTP até o tempo real voltar.
