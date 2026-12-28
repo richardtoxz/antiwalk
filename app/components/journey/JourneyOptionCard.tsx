@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bike,
   Bus,
   Check,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   Footprints,
   MapPin,
   Share2,
+  Ticket,
   TrainFront,
 } from "lucide-react";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
@@ -16,9 +18,13 @@ import { cn } from "@/lib/utils";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 import {
   computeLegProportions,
+  formatDistanceMeters,
   formatDurationMinutes,
-  formatFareBRL,
   formatTransferCount,
+  getOptionBikeMeters,
+  getOptionDepartureAt,
+  getTransferForLegIndex,
+  summarizeJourneyFare,
   type JourneyBadge,
 } from "./journey-metrics";
 
@@ -52,6 +58,18 @@ function stopsLabel(count: number): string {
   return count === 1 ? "1 parada" : `${count} paradas`;
 }
 
+function metroSourceLabel(source: JourneyOption["legs"][number]["source"]): string {
+  if (source === "realtime") return "Previsão ao vivo";
+  if (source === "estimated") return "Grade estimada do Metrô-DF";
+  return "Horário programado";
+}
+
+function busSourceLabel(source: JourneyOption["legs"][number]["source"]): string {
+  if (source === "realtime") return "Previsão ao vivo";
+  if (source === "estimated") return "Horário estimado";
+  return "Horário programado";
+}
+
 export default function JourneyOptionCard({
   option,
   badges,
@@ -62,10 +80,22 @@ export default function JourneyOptionCard({
   const { message: shareFeedback, announce: announceShareFeedback } =
     useTransientStatus();
   const proportions = computeLegProportions(option);
-  const firstDeparture = option.legs[0]?.departureAt;
+  const firstDeparture = getOptionDepartureAt(option);
   const departureClock = firstDeparture ? localTime(firstDeparture) : null;
   const arrivalClock = localTime(option.arrivalAt);
-  const fare = formatFareBRL(option.baseFare);
+  const bikeMeters = getOptionBikeMeters(option);
+  const fareSummary = summarizeJourneyFare(option);
+  const hasEstimatedMetro = option.legs.some(
+    (leg) => leg.mode === "metro" && leg.source === "estimated",
+  );
+  const showDetailedFareBox = Boolean(
+    fareSummary.vaiDeGraca ||
+      fareSummary.integrated ||
+      fareSummary.formattedSavings ||
+      fareSummary.bikeRentalExcluded ||
+      fareSummary.integrationAreas.length > 0 ||
+      (option.fareDetails && fareSummary.formattedFare !== null),
+  );
 
   const handleShare = async () => {
     const result = await shareJourneyOption(option, originName, destinationName);
@@ -160,10 +190,28 @@ export default function JourneyOptionCard({
                     ? `${leg.distanceMeters} m`
                     : "A pé"}
                 </span>
+              ) : leg.mode === "bike" ? (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums text-white shadow-2xs"
+                  style={{ backgroundColor: proportion?.color }}
+                >
+                  <Bike className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span>Bike</span>
+                  {leg.distanceMeters != null && (
+                    <span className="opacity-95">
+                      · {formatDistanceMeters(leg.distanceMeters)}
+                    </span>
+                  )}
+                </span>
               ) : leg.mode === "metro" ? (
                 <span
                   className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-white shadow-2xs"
                   style={{ backgroundColor: proportion?.color }}
+                  title={
+                    leg.source === "estimated"
+                      ? "Grade estimada do Metrô-DF"
+                      : undefined
+                  }
                 >
                   <TrainFront className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   <span>Metrô</span>
@@ -171,6 +219,9 @@ export default function JourneyOptionCard({
                     <span className="opacity-90">
                       · {stopsLabel(stopsCount)}
                     </span>
+                  )}
+                  {leg.source === "estimated" && (
+                    <span className="opacity-90">· est.</span>
                   )}
                 </span>
               ) : (
@@ -196,8 +247,71 @@ export default function JourneyOptionCard({
 
       <p className="mt-2.5 text-xs font-medium leading-relaxed tabular-nums text-foreground/80">
         {formatTransferCount(option.transfers)} · {option.walkMeters} m a pé
-        {fare ? ` · Tarifa estimada ${fare}` : ""}
+        {bikeMeters > 0 ? ` · ${formatDistanceMeters(bikeMeters)} de bike` : ""}
+        {!showDetailedFareBox && fareSummary.formattedFare
+          ? ` · Tarifa estimada ${fareSummary.formattedFare}`
+          : ""}
       </p>
+
+      {showDetailedFareBox && (
+        <div className="mt-2 rounded-xl border border-foreground/12 bg-background/45 px-2.5 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Ticket
+              className="h-3.5 w-3.5 shrink-0 text-foreground/75"
+              aria-hidden
+            />
+            {fareSummary.formattedFare && (
+              <span className="font-semibold tabular-nums text-foreground">
+                {fareSummary.formattedFare}
+              </span>
+            )}
+            {fareSummary.formattedFullFare && fareSummary.formattedSavings && (
+              <span className="tabular-nums text-foreground/60 line-through">
+                {fareSummary.formattedFullFare}
+              </span>
+            )}
+            {fareSummary.usesMobilidadeCard &&
+              (fareSummary.formattedFare ||
+                fareSummary.integrated ||
+                fareSummary.vaiDeGraca) && (
+                <span className="text-foreground/75">
+                  {fareSummary.formattedFare ? "· Cartão Mobilidade" : "Cartão Mobilidade"}
+                </span>
+              )}
+            {fareSummary.vaiDeGraca && (
+              <span className="inline-flex items-center rounded-full border border-emerald-700/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold leading-tight text-emerald-950 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-200">
+                Vai de Graça
+              </span>
+            )}
+            {fareSummary.integrated && (
+              <span className="inline-flex items-center rounded-full border border-sky-700/30 bg-sky-500/12 px-2 py-0.5 text-[11px] font-semibold leading-tight text-sky-950 dark:border-sky-300/30 dark:bg-sky-400/15 dark:text-sky-200">
+                Integrada
+              </span>
+            )}
+            {fareSummary.formattedSavings && (
+              <span className="inline-flex items-center rounded-full border border-emerald-700/25 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold leading-tight tabular-nums text-emerald-950 dark:border-emerald-400/25 dark:bg-emerald-400/12 dark:text-emerald-200">
+                Economia de {fareSummary.formattedSavings}
+              </span>
+            )}
+          </div>
+          {fareSummary.integrationAreas.length > 0 && (
+            <p className="mt-1 text-[11px] leading-snug text-foreground/75">
+              Integração: {fareSummary.integrationAreas.join(" · ")}
+            </p>
+          )}
+          {fareSummary.bikeRentalExcluded && (
+            <p className="mt-1 text-[11px] leading-snug text-teal-900 dark:text-teal-300">
+              Aluguel do Bike Brasília cobrado à parte.
+            </p>
+          )}
+        </div>
+      )}
+
+      {hasEstimatedMetro && (
+        <p className="mt-2 inline-flex rounded-xl border border-sky-700/25 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-950 dark:border-sky-300/25 dark:bg-sky-400/12 dark:text-sky-200">
+          Grade estimada do Metrô-DF (não ao vivo).
+        </p>
+      )}
 
       {option.tightConnection && (
         <p className="mt-2 inline-flex rounded-xl border border-amber-700/25 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200">
@@ -219,6 +333,7 @@ export default function JourneyOptionCard({
             const hasNext = index < option.legs.length - 1;
             const proportion = proportions[index];
             const stopsCount = proportion?.stopsCount ?? null;
+            const transfer = getTransferForLegIndex(option, index);
             const stepKey = `${leg.mode}:${leg.line ?? ""}:${leg.departureAt}:${index}`;
             return (
               <li key={stepKey} className="flex gap-2.5 text-sm">
@@ -231,18 +346,20 @@ export default function JourneyOptionCard({
                       "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
                       leg.mode === "walk"
                         ? "border border-foreground/15 bg-background/75 text-foreground/85"
-                        : leg.mode === "metro"
+                        : leg.mode === "metro" || leg.mode === "bike"
                           ? "text-white"
                           : "border border-foreground/25 bg-background/75 text-foreground",
                     )}
                     style={
-                      leg.mode === "metro"
+                      leg.mode === "metro" || leg.mode === "bike"
                         ? { backgroundColor: proportion?.color }
                         : undefined
                     }
                   >
                     {leg.mode === "walk" ? (
                       <Footprints className="h-3.5 w-3.5" />
+                    ) : leg.mode === "bike" ? (
+                      <Bike className="h-3.5 w-3.5" />
                     ) : leg.mode === "metro" ? (
                       <TrainFront className="h-3.5 w-3.5" />
                     ) : (
@@ -298,8 +415,44 @@ export default function JourneyOptionCard({
                         </details>
                       )}
                     </>
+                  ) : leg.mode === "bike" ? (
+                    <>
+                      <p className="break-words font-medium">
+                        {leg.provider || "Bike Brasília"}
+                        {leg.distanceMeters != null
+                          ? ` · ${formatDistanceMeters(leg.distanceMeters)}`
+                          : ""}
+                        {proportion
+                          ? ` · ${formatDurationMinutes(proportion.durationMinutes)}`
+                          : ""}
+                      </p>
+                      <p className="mt-0.5 break-words text-xs text-foreground/80">
+                        Retirar em: {leg.from.name}
+                        {typeof leg.from.bikesAvailable === "number"
+                          ? ` (${leg.from.bikesAvailable} ${leg.from.bikesAvailable === 1 ? "bike" : "bikes"} agora)`
+                          : ""}
+                      </p>
+                      <p className="mt-0.5 break-words text-xs text-foreground/80">
+                        Devolver em: {leg.to.name}
+                        {typeof leg.to.docksAvailable === "number"
+                          ? ` (${leg.to.docksAvailable} ${leg.to.docksAvailable === 1 ? "vaga" : "vagas"} agora)`
+                          : ""}
+                      </p>
+                      <p className="mt-0.5 text-xs text-foreground/80 tabular-nums">
+                        {localTime(leg.departureAt)}–{localTime(leg.arrivalAt)}{" "}
+                        · Trajeto estimado · aluguel à parte
+                      </p>
+                    </>
                   ) : (
                     <>
+                      {transfer && (transfer.integrated || transfer.area?.name) && (
+                        <p className="mb-1 inline-flex flex-wrap items-center gap-1 rounded-full border border-sky-700/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-950 dark:border-sky-300/25 dark:bg-sky-400/12 dark:text-sky-200">
+                          {transfer.integrated
+                            ? "Integração tarifária"
+                            : "Área de integração"}
+                          {transfer.area?.name ? ` · ${transfer.area.name}` : ""}
+                        </p>
+                      )}
                       <p className="break-words font-medium">
                         {leg.mode === "metro"
                           ? "Metrô"
@@ -313,11 +466,9 @@ export default function JourneyOptionCard({
                         Desembarque: {leg.to.name} ({localTime(leg.arrivalAt)})
                       </p>
                       <p className="mt-0.5 text-xs text-foreground/80 tabular-nums">
-                        {leg.source === "realtime"
-                          ? "Previsão ao vivo"
-                          : leg.source === "estimated"
-                            ? "Horário estimado"
-                            : "Horário programado"}
+                        {leg.mode === "metro"
+                          ? metroSourceLabel(leg.source)
+                          : busSourceLabel(leg.source)}
                         {stopsCount !== null ? ` · ${stopsLabel(stopsCount)}` : ""}
                         {proportion
                           ? ` · ${formatDurationMinutes(proportion.durationMinutes)}`

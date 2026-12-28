@@ -4,10 +4,29 @@ import type {
   Place,
 } from "../../../lib/transport/journeys.ts";
 import {
+  formatDistanceMeters,
+  formatFareBRL,
+  getOptionBikeMeters,
+  getOptionDepartureAt,
+  getTransferForLegIndex,
+  summarizeJourneyFare,
+  type JourneyFareSummary,
+} from "../../../lib/navigation/journey-fare.ts";
+import {
   METRO_STATIONS,
   METRO_STATIONS_MAP,
   getLogicalActiveRoute,
 } from "../../../lib/transport/metro-catalog.ts";
+
+export {
+  formatDistanceMeters,
+  formatFareBRL,
+  getOptionBikeMeters,
+  getOptionDepartureAt,
+  getTransferForLegIndex,
+  summarizeJourneyFare,
+  type JourneyFareSummary,
+};
 
 export type JourneySortMode =
   | "recommended"
@@ -43,6 +62,7 @@ export const DEFAULT_BUS_LEG_COLOR = "#F5A300";
 export const METRO_CEILANDIA_COLOR = "#ff6b09";
 export const METRO_SAMAMBAIA_COLOR = "#00b074";
 export const METRO_COMMON_COLOR = "#007A5E";
+export const BIKE_LEG_COLOR = "#0f766e";
 export const WALK_LEG_COLOR = "var(--muted-foreground)";
 
 const MIN_SEGMENT_PERCENT = 10;
@@ -115,6 +135,9 @@ export function resolveLegColor(leg: JourneyLeg): {
   if (leg.mode === "walk") {
     return { color: WALK_LEG_COLOR };
   }
+  if (leg.mode === "bike") {
+    return { color: BIKE_LEG_COLOR };
+  }
   if (leg.mode === "metro") {
     const branch = resolveMetroBranch(leg);
     const color =
@@ -131,7 +154,7 @@ export function resolveLegColor(leg: JourneyLeg): {
 
 /** Exact stop count when available from API fields or Brasília Metro catalog; null otherwise. */
 export function getLegStopsCount(leg: JourneyLeg): number | null {
-  if (leg.mode === "walk") return null;
+  if (leg.mode === "walk" || leg.mode === "bike") return null;
 
   const extended = leg as ExtendedJourneyLeg;
   const directCount =
@@ -175,6 +198,14 @@ export function getLegDurationMinutes(leg: JourneyLeg): number {
   ) {
     return Math.max(1, Math.round(leg.distanceMeters / 80));
   }
+  if (
+    leg.mode === "bike" &&
+    typeof leg.distanceMeters === "number" &&
+    Number.isFinite(leg.distanceMeters) &&
+    leg.distanceMeters > 0
+  ) {
+    return Math.max(1, Math.round(leg.distanceMeters / 250 + 2));
+  }
   return 1;
 }
 
@@ -192,12 +223,25 @@ function getLegWeight(leg: JourneyLeg): number {
   ) {
     return Math.max(0.5, leg.distanceMeters / 80);
   }
+  if (
+    leg.mode === "bike" &&
+    typeof leg.distanceMeters === "number" &&
+    Number.isFinite(leg.distanceMeters) &&
+    leg.distanceMeters > 0
+  ) {
+    return Math.max(0.5, leg.distanceMeters / 250 + 2);
+  }
   return 1;
 }
 
 function legShortLabel(leg: JourneyLeg): string {
   if (leg.mode === "walk") {
     return leg.distanceMeters != null ? `${leg.distanceMeters} m a pé` : "A pé";
+  }
+  if (leg.mode === "bike") {
+    return leg.distanceMeters != null
+      ? `${formatDistanceMeters(leg.distanceMeters)} de bike`
+      : leg.provider || "Bike Brasília";
   }
   if (leg.mode === "metro") {
     return "Metrô";
@@ -416,9 +460,4 @@ export function formatTransferCount(count: number): string {
   if (count <= 0) return "Sem trocas";
   if (count === 1) return "1 troca";
   return `${count} trocas`;
-}
-
-export function formatFareBRL(fare: number | null): string | null {
-  if (fare === null || !Number.isFinite(fare) || fare < 0) return null;
-  return `R$ ${fare.toFixed(2).replace(".", ",")}`;
 }

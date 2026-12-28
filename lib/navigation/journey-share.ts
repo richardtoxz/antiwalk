@@ -1,5 +1,10 @@
 // Clean pt-BR formatting and Web Share / Clipboard sharing for planned journey itineraries.
 import { localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
+import {
+  formatDistanceMeters,
+  getOptionBikeMeters,
+  summarizeJourneyFare,
+} from "./journey-fare.ts";
 
 export type ShareJourneyResult = "shared" | "copied" | "cancelled" | "failed";
 
@@ -15,11 +20,6 @@ function formatTransfers(count: number): string {
   if (!Number.isFinite(count) || count <= 0) return "sem trocas";
   if (count === 1) return "1 troca";
   return `${Math.round(count)} trocas`;
-}
-
-function formatFare(fare: number | null): string | null {
-  if (fare === null || !Number.isFinite(fare) || fare < 0) return null;
-  return `R$ ${fare.toFixed(2).replace(".", ",")}`;
 }
 
 function formatLegLine(leg: JourneyLeg, index: number): string {
@@ -43,10 +43,20 @@ function formatLegLine(leg: JourneyLeg, index: number): string {
     return `${num}. Caminhar${distance}: ${fromName} → ${toName}`;
   }
 
+  if (leg.mode === "bike") {
+    const provider = leg.provider?.trim() || "Bike Brasília";
+    const distance =
+      typeof leg.distanceMeters === "number" && Number.isFinite(leg.distanceMeters) && leg.distanceMeters > 0
+        ? ` (${formatDistanceMeters(leg.distanceMeters)})`
+        : "";
+    return `${num}. ${provider}${distance}: ${fromName} → ${toName}${timeRange}`;
+  }
+
   if (leg.mode === "metro") {
     const linePart = leg.line?.trim() ? ` ${leg.line.trim()}` : "";
     const headsignPart = leg.headsign?.trim() ? ` (sentido ${leg.headsign.trim()})` : "";
-    return `${num}. Metrô${linePart}${headsignPart}: ${fromName} → ${toName}${timeRange}`;
+    const estimatedNote = leg.source === "estimated" ? " · grade estimada" : "";
+    return `${num}. Metrô${linePart}${headsignPart}: ${fromName} → ${toName}${timeRange}${estimatedNote}`;
   }
 
   const linePart = leg.line?.trim() ? ` linha ${leg.line.trim()}` : "";
@@ -75,9 +85,42 @@ export function formatJourneyShareText(
   }
   summaryParts.push(formatTransfers(option.transfers));
 
-  const fare = formatFare(option.baseFare);
-  if (fare) {
-    summaryParts.push(`tarifa ${fare}`);
+  const bikeMeters = getOptionBikeMeters(option);
+  if (bikeMeters > 0) {
+    summaryParts.push(`${formatDistanceMeters(bikeMeters)} de bike`);
+  }
+
+  const fareSummary = summarizeJourneyFare(option);
+  if (fareSummary.vaiDeGraca && option.baseFare === 0) {
+    summaryParts.push(
+      fareSummary.formattedSavings
+        ? `Vai de Graça (grátis, economia de ${fareSummary.formattedSavings})`
+        : "Vai de Graça (grátis)",
+    );
+  } else if (fareSummary.formattedFare) {
+    const baseLabel = fareSummary.integrated
+      ? `tarifa integrada ${fareSummary.formattedFare}`
+      : `tarifa ${fareSummary.formattedFare}`;
+    const extras: string[] = [];
+    if (fareSummary.formattedSavings) {
+      extras.push(`economia de ${fareSummary.formattedSavings}`);
+    }
+    if (fareSummary.vaiDeGraca) {
+      extras.push("inclui Vai de Graça");
+    }
+    summaryParts.push(
+      extras.length > 0 ? `${baseLabel} (${extras.join(", ")})` : baseLabel,
+    );
+  } else if (fareSummary.vaiDeGraca) {
+    summaryParts.push("inclui Vai de Graça");
+  }
+
+  if (fareSummary.integrationAreas.length > 0) {
+    summaryParts.push(`integração em ${fareSummary.integrationAreas.join(", ")}`);
+  }
+
+  if (fareSummary.bikeRentalExcluded) {
+    summaryParts.push("aluguel do Bike Brasília à parte");
   }
 
   const lines = [header, summaryParts.join(" · ")];

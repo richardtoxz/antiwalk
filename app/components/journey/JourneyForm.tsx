@@ -1,7 +1,15 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { ArrowDownUp, Briefcase, History, Home, Loader2, X } from "lucide-react";
+import {
+  ArrowDownUp,
+  Bike,
+  Briefcase,
+  History,
+  Home,
+  Loader2,
+  X,
+} from "lucide-react";
 import {
   readRecentJourneys,
   readRecentJourneysOnServer,
@@ -17,7 +25,8 @@ import type { Place } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
 import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
 import DepartureTimePicker, {
-  isDepartureWithinBackendWindow,
+  isJourneyTimeWithinBackendWindow,
+  type JourneyTimeMode,
 } from "./DepartureTimePicker";
 import PlacePicker from "./PlacePicker";
 
@@ -34,7 +43,10 @@ export interface JourneyFormProps {
   origin: Place | null;
   destination: Place | null;
   maxWalk: number;
-  departureAt: string | null;
+  temporalPlanning: boolean;
+  timeMode: JourneyTimeMode;
+  targetTime: string | null;
+  includeBike: boolean;
   now?: number;
   addressesEnabled: boolean;
   addressesExplicitlyDisabled: boolean;
@@ -51,7 +63,8 @@ export interface JourneyFormProps {
   onPickOrigin: () => void;
   onPickDestination: () => void;
   onMaxWalkChange: (walk: number) => void;
-  onDepartureAtChange: (departureAt: string | null) => void;
+  onTimeChange: (mode: JourneyTimeMode, targetTime: string | null) => void;
+  onIncludeBikeChange: (includeBike: boolean) => void;
   onTurnstileToken: (token: string) => void;
   onTurnstileError: (message: string) => void;
   onSubmit: () => void;
@@ -61,7 +74,10 @@ export default function JourneyForm({
   origin,
   destination,
   maxWalk,
-  departureAt,
+  temporalPlanning,
+  timeMode,
+  targetTime,
+  includeBike,
   now = 0,
   addressesEnabled,
   addressesExplicitlyDisabled,
@@ -78,7 +94,8 @@ export default function JourneyForm({
   onPickOrigin,
   onPickDestination,
   onMaxWalkChange,
-  onDepartureAtChange,
+  onTimeChange,
+  onIncludeBikeChange,
   onTurnstileToken,
   onTurnstileError,
   onSubmit,
@@ -93,10 +110,16 @@ export default function JourneyForm({
     readRecentJourneys,
     readRecentJourneysOnServer,
   );
-  const departureValid = isDepartureWithinBackendWindow(departureAt, now);
+  const effectiveTimeMode: JourneyTimeMode =
+    !temporalPlanning && timeMode === "arrive" ? "depart" : timeMode;
+  const timeValid = isJourneyTimeWithinBackendWindow(
+    effectiveTimeMode,
+    targetTime,
+    now,
+  );
   const canSubmit =
     Boolean(origin && destination) &&
-    departureValid &&
+    timeValid &&
     !isSubmitting &&
     !autoLocating &&
     (!TURNSTILE_ENABLED || Boolean(turnstileToken));
@@ -276,8 +299,10 @@ export default function JourneyForm({
       )}
 
       <DepartureTimePicker
-        departureAt={departureAt}
-        onChange={onDepartureAtChange}
+        temporalPlanning={temporalPlanning}
+        timeMode={timeMode}
+        targetTime={targetTime}
+        onChange={onTimeChange}
         now={now}
       />
 
@@ -322,6 +347,41 @@ export default function JourneyForm({
           })}
         </div>
       </fieldset>
+
+      {temporalPlanning && (
+        <div className={cn(CARD_SURFACE, "mt-4 rounded-[1.25rem] p-1")}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={includeBike}
+            onClick={() => onIncludeBikeChange(!includeBike)}
+            className="glass-interactive flex min-h-12 w-full items-center justify-between gap-3 rounded-2xl px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-700/15 text-teal-800 dark:bg-teal-400/15 dark:text-teal-300">
+                <Bike className="h-4 w-4" aria-hidden />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-foreground sm:text-sm">
+                  Incluir Bike Brasília
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-foreground/75">
+                  {includeBike
+                    ? "Combina estações disponíveis agora · aluguel à parte"
+                    : "Combinar bicicleta compartilhada com ônibus e metrô"}
+                </span>
+              </span>
+            </span>
+            <span
+              aria-hidden
+              data-state={includeBike ? "checked" : "unchecked"}
+              className="glass-switch pointer-events-none shrink-0"
+            >
+              <span className="glass-switch-thumb" />
+            </span>
+          </button>
+        </div>
+      )}
 
       <TurnstileWidget
         action="journeys"

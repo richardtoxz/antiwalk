@@ -5,8 +5,12 @@ export interface Place {
   name: string;
   lat: number;
   lng: number;
-  kind?: "bus" | "metro" | "address" | "terminal" | "poi" | (string & {});
+  kind?: "bus" | "metro" | "bike" | "address" | "terminal" | "poi" | (string & {});
   stationCode?: string;
+  stationId?: string;
+  bikesAvailable?: number;
+  docksAvailable?: number;
+  lastReported?: string;
   provider?: "geoapify";
   typeLabel?: string;
   categoryLabel?: string;
@@ -21,6 +25,8 @@ export function placeKindLabel(
       return "Estação de metrô";
     case "bus":
       return "Parada de ônibus";
+    case "bike":
+      return "Estação Bike Brasília";
     case "terminal":
       return place.typeLabel && place.typeLabel !== "Terminal"
         ? `Terminal ${place.typeLabel}`
@@ -41,8 +47,43 @@ export interface NetworkCoverage {
   stale: boolean;
 }
 
+export interface LocationServicesResponse {
+  addresses: boolean;
+  walking: boolean;
+  temporalPlanning?: boolean;
+}
+
+export interface JourneyPageCursor {
+  direction: "earlier" | "later";
+  departureAt: string;
+  arriveBy?: string;
+}
+
+export interface JourneyFareArea {
+  id: string;
+  name: string;
+  modal?: string | null;
+}
+
+export interface JourneyFareTransfer {
+  integrated: boolean;
+  area: JourneyFareArea | null;
+}
+
+export interface JourneyFareDetails {
+  currency: "BRL" | (string & {});
+  payment: "mobilidade" | (string & {});
+  estimated: boolean;
+  fullFare: number | null;
+  savings: number | null;
+  freeBoardings: number;
+  integrated: boolean;
+  transfers: JourneyFareTransfer[];
+  bikeRentalExcluded: boolean;
+}
+
 export interface JourneyLeg {
-  mode: "walk" | "bus" | "metro";
+  mode: "walk" | "bus" | "metro" | "bike";
   line?: string;
   routeId?: number | string;
   tripId?: number | string;
@@ -59,17 +100,29 @@ export interface JourneyLeg {
   path: [number, number][];
   walkingRoute?: "geoapify" | "approximate";
   steps?: { instruction: string; distanceMeters: number }[];
+  provider?: string;
+  bikeRoute?: "approximate" | (string & {});
+  fare?: number | null;
+  wheelchairAccessible?: boolean | null;
 }
 
 export interface JourneyOption {
   id: string;
+  departureAt?: string;
   durationMinutes: number;
   arrivalAt: string;
   transfers: number;
   walkMeters: number;
+  bikeMeters?: number;
   baseFare: number | null;
+  fareDetails?: JourneyFareDetails;
   tightConnection: boolean;
   legs: JourneyLeg[];
+}
+
+export interface JourneyPagination {
+  earlier: JourneyPageCursor | null;
+  later: JourneyPageCursor | null;
 }
 
 export interface JourneyResponse {
@@ -77,8 +130,13 @@ export interface JourneyResponse {
   coverage: NetworkCoverage;
   notices: string[];
   metroAvailable: boolean;
+  metroSource?: "realtime" | "estimated" | "unavailable";
+  bikeStatus?: "not_requested" | "disabled" | "available" | "unavailable" | (string & {});
+  areaStatus?: "not_requested" | "disabled" | "available" | "unavailable" | (string & {});
   calculatedAt: string;
-  departureAt: string;
+  departureAt: string | null;
+  arriveBy?: string | null;
+  pagination?: JourneyPagination;
   walkingStatus?:
     | "disabled"
     | "available"
@@ -87,6 +145,13 @@ export interface JourneyResponse {
     | "limited"
     | "unavailable"
     | "approximate";
+}
+
+export interface GetJourneysOptions {
+  departureAt?: string;
+  arriveBy?: string;
+  page?: JourneyPageCursor;
+  includeBike?: boolean;
 }
 
 export interface Arrival {
@@ -119,10 +184,9 @@ export function getPlaces(q: string, signal?: AbortSignal) {
 }
 
 export function getLocationServices(signal?: AbortSignal) {
-  return fetchJson<{ addresses: boolean; walking: boolean }>(
-    "/journeys/location-services",
-    { signal }
-  );
+  return fetchJson<LocationServicesResponse>("/journeys/location-services", {
+    signal,
+  });
 }
 
 export function getArrivals(
@@ -136,21 +200,47 @@ export function getArrivals(
   );
 }
 
+function normalizeIsoTimestamp(value?: string): string | undefined {
+  if (typeof value !== "string" || value.trim().length === 0) return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : undefined;
+}
+
+function normalizePageCursor(
+  page?: JourneyPageCursor
+): JourneyPageCursor | undefined {
+  if (!page) return undefined;
+  if (page.direction !== "earlier" && page.direction !== "later") {
+    return undefined;
+  }
+  const departureAt = normalizeIsoTimestamp(page.departureAt);
+  if (!departureAt) return undefined;
+  if (page.arriveBy !== undefined) {
+    const arriveBy = normalizeIsoTimestamp(page.arriveBy);
+    if (!arriveBy) return undefined;
+    return { direction: page.direction, departureAt, arriveBy };
+  }
+  return { direction: page.direction, departureAt };
+}
+
 export function getJourneys(
   origin: Place,
   destination: Place,
   maxWalkMeters: number,
   signal?: AbortSignal,
   turnstileToken?: string,
-  departureAt?: string
+  departureAt?: string,
+  options?: GetJourneysOptions
 ) {
-  const parsedDeparture =
-    typeof departureAt === "string" && departureAt.trim().length > 0
-      ? Date.parse(departureAt)
-      : NaN;
-  const validDepartureAt = Number.isFinite(parsedDeparture)
-    ? new Date(parsedDeparture).toISOString()
-    : undefined;
+  const validPage = normalizePageCursor(options?.page);
+  const validArriveBy = validPage
+    ? undefined
+    : normalizeIsoTimestamp(options?.arriveBy);
+  const validDepartureAt =
+    validPage || validArriveBy
+      ? undefined
+      : normalizeIsoTimestamp(departureAt ?? options?.departureAt);
+  const includeBike = options?.includeBike === true;
 
   return fetchJson<JourneyResponse>("/journeys", {
     method: "POST",
@@ -159,7 +249,10 @@ export function getJourneys(
       origin,
       destination,
       maxWalkMeters,
+      ...(validPage ? { page: validPage } : {}),
+      ...(validArriveBy ? { arriveBy: validArriveBy } : {}),
       ...(validDepartureAt ? { departureAt: validDepartureAt } : {}),
+      ...(includeBike ? { includeBike: true } : {}),
       ...(turnstileToken ? { "cf-turnstile-response": turnstileToken } : {}),
     }),
     signal,

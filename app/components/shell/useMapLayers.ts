@@ -44,6 +44,7 @@ const POPUP_TOP_MARGIN = 92;
 
 const JOURNEY_SOURCE_ID = "journey-source";
 const JOURNEY_LAYER_ID = "journey-layer";
+const JOURNEY_BIKE_LAYER_ID = "journey-bike-layer";
 
 const INTERACTIVE_LAYERS = [
   "metro-stations-layer",
@@ -94,6 +95,71 @@ function applyStopSelectionPaint(map: maplibregl.Map, selectedStopId: number | n
     map.setPaintProperty(STOPS_EDGE_LAYER_ID, "circle-radius", ["case", selected, 7, 5]);
     map.setPaintProperty(STOPS_EDGE_LAYER_ID, "circle-color", ["case", selected, "#F5A300", ["get", "color"]]);
   }
+}
+
+function syncJourneyOverlayLayers(
+  map: maplibregl.Map,
+  activeJourney: JourneyOption | null,
+): boolean {
+  if (!activeJourney) {
+    if (map.getLayer(JOURNEY_BIKE_LAYER_ID)) map.removeLayer(JOURNEY_BIKE_LAYER_ID);
+    if (map.getLayer(JOURNEY_LAYER_ID)) map.removeLayer(JOURNEY_LAYER_ID);
+    if (map.getSource(JOURNEY_SOURCE_ID)) map.removeSource(JOURNEY_SOURCE_ID);
+    return false;
+  }
+
+  const features: GeoJSON.Feature<GeoJSON.LineString>[] = activeJourney.legs
+    .filter((l) => l.path.length >= 2)
+    .map((l) => ({
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: l.path },
+      properties: { mode: l.mode },
+    }));
+  upsertGeoJsonSource(map, JOURNEY_SOURCE_ID, { type: "FeatureCollection", features });
+
+  let added = false;
+  if (!map.getLayer(JOURNEY_LAYER_ID)) {
+    map.addLayer({
+      id: JOURNEY_LAYER_ID,
+      type: "line",
+      source: JOURNEY_SOURCE_ID,
+      filter: ["!=", ["get", "mode"], "bike"],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-width": 5,
+        "line-opacity": 0.9,
+        "line-color": [
+          "match",
+          ["get", "mode"],
+          "walk",
+          "#8C8273",
+          "metro",
+          "#16a34a",
+          "#F5A300",
+        ],
+      },
+    });
+    added = true;
+  }
+
+  if (!map.getLayer(JOURNEY_BIKE_LAYER_ID)) {
+    map.addLayer({
+      id: JOURNEY_BIKE_LAYER_ID,
+      type: "line",
+      source: JOURNEY_SOURCE_ID,
+      filter: ["==", ["get", "mode"], "bike"],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-width": 5,
+        "line-opacity": 0.92,
+        "line-color": "#0f766e",
+        "line-dasharray": [2.2, 1.4],
+      },
+    });
+    added = true;
+  }
+
+  return added;
 }
 
 export function useMapLayers({
@@ -484,32 +550,7 @@ export function useMapLayers({
         }
 
         // 6. Active journey path overlay
-        const activeJourney = journeyRef.current;
-        if (activeJourney) {
-          const features: GeoJSON.Feature<GeoJSON.LineString>[] = activeJourney.legs
-            .filter((l) => l.path.length >= 2)
-            .map((l) => ({
-              type: "Feature",
-              geometry: { type: "LineString", coordinates: l.path },
-              properties: { mode: l.mode },
-            }));
-          upsertGeoJsonSource(map, JOURNEY_SOURCE_ID, { type: "FeatureCollection", features });
-          if (!map.getLayer(JOURNEY_LAYER_ID)) {
-            map.addLayer({
-              id: JOURNEY_LAYER_ID,
-              type: "line",
-              source: JOURNEY_SOURCE_ID,
-              paint: {
-                "line-width": 5,
-                "line-opacity": 0.9,
-                "line-color": ["match", ["get", "mode"], "walk", "#8C8273", "metro", "#16a34a", "#F5A300"],
-              },
-            });
-          }
-        } else {
-          if (map.getLayer(JOURNEY_LAYER_ID)) map.removeLayer(JOURNEY_LAYER_ID);
-          if (map.getSource(JOURNEY_SOURCE_ID)) map.removeSource(JOURNEY_SOURCE_ID);
-        }
+        syncJourneyOverlayLayers(map, journeyRef.current);
 
         // 7. 3D custom layer always stays on top + flat icons hidden in 3D mode
         ensure3DOnTopRef.current(map);
@@ -582,30 +623,7 @@ export function useMapLayers({
     const syncJourney = () => {
       if (!mapInstance.getStyle()) return;
       safelyRunMapOperation("sync-journey-layer", () => {
-        if (!journey) {
-          if (mapInstance.getLayer(JOURNEY_LAYER_ID)) mapInstance.removeLayer(JOURNEY_LAYER_ID);
-          if (mapInstance.getSource(JOURNEY_SOURCE_ID)) mapInstance.removeSource(JOURNEY_SOURCE_ID);
-          return;
-        }
-        const features: GeoJSON.Feature<GeoJSON.LineString>[] = journey.legs
-          .filter((l) => l.path.length >= 2)
-          .map((l) => ({
-            type: "Feature",
-            geometry: { type: "LineString", coordinates: l.path },
-            properties: { mode: l.mode },
-          }));
-        upsertGeoJsonSource(mapInstance, JOURNEY_SOURCE_ID, { type: "FeatureCollection", features });
-        if (!mapInstance.getLayer(JOURNEY_LAYER_ID)) {
-          mapInstance.addLayer({
-            id: JOURNEY_LAYER_ID,
-            type: "line",
-            source: JOURNEY_SOURCE_ID,
-            paint: {
-              "line-width": 5,
-              "line-opacity": 0.9,
-              "line-color": ["match", ["get", "mode"], "walk", "#8C8273", "metro", "#16a34a", "#F5A300"],
-            },
-          });
+        if (syncJourneyOverlayLayers(mapInstance, journey)) {
           ensure3DOnTopRef.current(mapInstance);
         }
       });

@@ -1,106 +1,60 @@
 "use client";
 
 import { useId } from "react";
-import { CalendarClock, Clock } from "lucide-react";
+import { CalendarClock, Clock, Flag, Info } from "lucide-react";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import {
+  ARRIVE_TIME_PRESETS,
+  DEPART_TIME_PRESETS,
+  MAX_DEPARTURE_FUTURE_MS,
+  METRO_REALTIME_HORIZON_MS,
+  MIN_DEPARTURE_PAST_GRACE_MS,
+  computeJourneyTimePresetMs,
+  getMetroScheduleNoticeKind,
+  isDepartureWithinBackendWindow,
+  isJourneyTimeWithinBackendWindow,
+  parseLocalDateTimeValue,
+  toLocalDateTimeValue,
+  type JourneyTimeMode,
+  type JourneyTimePresetId,
+} from "./journey-time-helpers";
 
-export const MAX_DEPARTURE_FUTURE_MS = 7 * 24 * 60 * 60 * 1000;
-export const MIN_DEPARTURE_PAST_GRACE_MS = 60 * 1000;
-export const METRO_REALTIME_HORIZON_MS = 180_000;
+export {
+  MAX_DEPARTURE_FUTURE_MS,
+  METRO_REALTIME_HORIZON_MS,
+  MIN_DEPARTURE_PAST_GRACE_MS,
+  isDepartureWithinBackendWindow,
+  isJourneyTimeWithinBackendWindow,
+  type JourneyTimeMode,
+};
 
 const CARD_SURFACE =
   "glass-card border-foreground/15 shadow-sm [@media(prefers-reduced-transparency:reduce)]:bg-card";
 
-const PRESETS = [
-  { id: "15m", label: "+15 min" },
-  { id: "30m", label: "+30 min" },
-  { id: "1h", label: "+1 h" },
-  { id: "tomorrow-8", label: "Amanhã 08:00" },
-] as const;
-
-type PresetId = (typeof PRESETS)[number]["id"];
-
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-function toLocalDateTimeValue(ms: number): string {
-  const date = new Date(ms);
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-}
-
-function parseLocalDateTimeValue(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const hour = Number(match[4]);
-  const minute = Number(match[5]);
-  const date = new Date(year, month - 1, day, hour, minute, 0, 0);
-  if (
-    !Number.isFinite(date.getTime()) ||
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day ||
-    date.getHours() !== hour ||
-    date.getMinutes() !== minute
-  ) {
-    return null;
-  }
-  return date;
-}
-
-function computePresetMs(preset: PresetId, nowMs: number): number {
-  const effectiveNow = Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now();
-  const roundedBase = Math.ceil(effectiveNow / 60_000) * 60_000;
-  switch (preset) {
-    case "15m":
-      return roundedBase + 15 * 60_000;
-    case "30m":
-      return roundedBase + 30 * 60_000;
-    case "1h":
-      return roundedBase + 60 * 60_000;
-    case "tomorrow-8": {
-      const tomorrow = new Date(effectiveNow);
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(8, 0, 0, 0);
-      return tomorrow.getTime();
-    }
-  }
-}
-
-export function isDepartureWithinBackendWindow(
-  departureAt: string | null,
-  nowMs: number,
-): boolean {
-  if (departureAt === null) return true;
-  const parsed = Date.parse(departureAt);
-  if (!Number.isFinite(parsed)) return false;
-  if (!Number.isFinite(nowMs) || nowMs <= 0) return true;
-  return (
-    parsed >= nowMs - MIN_DEPARTURE_PAST_GRACE_MS &&
-    parsed <= nowMs + MAX_DEPARTURE_FUTURE_MS
-  );
-}
-
 export interface DepartureTimePickerProps {
-  departureAt: string | null;
-  onChange: (nextIso: string | null) => void;
+  temporalPlanning?: boolean;
+  timeMode: JourneyTimeMode;
+  targetTime: string | null;
+  onChange: (nextMode: JourneyTimeMode, nextIso: string | null) => void;
   now?: number;
 }
 
 export default function DepartureTimePicker({
-  departureAt,
+  temporalPlanning = false,
+  timeMode,
+  targetTime,
   onChange,
   now: nowProp,
 }: DepartureTimePickerProps) {
   const inputId = useId();
   const clockNow = useVisibleClock(30_000);
   const now = nowProp ?? clockNow;
-  const isScheduled = departureAt !== null;
-  const scheduledMs = departureAt ? Date.parse(departureAt) : NaN;
+
+  const effectiveMode: JourneyTimeMode =
+    !temporalPlanning && timeMode === "arrive" ? "depart" : timeMode;
+  const isScheduled = effectiveMode !== "now";
+  const scheduledMs = targetTime ? Date.parse(targetTime) : NaN;
   const hasValidScheduled = isScheduled && Number.isFinite(scheduledMs);
 
   const hasClock = Number.isFinite(now) && now > 0;
@@ -110,65 +64,113 @@ export default function DepartureTimePicker({
     : undefined;
   const inputValue = hasValidScheduled ? toLocalDateTimeValue(scheduledMs) : "";
 
-  const withinWindow = isDepartureWithinBackendWindow(departureAt, now);
-  const isFutureBeyond3Min =
-    hasValidScheduled &&
-    hasClock &&
-    scheduledMs - now > METRO_REALTIME_HORIZON_MS;
+  const withinWindow = isJourneyTimeWithinBackendWindow(
+    effectiveMode,
+    targetTime,
+    now,
+  );
+  const metroNotice = getMetroScheduleNoticeKind(
+    effectiveMode,
+    targetTime,
+    now,
+    temporalPlanning,
+  );
 
-  const handleSelectScheduled = () => {
-    if (isScheduled) return;
-    const initialMs = computePresetMs("15m", now);
-    onChange(new Date(initialMs).toISOString());
+  const presets =
+    effectiveMode === "arrive" ? ARRIVE_TIME_PRESETS : DEPART_TIME_PRESETS;
+
+  const handleSelectMode = (nextMode: JourneyTimeMode) => {
+    if (nextMode === "now") {
+      onChange("now", null);
+      return;
+    }
+    if (effectiveMode === nextMode && hasValidScheduled) return;
+    if (hasValidScheduled && targetTime) {
+      onChange(nextMode, targetTime);
+      return;
+    }
+    const defaultPreset: JourneyTimePresetId =
+      nextMode === "arrive" ? "1h" : "15m";
+    const initialMs = computeJourneyTimePresetMs(defaultPreset, now);
+    onChange(nextMode, new Date(initialMs).toISOString());
   };
 
-  const handlePreset = (preset: PresetId) => {
-    const targetMs = computePresetMs(preset, now);
-    onChange(new Date(targetMs).toISOString());
+  const handlePreset = (preset: JourneyTimePresetId) => {
+    const targetMs = computeJourneyTimePresetMs(preset, now);
+    onChange(effectiveMode === "now" ? "depart" : effectiveMode, new Date(targetMs).toISOString());
   };
 
   const handleInputChange = (rawValue: string) => {
     if (!rawValue) return;
     const parsed = parseLocalDateTimeValue(rawValue);
     if (!parsed) return;
-    onChange(parsed.toISOString());
+    onChange(effectiveMode === "now" ? "depart" : effectiveMode, parsed.toISOString());
   };
 
   return (
     <fieldset className="mt-4">
       <legend className="text-xs font-semibold text-foreground/85">
-        Horário de saída
+        {temporalPlanning ? "Horário da viagem" : "Horário de saída"}
       </legend>
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      <div
+        className={cn(
+          "mt-2 grid gap-2",
+          temporalPlanning ? "grid-cols-3 gap-1.5" : "grid-cols-2",
+        )}
+      >
         <button
           type="button"
-          aria-pressed={!isScheduled}
-          onClick={() => onChange(null)}
+          aria-pressed={effectiveMode === "now"}
+          onClick={() => handleSelectMode("now")}
           className={cn(
-            "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-            !isScheduled
+            "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            !temporalPlanning && "px-3 sm:text-sm",
+            effectiveMode === "now"
               ? "border-primary bg-primary text-primary-foreground shadow-sm"
               : cn(CARD_SURFACE, "rounded-xl text-foreground hover:bg-card/85"),
           )}
         >
           <Clock className="h-4 w-4 shrink-0" aria-hidden />
-          <span>Sair agora</span>
+          <span className="truncate">Sair agora</span>
         </button>
 
         <button
           type="button"
-          aria-pressed={isScheduled}
-          onClick={handleSelectScheduled}
+          aria-pressed={effectiveMode === "depart"}
+          onClick={() => handleSelectMode("depart")}
           className={cn(
-            "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-            isScheduled
+            "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            !temporalPlanning && "px-3 sm:text-sm",
+            effectiveMode === "depart"
               ? "border-primary bg-primary text-primary-foreground shadow-sm"
               : cn(CARD_SURFACE, "rounded-xl text-foreground hover:bg-card/85"),
           )}
         >
           <CalendarClock className="h-4 w-4 shrink-0" aria-hidden />
-          <span>Agendar saída</span>
+          <span className="truncate">
+            {temporalPlanning ? "Sair às" : "Agendar saída"}
+          </span>
         </button>
+
+        {temporalPlanning && (
+          <button
+            type="button"
+            aria-pressed={effectiveMode === "arrive"}
+            onClick={() => handleSelectMode("arrive")}
+            className={cn(
+              "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              effectiveMode === "arrive"
+                ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                : cn(
+                    CARD_SURFACE,
+                    "rounded-xl text-foreground hover:bg-card/85",
+                  ),
+            )}
+          >
+            <Flag className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="truncate">Chegar até</span>
+          </button>
+        )}
       </div>
 
       {isScheduled && (
@@ -178,7 +180,7 @@ export default function DepartureTimePicker({
             role="group"
             aria-label="Atalhos de horário"
           >
-            {PRESETS.map((preset) => (
+            {presets.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
@@ -194,7 +196,9 @@ export default function DepartureTimePicker({
             htmlFor={inputId}
             className="mt-3 block text-xs font-semibold text-foreground/80"
           >
-            Data e hora da saída
+            {effectiveMode === "arrive"
+              ? "Data e hora limite de chegada"
+              : "Data e hora da saída"}
           </label>
           <input
             id={inputId}
@@ -215,10 +219,20 @@ export default function DepartureTimePicker({
             </p>
           )}
 
-          {withinWindow && isFutureBeyond3Min && (
+          {metroNotice === "legacy-bus-only" && (
             <p className="mt-2 rounded-xl border border-amber-700/25 bg-amber-500/12 px-2.5 py-1.5 text-xs leading-relaxed text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/12 dark:text-amber-200">
               Para horários futuros, o cálculo usa a programação dos ônibus
               (previsões do metrô valem apenas para saída agora).
+            </p>
+          )}
+
+          {metroNotice === "estimated-metro" && (
+            <p className="mt-2 flex items-start gap-2 rounded-xl border border-sky-700/25 bg-sky-500/10 px-2.5 py-2 text-xs leading-relaxed text-sky-950 dark:border-sky-300/25 dark:bg-sky-400/12 dark:text-sky-200">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                Para horários futuros ou chegada programada, o Metrô-DF usa
+                grade estimada por faixa de operação e intervalo entre trens.
+              </span>
             </p>
           )}
         </div>

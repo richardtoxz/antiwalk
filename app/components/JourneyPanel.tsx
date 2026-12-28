@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import { recordRecentJourney } from "@/lib/navigation/recent-journeys";
 import {
@@ -10,6 +10,7 @@ import {
   getLocationServices,
   localTime,
   type JourneyOption,
+  type JourneyPageCursor,
   type JourneyResponse,
   type Place,
 } from "@/lib/transport/journeys";
@@ -18,6 +19,7 @@ import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import { useConnection } from "./ConnectionBanner";
 import { TURNSTILE_ENABLED } from "./TurnstileWidget";
+import type { JourneyTimeMode } from "./journey/DepartureTimePicker";
 import JourneyForm from "./journey/JourneyForm";
 import JourneyOptionCard from "./journey/JourneyOptionCard";
 import {
@@ -61,9 +63,22 @@ interface JourneyRequestVars {
   destination: Place;
   walk: number;
   departureAt?: string;
+  arriveBy?: string;
+  page?: JourneyPageCursor;
+  includeBike?: boolean;
   turnstileToken?: string;
   signal: AbortSignal;
   sequence: number;
+}
+
+interface SubmittedQuery {
+  origin: Place;
+  destination: Place;
+  walk: number;
+  timeMode: JourneyTimeMode;
+  targetTime: string | null;
+  includeBike: boolean;
+  page: JourneyPageCursor | null;
 }
 
 export interface JourneyPanelProps {
@@ -125,18 +140,30 @@ export default function JourneyPanel({
 
   const isOpen = open ?? domVisible;
 
+  const now = useVisibleClock();
+  const visible = usePageVisible();
+
+  const services = useQuery({
+    queryKey: ["journey", "location-services"],
+    queryFn: ({ signal }) => getLocationServices(signal),
+    enabled: visible && isOpen,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const temporalPlanning = services.data?.temporalPlanning === true;
+
   const [maxWalk, setMaxWalk] = useState(800);
-  const [departureAt, setDepartureAt] = useState<string | null>(null);
+  const [timeMode, setTimeMode] = useState<JourneyTimeMode>("now");
+  const [targetTime, setTargetTime] = useState<string | null>(null);
+  const [includeBike, setIncludeBike] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const [turnstileError, setTurnstileError] = useState<string | null>(null);
   const [autoLocateError, setAutoLocateError] = useState<string | null>(null);
-  const [lastSubmitted, setLastSubmitted] = useState<{
-    origin: Place;
-    destination: Place;
-    walk: number;
-    departureAt: string | null;
-  } | null>(null);
+  const [lastSubmitted, setLastSubmitted] = useState<SubmittedQuery | null>(
+    null,
+  );
   const [journeyData, setJourneyData] = useState<JourneyResponse | null>(null);
   const [journeyError, setJourneyError] = useState<unknown>(null);
   const [sort, setSort] = useState<JourneySortMode>("recommended");
@@ -147,7 +174,10 @@ export default function JourneyPanel({
   const pendingTurnstilePlanRef = useRef(false);
   const originRef = useRef(origin);
   const maxWalkRef = useRef(maxWalk);
-  const departureAtRef = useRef(departureAt);
+  const timeModeRef = useRef(timeMode);
+  const targetTimeRef = useRef(targetTime);
+  const includeBikeRef = useRef(includeBike);
+  const temporalPlanningRef = useRef(temporalPlanning);
   const turnstileTokenRef = useRef(turnstileToken);
 
   useEffect(() => {
@@ -159,8 +189,20 @@ export default function JourneyPanel({
   }, [maxWalk]);
 
   useEffect(() => {
-    departureAtRef.current = departureAt;
-  }, [departureAt]);
+    timeModeRef.current = timeMode;
+  }, [timeMode]);
+
+  useEffect(() => {
+    targetTimeRef.current = targetTime;
+  }, [targetTime]);
+
+  useEffect(() => {
+    includeBikeRef.current = includeBike;
+  }, [includeBike]);
+
+  useEffect(() => {
+    temporalPlanningRef.current = temporalPlanning;
+  }, [temporalPlanning]);
 
   useEffect(() => {
     turnstileTokenRef.current = turnstileToken;
@@ -175,15 +217,25 @@ export default function JourneyPanel({
 
   // POST /journeys uses useMutation so BACKEND_BACK_EVENT query invalidations never replay consumed Turnstile tokens.
   const journeyMutation = useMutation({
-    mutationFn: (vars: JourneyRequestVars) =>
-      getJourneys(
+    mutationFn: (vars: JourneyRequestVars) => {
+      const hasExtendedOptions =
+        Boolean(vars.arriveBy) || Boolean(vars.page) || vars.includeBike === true;
+      return getJourneys(
         vars.origin,
         vars.destination,
         vars.walk,
         vars.signal,
         vars.turnstileToken,
         vars.departureAt,
-      ),
+        hasExtendedOptions
+          ? {
+              arriveBy: vars.arriveBy,
+              page: vars.page,
+              includeBike: vars.includeBike,
+            }
+          : undefined,
+      );
+    },
     onSuccess: (data, vars) => {
       if (requestSeqRef.current !== vars.sequence) return;
       recordRecentJourney(vars.origin, vars.destination);
@@ -218,34 +270,67 @@ export default function JourneyPanel({
     };
   }, []);
 
+  const cancelInFlightRequest = useCallback(() => {
+    if (abortRef.current) {
+      requestSeqRef.current += 1;
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+  }, []);
+
   const submitJourneys = useCallback(
-    (
-      nextOrigin: Place,
-      nextDestination: Place,
-      walk: number,
-      token?: string,
-      nextDepartureAt?: string | null,
-    ) => {
+    (params: {
+      origin: Place;
+      destination: Place;
+      walk: number;
+      token?: string;
+      timeMode: JourneyTimeMode;
+      targetTime: string | null;
+      includeBike: boolean;
+      temporalPlanning: boolean;
+      page?: JourneyPageCursor | null;
+    }) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       const sequence = ++requestSeqRef.current;
-      const normalizedDepartureAt = nextDepartureAt ?? null;
+
+      const effectiveTemporal = params.temporalPlanning;
+      const effectiveTimeMode: JourneyTimeMode =
+        !effectiveTemporal && params.timeMode === "arrive"
+          ? "depart"
+          : params.timeMode;
+      const normalizedTargetTime =
+        effectiveTimeMode === "now" ? null : (params.targetTime ?? null);
+      const effectiveIncludeBike = effectiveTemporal && params.includeBike;
+      const effectivePage = effectiveTemporal ? (params.page ?? null) : null;
 
       setLastSubmitted({
-        origin: nextOrigin,
-        destination: nextDestination,
-        walk,
-        departureAt: normalizedDepartureAt,
+        origin: params.origin,
+        destination: params.destination,
+        walk: params.walk,
+        timeMode: effectiveTimeMode,
+        targetTime: normalizedTargetTime,
+        includeBike: effectiveIncludeBike,
+        page: effectivePage,
       });
       setJourneyError(null);
 
       mutateJourneysRef.current({
-        origin: nextOrigin,
-        destination: nextDestination,
-        walk,
-        departureAt: normalizedDepartureAt ?? undefined,
-        turnstileToken: token || undefined,
+        origin: params.origin,
+        destination: params.destination,
+        walk: params.walk,
+        departureAt:
+          !effectivePage && effectiveTimeMode === "depart"
+            ? (normalizedTargetTime ?? undefined)
+            : undefined,
+        arriveBy:
+          !effectivePage && effectiveTimeMode === "arrive"
+            ? (normalizedTargetTime ?? undefined)
+            : undefined,
+        page: effectivePage ?? undefined,
+        includeBike: effectiveIncludeBike ? true : undefined,
+        turnstileToken: params.token || undefined,
         signal: controller.signal,
         sequence,
       });
@@ -257,16 +342,62 @@ export default function JourneyPanel({
     (place: Place | null) => {
       cancelAutoGeo();
       clearAutoGeoError();
+      cancelInFlightRequest();
       setAutoLocateError(null);
       onOrigin(place);
     },
-    [cancelAutoGeo, clearAutoGeoError, onOrigin],
+    [cancelAutoGeo, clearAutoGeoError, cancelInFlightRequest, onOrigin],
+  );
+
+  const handleDestinationChange = useCallback(
+    (place: Place | null) => {
+      cancelInFlightRequest();
+      onDestination(place);
+    },
+    [cancelInFlightRequest, onDestination],
   );
 
   const handleSwap = useCallback(() => {
-    handleOriginChange(destination);
+    cancelAutoGeo();
+    clearAutoGeoError();
+    cancelInFlightRequest();
+    setAutoLocateError(null);
+    onOrigin(destination);
     onDestination(origin);
-  }, [destination, handleOriginChange, onDestination, origin]);
+  }, [
+    cancelAutoGeo,
+    clearAutoGeoError,
+    cancelInFlightRequest,
+    destination,
+    onDestination,
+    onOrigin,
+    origin,
+  ]);
+
+  const handleMaxWalkChange = useCallback(
+    (walk: number) => {
+      cancelInFlightRequest();
+      setMaxWalk(walk);
+    },
+    [cancelInFlightRequest],
+  );
+
+  const handleTimeChange = useCallback(
+    (nextMode: JourneyTimeMode, nextIso: string | null) => {
+      cancelInFlightRequest();
+      setTimeMode(nextMode);
+      setTargetTime(nextMode === "now" ? null : nextIso);
+    },
+    [cancelInFlightRequest],
+  );
+
+  const handleIncludeBikeChange = useCallback(
+    (nextIncludeBike: boolean) => {
+      cancelInFlightRequest();
+      setIncludeBike(nextIncludeBike);
+    },
+    [cancelInFlightRequest],
+  );
 
   const handleTurnstileToken = useCallback((token: string) => {
     setTurnstileToken(token);
@@ -292,13 +423,16 @@ export default function JourneyPanel({
         handledAutoKeyRef.current = autoPlanKey;
         pendingTurnstilePlanRef.current = false;
         setAutoLocateError(null);
-        submitJourneys(
+        submitJourneys({
           origin,
           destination,
-          maxWalkRef.current,
-          turnstileToken || undefined,
-          departureAtRef.current,
-        );
+          walk: maxWalkRef.current,
+          token: turnstileToken || undefined,
+          timeMode: timeModeRef.current,
+          targetTime: targetTimeRef.current,
+          includeBike: includeBikeRef.current,
+          temporalPlanning: temporalPlanningRef.current,
+        });
       });
       return () => window.cancelAnimationFrame(frame);
     }
@@ -317,13 +451,16 @@ export default function JourneyPanel({
           };
           onOrigin(located);
           if (!TURNSTILE_ENABLED || turnstileTokenRef.current) {
-            submitJourneys(
-              located,
+            submitJourneys({
+              origin: located,
               destination,
-              maxWalkRef.current,
-              turnstileTokenRef.current || undefined,
-              departureAtRef.current,
-            );
+              walk: maxWalkRef.current,
+              token: turnstileTokenRef.current || undefined,
+              timeMode: timeModeRef.current,
+              targetTime: targetTimeRef.current,
+              includeBike: includeBikeRef.current,
+              temporalPlanning: temporalPlanningRef.current,
+            });
           } else {
             pendingTurnstilePlanRef.current = true;
           }
@@ -359,13 +496,16 @@ export default function JourneyPanel({
     }
     pendingTurnstilePlanRef.current = false;
     const frame = window.requestAnimationFrame(() => {
-      submitJourneys(
+      submitJourneys({
         origin,
         destination,
-        maxWalkRef.current,
-        turnstileToken,
-        departureAtRef.current,
-      );
+        walk: maxWalkRef.current,
+        token: turnstileToken,
+        timeMode: timeModeRef.current,
+        targetTime: targetTimeRef.current,
+        includeBike: includeBikeRef.current,
+        temporalPlanning: temporalPlanningRef.current,
+      });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [turnstileToken, origin, destination, submitJourneys]);
@@ -430,17 +570,6 @@ export default function JourneyPanel({
     };
   }, [isOpen]);
 
-  const now = useVisibleClock();
-  const visible = usePageVisible();
-
-  const services = useQuery({
-    queryKey: ["journey", "location-services"],
-    queryFn: ({ signal }) => getLocationServices(signal),
-    enabled: visible && isOpen,
-    staleTime: 30_000,
-    retry: false,
-  });
-
   const rawOptions = useMemo(
     () => journeyData?.options ?? [],
     [journeyData],
@@ -454,6 +583,12 @@ export default function JourneyPanel({
     [rawOptions, sort],
   );
 
+  const effectiveTimeMode: JourneyTimeMode =
+    !temporalPlanning && timeMode === "arrive" ? "depart" : timeMode;
+  const effectiveTargetTime =
+    effectiveTimeMode === "now" ? null : targetTime;
+  const effectiveIncludeBike = temporalPlanning && includeBike;
+
   const isCurrentSubmission =
     lastSubmitted !== null &&
     origin !== null &&
@@ -463,9 +598,24 @@ export default function JourneyPanel({
     lastSubmitted.destination.lat === destination.lat &&
     lastSubmitted.destination.lng === destination.lng &&
     lastSubmitted.walk === maxWalk &&
-    lastSubmitted.departureAt === departureAt;
+    lastSubmitted.timeMode === effectiveTimeMode &&
+    lastSubmitted.targetTime === effectiveTargetTime &&
+    lastSubmitted.includeBike === effectiveIncludeBike;
 
   const isLoading = journeyMutation.isPending || autoLocating;
+  const canPaginate =
+    temporalPlanning &&
+    Boolean(origin && destination) &&
+    !isLoading &&
+    (!TURNSTILE_ENABLED || Boolean(turnstileToken));
+  const earlierCursor = temporalPlanning
+    ? (journeyData?.pagination?.earlier ?? null)
+    : null;
+  const laterCursor = temporalPlanning
+    ? (journeyData?.pagination?.later ?? null)
+    : null;
+  const hasPagination = Boolean(earlierCursor || laterCursor);
+
   const addressesEnabled = Boolean(services.data?.addresses);
   const disconnected = useConnection().status !== "online";
   const usesGeoapify =
@@ -473,6 +623,21 @@ export default function JourneyPanel({
     sortedOptions.some((option) =>
       option.legs.some((leg) => leg.walkingRoute === "geoapify"),
     );
+
+  const handleRequestPage = (cursor: JourneyPageCursor | null) => {
+    if (!origin || !destination || !canPaginate) return;
+    submitJourneys({
+      origin,
+      destination,
+      walk: maxWalk,
+      token: turnstileToken || undefined,
+      timeMode: effectiveTimeMode,
+      targetTime: effectiveTargetTime,
+      includeBike: effectiveIncludeBike,
+      temporalPlanning,
+      page: cursor,
+    });
+  };
 
   return (
     <div
@@ -511,7 +676,10 @@ export default function JourneyPanel({
           origin={origin}
           destination={destination}
           maxWalk={maxWalk}
-          departureAt={departureAt}
+          temporalPlanning={temporalPlanning}
+          timeMode={effectiveTimeMode}
+          targetTime={effectiveTargetTime}
+          includeBike={effectiveIncludeBike}
           now={now}
           addressesEnabled={addressesEnabled}
           addressesExplicitlyDisabled={services.data?.addresses === false}
@@ -523,28 +691,36 @@ export default function JourneyPanel({
           turnstileResetKey={turnstileResetKey}
           turnstileError={turnstileError}
           onOriginChange={handleOriginChange}
-          onDestinationChange={onDestination}
+          onDestinationChange={handleDestinationChange}
           onSwap={handleSwap}
           onPickOrigin={() => {
             cancelAutoGeo();
             clearAutoGeoError();
+            cancelInFlightRequest();
             setAutoLocateError(null);
             onPick("origin");
           }}
-          onPickDestination={() => onPick("destination")}
-          onMaxWalkChange={setMaxWalk}
-          onDepartureAtChange={setDepartureAt}
+          onPickDestination={() => {
+            cancelInFlightRequest();
+            onPick("destination");
+          }}
+          onMaxWalkChange={handleMaxWalkChange}
+          onTimeChange={handleTimeChange}
+          onIncludeBikeChange={handleIncludeBikeChange}
           onTurnstileToken={handleTurnstileToken}
           onTurnstileError={handleTurnstileError}
           onSubmit={() => {
             if (origin && destination) {
-              submitJourneys(
+              submitJourneys({
                 origin,
                 destination,
-                maxWalk,
-                turnstileToken || undefined,
-                departureAt,
-              );
+                walk: maxWalk,
+                token: turnstileToken || undefined,
+                timeMode: effectiveTimeMode,
+                targetTime: effectiveTargetTime,
+                includeBike: effectiveIncludeBike,
+                temporalPlanning,
+              });
             }
           }}
         />
@@ -624,6 +800,46 @@ export default function JourneyPanel({
                 instantes.
               </p>
             )}
+
+            {temporalPlanning &&
+              (journeyData.arriveBy || lastSubmitted?.page) && (
+                <div
+                  className={cn(
+                    CARD_SURFACE,
+                    "mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[1.25rem] px-3 py-2 text-xs",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground/85 tabular-nums">
+                    {journeyData.arriveBy && (
+                      <span>
+                        Chegar até {localTime(journeyData.arriveBy)}
+                      </span>
+                    )}
+                    {journeyData.arriveBy && lastSubmitted?.page && (
+                      <span aria-hidden>·</span>
+                    )}
+                    {lastSubmitted?.page && (
+                      <span>
+                        {lastSubmitted.page.direction === "earlier"
+                          ? "Mostrando saídas anteriores"
+                          : "Mostrando saídas posteriores"}
+                      </span>
+                    )}
+                  </div>
+                  {lastSubmitted?.page && (
+                    <button
+                      type="button"
+                      disabled={!canPaginate}
+                      onClick={() => handleRequestPage(null)}
+                      className="glass-pill glass-interactive inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                      <span>Voltar</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
             {sortedOptions.length === 0 && (
               <div
                 className={cn(
@@ -631,8 +847,29 @@ export default function JourneyPanel({
                   "rounded-[1.25rem] p-4 text-sm leading-relaxed text-foreground",
                 )}
               >
-                Nenhuma opção encontrada com esse limite de caminhada. Tente
-                aumentar a caminhada máxima acima ou escolher outra parada.
+                {temporalPlanning && lastSubmitted?.page ? (
+                  <>
+                    <p>
+                      {lastSubmitted.page.direction === "earlier"
+                        ? "Não há saídas anteriores disponíveis para este trajeto."
+                        : "Não há saídas posteriores disponíveis nesta janela."}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={!canPaginate}
+                      onClick={() => handleRequestPage(null)}
+                      className="glass-interactive mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/20 bg-background/75 px-3.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                      <span>Voltar ao horário escolhido</span>
+                    </button>
+                  </>
+                ) : (
+                  <p>
+                    Nenhuma opção encontrada com esse limite de caminhada. Tente
+                    aumentar a caminhada máxima acima ou escolher outra parada.
+                  </p>
+                )}
               </div>
             )}
 
@@ -678,6 +915,39 @@ export default function JourneyPanel({
                 />
               ))}
             </ol>
+
+            {temporalPlanning && hasPagination && (
+              <div
+                className="mt-3 grid grid-cols-2 gap-2"
+                role="group"
+                aria-label="Outras faixas de saída"
+              >
+                <button
+                  type="button"
+                  disabled={!earlierCursor || !canPaginate}
+                  onClick={() => handleRequestPage(earlierCursor)}
+                  className={cn(
+                    CARD_SURFACE,
+                    "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-foreground hover:bg-card/85 disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  )}
+                >
+                  <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden />
+                  <span>Saídas anteriores</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!laterCursor || !canPaginate}
+                  onClick={() => handleRequestPage(laterCursor)}
+                  className={cn(
+                    CARD_SURFACE,
+                    "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-foreground hover:bg-card/85 disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  )}
+                >
+                  <span>Saídas posteriores</span>
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                </button>
+              </div>
+            )}
 
             {journeyData.notices.length > 0 && (
               <div className="mt-3 space-y-1.5 text-xs leading-relaxed text-foreground/80">
