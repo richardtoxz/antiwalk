@@ -122,7 +122,9 @@ export default function LineTimetable({
                 </p>
               )}
               <p className="mt-2 text-xs text-foreground/75">
-                Horários programados. Podem mudar em feriados.
+                {shown.data?.holiday
+                  ? "Feriado: os ônibus seguem a tabela de domingo."
+                  : "Horários programados. Podem mudar em feriados."}
                 {shown.data?.unconfirmed && " Parte das viagens tem calendário especial e não aparece aqui."}
               </p>
             </div>

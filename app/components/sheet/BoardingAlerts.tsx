@@ -131,7 +131,7 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
                 onChange={(event) => setRepeat(event.target.checked)}
                 className="h-4 w-4 accent-foreground"
               />
-              Repetir de segunda a sexta
+              Repetir de segunda a sexta, menos feriados
             </label>
           )}
           <div className="flex flex-wrap gap-1.5">

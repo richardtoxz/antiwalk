@@ -135,7 +135,7 @@ A resposta de `POST /journeys` retorna:
 | GET | `/push/public-key` | Descoberta de Web Push (`cache: "no-store"`): retorna `{ enabled, publicKey }` (chave VAPID P-256 em base64url) sem solicitar permissão ao navegador |
 | POST | `/rides/:token/push-subscription` | Registra a inscrição Web Push (`{ subscription: { endpoint, keys: { auth, p256dh } } }`) para alertas de desembarque da viagem (`Authorization: Bearer <ownerToken>`) |
 | DELETE | `/rides/:token/push-subscription` | Cancela o alerta Web Push da viagem (`Authorization: Bearer <ownerToken>`) sem desinscrever o navegador de outros alertas |
-| POST | `/boarding-alerts` | Cria alerta único de embarque em uma parada (`{ routeId, stopId, thresholdMinutes, subscription }`, com antecedência de 1 a 60 minutos, + `"cf-turnstile-response"` opcional) e retorna `{ id, ownerToken, expiresAt }`. Com `tripId` e `expectedAt` avisa a hora de sair para o ônibus de uma viagem planejada; com `repeat: true`, de segunda a sexta |
+| POST | `/boarding-alerts` | Cria alerta único de embarque em uma parada (`{ routeId, stopId, thresholdMinutes, subscription }`, com antecedência de 1 a 60 minutos, + `"cf-turnstile-response"` opcional) e retorna `{ id, ownerToken, expiresAt }`. Com `tripId` e `expectedAt` avisa a hora de sair para o ônibus de uma viagem planejada; com `repeat: true`, de segunda a sexta, menos feriados |
 | DELETE | `/boarding-alerts/:id` | Cancela um alerta de embarque pendente (`Authorization: Bearer <ownerToken>`) |
 
 O corpo de `POST /rides` é `{ routeId, tripId, vehicleId, alightStopId }` — incluindo `"cf-turnstile-response": "<token>"` quando o Cloudflare Turnstile estiver ativo.

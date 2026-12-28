@@ -9,6 +9,8 @@ export interface LineTimetable {
   directions: { directionId: number; stopName: string | null; departures: string[] }[];
   /** Some trips were left out: their calendar has exceptions the server cannot read. */
   unconfirmed: boolean;
+  /** A holiday on which the buses follow the Sunday timetable. */
+  holiday?: boolean;
 }
 
 export function getLineTimetable(
