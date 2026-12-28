@@ -1,6 +1,7 @@
 import {
   METRO_STATIONS_MAP,
   getPreviousStationCode,
+  type MetroStationCatalog,
 } from "./metro-catalog.ts";
 
 export interface RawTrainArrival {
@@ -23,6 +24,30 @@ export interface ActiveTrainPosition {
   minutesToArrival: number;
   lat: number;
   lng: number;
+}
+
+const LINES: Record<string, string> = { C: "Ceilândia", S: "Samambaia" };
+
+/**
+ * The line and destination of a train. servico is where it goes now: C, S or R, back to Central.
+ * direcao is where it goes after that, or x while the operator does not say.
+ */
+function trainRoute(
+  station: MetroStationCatalog,
+  platform: string,
+  direction: string,
+  servico: unknown,
+  direcao: unknown
+) {
+  const toCentral = direction === "Sentido Central";
+  let linha: string = station.code === "CLA" && platform === "4" ? "Samambaia" : station.linha;
+  if (linha === "Comum") {
+    linha = LINES[String(servico).trim()] ?? (toCentral ? "Ceilândia" : LINES[String(direcao).trim()]) ?? "Comum";
+  }
+  return {
+    linha,
+    destino_final: toCentral ? "Central" : linha === "Comum" ? "Terminais" : `Terminal ${linha}`,
+  };
 }
 
 export function normalizeMetroRealtime(payload: unknown): RawTrainArrival[] {
@@ -62,26 +87,11 @@ export function normalizeMetroRealtime(payload: unknown): RawTrainArrival[] {
       const parsedMinutes = Number(trimmedMinutes);
       if (!Number.isFinite(parsedMinutes) || parsedMinutes < 0) continue;
 
-      const normalizedService = service?.trim();
-      const normalizedDestination = destination?.trim();
-      const line =
-        direction === "Sentido Central"
-          ? normalizedService === "S"
-            ? "Samambaia"
-            : "Ceilândia"
-          : station.linha === "Comum"
-            ? normalizedDestination === "C"
-              ? "Ceilândia"
-              : "Samambaia"
-            : station.linha;
-
       arrivals.push({
         id_trem: trimmedId,
         chegada_em_minutos: parsedMinutes,
-        linha: line,
         sentido: direction,
-        destino_final:
-          direction === "Sentido Central" ? "Central" : `Terminal ${line}`,
+        ...trainRoute(station, platformKey, direction, service, destination),
         station: station.code,
         platform: platformKey,
         ...(fetchedAt !== undefined ? { fetchedAt } : {}),
@@ -109,27 +119,6 @@ function normalizePlatformKey(raw: unknown): string | null {
   return trimmed.startsWith("platform_")
     ? trimmed.slice("platform_".length).trim() || null
     : trimmed;
-}
-
-function resolveHttpTrainLine(
-  rawLine: unknown,
-  stationLine: "Ceilândia" | "Samambaia" | "Comum",
-  direction: string,
-  rawMeta?: { servico?: unknown; direcao?: unknown }
-): string {
-  if (typeof rawLine === "string" && rawLine.trim()) {
-    return rawLine.trim();
-  }
-  const servico = typeof rawMeta?.servico === "string" ? rawMeta.servico.trim() : "";
-  const direcao = typeof rawMeta?.direcao === "string" ? rawMeta.direcao.trim() : "";
-  if (direction === "Sentido Central") {
-    if (servico === "S") return "Samambaia";
-    if (servico === "C") return "Ceilândia";
-  }
-  if (stationLine === "Comum") {
-    return direcao === "C" ? "Ceilândia" : direcao === "S" ? "Samambaia" : "Ceilândia";
-  }
-  return stationLine;
 }
 
 /**
@@ -245,19 +234,14 @@ export function normalizeAllMetroTrainsHttp(
               ? record.info.sentido.trim()
               : defaultDirection;
 
-        const linha = resolveHttpTrainLine(
-          train.linha,
-          station.linha,
-          sentido,
-          train.raw
-        );
+        const route = trainRoute(station, platformKey, sentido, train.raw?.servico, train.raw?.direcao);
+        const linha =
+          typeof train.linha === "string" && train.linha.trim() ? train.linha.trim() : route.linha;
 
         const destinoFinal =
           typeof train.destino_final === "string" && train.destino_final.trim()
             ? train.destino_final.trim()
-            : sentido.toLowerCase().includes("central")
-              ? "Central"
-              : `Terminal ${linha}`;
+            : route.destino_final;
 
         arrivals.push({
           id_trem: rawId,

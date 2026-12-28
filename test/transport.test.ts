@@ -60,6 +60,19 @@ test("um sentido sem detalhes aparece, mas não fica guardado por dias", () => {
   assert.equal(isUsableRouteDetails({ ...route, directions: [{ tripDetails: null }] }), false);
 });
 
+test("o trem do metrô mostra para onde vai agora, não a viagem seguinte", () => {
+  const route = (station: string, platform: string, service: string, next: string) => {
+    const [train] = normalizeMetroRealtime([{ station, platform, lista: `3,${service},27,,,${next}` }]);
+    return [train.linha, train.destino_final];
+  };
+  assert.deepEqual(route("GAL", "1", "C", "x"), ["Ceilândia", "Terminal Ceilândia"]);
+  assert.deepEqual(route("CTL", "1", "R", "S"), ["Samambaia", "Terminal Samambaia"], "ainda voltando para a Central");
+  assert.deepEqual(route("CTL", "1", "R", "x"), ["Comum", "Terminais"], "o operador ainda não disse para onde vai");
+  assert.deepEqual(route("CLA", "2", "R", "S"), ["Ceilândia", "Central"]);
+  assert.deepEqual(route("CLA", "4", "R", "C"), ["Samambaia", "Central"]);
+  assert.deepEqual(route("SAM", "4", "R", "C"), ["Samambaia", "Central"]);
+});
+
 test("mensagens reais de plataformas do metrô são normalizadas antes de desenhar trens", () => {
   const raw = [
     {

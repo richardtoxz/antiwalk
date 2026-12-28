@@ -22,7 +22,7 @@ export type AllMetroTrainsResponse = Record<
 const ONE_DAY = 24 * 60 * 60 * 1000;
 
 export async function getMetroStations(): Promise<MetroStationsResponse> {
-  return getOrSetCache("metro:stations:v2", 7 * ONE_DAY, async () =>
+  return getOrSetCache("metro:stations:v3", 7 * ONE_DAY, async () =>
     fetchJson<MetroStationsResponse>("/api/metro/estacoes")
   );
 }

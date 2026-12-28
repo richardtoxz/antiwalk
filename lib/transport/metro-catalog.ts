@@ -30,7 +30,7 @@ export const METRO_STATIONS: MetroStationCatalog[] = [
       "Bike Compartilhada",
       "Lojas Comerciais",
     ],
-    platforms: { "1": "Sentido Terminais", "2": "Sentido Terminais" },
+    platforms: { "1": "Sentido Terminais", "2": "Sentido Central" },
     linha: "Comum",
   },
   {
@@ -305,7 +305,12 @@ export const METRO_STATIONS: MetroStationCatalog[] = [
       "Painel de Horários",
       "Lojas Comerciais",
     ],
-    platforms: { "1": "Sentido Central", "2": "Sentido Terminais", "3": "Sentido Terminais" },
+    platforms: {
+      "1": "Sentido Terminal Ceilândia",
+      "2": "Sentido Central",
+      "3": "Sentido Terminal Samambaia",
+      "4": "Sentido Central",
+    },
     linha: "Comum",
   },
   {
