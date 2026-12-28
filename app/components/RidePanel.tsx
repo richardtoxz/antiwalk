@@ -325,8 +325,8 @@ function StartRideCard({
           aria-hidden
         />
         <span>
-          Mostra apenas o GPS do ônibus — sua localização pessoal nunca é
-          enviada
+          Quem abrir o link vê o ônibus e a parada onde você vai descer. Sua
+          localização não é enviada.
         </span>
       </div>
     </section>
