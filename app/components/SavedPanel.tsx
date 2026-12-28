@@ -135,18 +135,16 @@ function SelectionIcon({ type }: { type: SearchSelection["type"] }) {
 
 function SavedPlaceEditor({
   slot,
-  initialName,
   onSave,
   onPickOnMap,
   onCancel,
 }: {
   slot: SavedPlaceSlot;
-  initialName: string;
   onSave: (place: Place) => void;
   onPickOnMap?: () => void;
   onCancel: () => void;
 }) {
-  const [query, setQuery] = useState(initialName);
+  const [query, setQuery] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
@@ -332,13 +330,13 @@ export default function SavedPanel({
     const label = SLOT_META[slot].label;
     setEditingSlot(null);
     if (!result.updated) {
-      announceStatus(`Não foi possível salvar ${label}`);
+      announceStatus(`Não foi possível salvar o atalho ${label}`);
       return;
     }
     announceStatus(
       result.persisted
-        ? `${label} salva nos atalhos`
-        : `${label} salva apenas nesta sessão (armazenamento indisponível)`,
+        ? `Atalho ${label} salvo`
+        : `Atalho ${label} salvo apenas nesta sessão (armazenamento indisponível)`,
     );
   };
 
@@ -346,7 +344,7 @@ export default function SavedPanel({
     const persisted = clearSavedPlace(slot);
     const label = SLOT_META[slot].label;
     if (editingSlot === slot) setEditingSlot(null);
-    announceStatus(persisted ? `${label} removida` : `${label} removida apenas nesta sessão`);
+    announceStatus(`Atalho ${label} removido${persisted ? "" : " apenas nesta sessão"}`);
   };
 
   const handleRemoveFavorite = (item: SearchSelection) => {
@@ -475,7 +473,6 @@ export default function SavedPanel({
           <SavedPlaceEditor
             key={editingSlot}
             slot={editingSlot}
-            initialName={savedPlaces[editingSlot]?.name ?? ""}
             onSave={(place) => handleSavePlace(editingSlot, place)}
             onPickOnMap={
               onPickSavedPlace
