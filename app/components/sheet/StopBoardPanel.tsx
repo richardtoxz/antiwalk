@@ -19,8 +19,10 @@ import {
   evaluateCatchability,
   getStopBoardArrivals,
   getStopInfrastructure,
+  minutesUntil,
   stopBoardQueryKey,
   stopInfrastructureLabel,
+  upcomingArrivals,
   walkingMinutesFromMeters,
   type CatchabilityResult,
 } from "@/lib/transport/stop-board";
@@ -139,29 +141,10 @@ export default function StopBoardPanel({
         ? Date.parse(query.data.calculatedAt) || 0
         : 0;
 
-  const arrivals = useMemo(() => {
-    const raw = query.data?.arrivals ?? [];
-    return raw
-      .filter((arrival) => {
-        if (referenceNow <= 0) return true;
-        const arrivalTs = Date.parse(arrival.arrivalAt);
-        const notPast = Number.isFinite(arrivalTs) && arrivalTs >= referenceNow - 30_000;
-        const freshRealtime =
-          arrival.source === "scheduled" ||
-          (Boolean(arrival.observedAt) &&
-            Number.isFinite(Date.parse(arrival.observedAt!)) &&
-            referenceNow - Date.parse(arrival.observedAt!) <= 120_000);
-        return notPast && freshRealtime;
-      })
-      .sort((a, b) => {
-        const tsA = Date.parse(a.arrivalAt);
-        const tsB = Date.parse(b.arrivalAt);
-        if (Number.isFinite(tsA) && Number.isFinite(tsB) && tsA !== tsB) {
-          return tsA - tsB;
-        }
-        return a.minutes - b.minutes;
-      });
-  }, [query.data, referenceNow]);
+  const arrivals = useMemo(
+    () => upcomingArrivals(query.data?.arrivals ?? [], referenceNow),
+    [query.data, referenceNow],
+  );
 
   const availableLines = useMemo(
     () => [...new Set(arrivals.map((a) => a.line.trim()).filter(Boolean))],
@@ -192,15 +175,12 @@ export default function StopBoardPanel({
   // Run bunching detection when viewing a single line (explicitly filtered or sole line at this stop).
   const filteredHeadway = useMemo(() => {
     if (onlyAccessible || (!activeLineFilter && availableLines.length !== 1)) return null;
-    const normalized = filteredArrivals.map((arrival) => {
-      const arrivalTs = Date.parse(arrival.arrivalAt);
-      const minutes =
-        referenceNow > 0 && Number.isFinite(arrivalTs)
-          ? Math.ceil((arrivalTs - referenceNow) / 60_000)
-          : arrival.minutes;
-      return { minutes, arrivalAt: arrival.arrivalAt };
-    });
-    return analyzeArrivalsHeadway(normalized);
+    return analyzeArrivalsHeadway(
+      filteredArrivals.map((arrival) => ({
+        minutes: minutesUntil(arrival, referenceNow),
+        arrivalAt: arrival.arrivalAt,
+      })),
+    );
   }, [onlyAccessible, activeLineFilter, availableLines.length, filteredArrivals, referenceNow]);
 
   const isFavorite = favoriteStops.some((item) => item.stopId === stop.stopId);
@@ -422,11 +402,7 @@ export default function StopBoardPanel({
             <ul className="space-y-2" aria-label="Próximas chegadas">
               {filteredArrivals.map((arrival, index) => {
                 const live = arrival.source === "realtime";
-                const arrivalTs = Date.parse(arrival.arrivalAt);
-                const minutes =
-                  referenceNow > 0 && Number.isFinite(arrivalTs)
-                    ? Math.ceil((arrivalTs - referenceNow) / 60_000)
-                    : arrival.minutes;
+                const minutes = minutesUntil(arrival, referenceNow);
                 const countdown = minutes <= 0 ? "Agora" : `em ${minutes} min`;
                 const catchability = evaluateCatchability(minutes, walkMinutes);
                 const access = wheelchairLabel(arrival.wheelchairAccessible);

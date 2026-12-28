@@ -37,6 +37,8 @@ import {
 import { recentsStore } from "@/lib/navigation/selection-store";
 import { getPlaces, placeKindLabel, type Place } from "@/lib/transport/journeys";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
+import { getStopBoardArrivals, nextDeparturesLabel, stopBoardQueryKey } from "@/lib/transport/stop-board";
+import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import type { SearchSelection } from "@/lib/transport/types";
 import { useTransientStatus } from "./sheet/useTransientStatus";
 
@@ -63,6 +65,31 @@ const SLOT_META: Record<SavedPlaceSlot, { label: string; emptyHint: string; Icon
     Icon: Briefcase,
   },
 };
+
+// shortcut: one request per stop each minute, so only the first ones show times. A batch endpoint lifts the limit.
+const LIVE_SAVED_STOPS = 5;
+
+/** The next departures of a saved stop, or its lines while they are not known. */
+function SavedStopSubtitle({ stop, live }: { stop: FavoriteStop; live: boolean }) {
+  const now = useVisibleClock();
+  const visible = usePageVisible();
+  const query = useQuery({
+    queryKey: stopBoardQueryKey(stop.stopId),
+    queryFn: ({ signal }) => getStopBoardArrivals(stop.stopId, signal),
+    enabled: live && visible,
+    staleTime: 30_000,
+    refetchInterval: visible ? 60_000 : false,
+    retry: false,
+  });
+  const preview = stop.lines.slice(0, 4);
+  const extra = stop.lines.length - preview.length;
+  const label =
+    nextDeparturesLabel(query.data?.arrivals ?? [], now) ||
+    (preview.length > 0
+      ? `${preview.join(" · ")}${extra > 0 ? ` +${extra}` : ""}`
+      : "Ver painel de chegadas");
+  return <span className="block truncate text-xs tabular-nums text-foreground/75">{label}</span>;
+}
 
 function SelectionIcon({ type }: { type: SearchSelection["type"] }) {
   return (
@@ -444,41 +471,33 @@ export default function SavedPanel({
           </div>
         ) : (
           <ul className="glass-card divide-y divide-border/60 overflow-hidden rounded-[1.25rem]">
-            {favoriteStops.map((stop) => {
-              const previewLines = stop.lines.slice(0, 4);
-              const extraLines = stop.lines.length - previewLines.length;
-              const subtitle =
-                previewLines.length > 0
-                  ? `${previewLines.join(" · ")}${extraLines > 0 ? ` +${extraLines}` : ""}`
-                  : "Ver painel de chegadas";
-              return (
-                <li key={stop.stopId} className="flex items-center gap-1 pr-1.5">
-                  <button
-                    type="button"
-                    disabled={!onOpenStopBoard}
-                    onClick={() => onOpenStopBoard?.(stop)}
-                    className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] disabled:cursor-default dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cta/20 text-foreground">
-                      <MapPin className="h-4 w-4" aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-foreground">{stop.name}</span>
-                      <span className="block truncate text-xs tabular-nums text-foreground/75">{subtitle}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveFavoriteStop(stop)}
-                    aria-label={`Remover ${stop.name} de Meus Pontos`}
-                    title="Remover de Meus Pontos"
-                    className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/70 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden />
-                  </button>
-                </li>
-              );
-            })}
+            {favoriteStops.map((stop, index) => (
+              <li key={stop.stopId} className="flex items-center gap-1 pr-1.5">
+                <button
+                  type="button"
+                  disabled={!onOpenStopBoard}
+                  onClick={() => onOpenStopBoard?.(stop)}
+                  className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.04] active:bg-foreground/[0.07] disabled:cursor-default dark:hover:bg-white/[0.05] dark:active:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cta/20 text-foreground">
+                    <MapPin className="h-4 w-4" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-foreground">{stop.name}</span>
+                    <SavedStopSubtitle stop={stop} live={index < LIVE_SAVED_STOPS} />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveFavoriteStop(stop)}
+                  aria-label={`Remover ${stop.name} de Meus Pontos`}
+                  title="Remover de Meus Pontos"
+                  className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/70 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden />
+                </button>
+              </li>
+            ))}
           </ul>
         )}
       </section>

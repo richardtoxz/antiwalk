@@ -42,6 +42,37 @@ export function getStopBoardArrivals(
   });
 }
 
+/** Minutes until an arrival by this device's clock, or as the server counted before the clock is known. */
+export function minutesUntil(arrival: Arrival, now: number): number {
+  const at = Date.parse(arrival.arrivalAt);
+  return now > 0 && Number.isFinite(at) ? Math.ceil((at - now) / 60_000) : arrival.minutes;
+}
+
+/** Arrivals still to come, soonest first, without the live ones whose GPS got old. */
+export function upcomingArrivals(arrivals: readonly Arrival[], now: number): Arrival[] {
+  return arrivals
+    .filter((arrival) => {
+      if (now <= 0) return true;
+      const observedAt = Date.parse(arrival.observedAt ?? "");
+      return (
+        Date.parse(arrival.arrivalAt) >= now - 30_000 &&
+        (arrival.source === "scheduled" || now - observedAt <= 120_000)
+      );
+    })
+    .sort((a, b) => Date.parse(a.arrivalAt) - Date.parse(b.arrivalAt) || a.minutes - b.minutes);
+}
+
+/** The next departures in one line of text, like "0.110 em 4 min · 0.147 em 12 min". */
+export function nextDeparturesLabel(arrivals: readonly Arrival[], now: number, limit = 3): string {
+  return upcomingArrivals(arrivals, now)
+    .slice(0, limit)
+    .map((arrival) => {
+      const minutes = minutesUntil(arrival, now);
+      return `${arrival.line} ${minutes <= 0 ? "agora" : `em ${minutes} min`}`;
+    })
+    .join(" · ");
+}
+
 /** Walking time in minutes at ~80 m/min urban walking speed, or null for invalid input. */
 export function walkingMinutesFromMeters(
   distanceMeters: number | null | undefined,

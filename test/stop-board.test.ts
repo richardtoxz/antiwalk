@@ -6,6 +6,7 @@ import {
   analyzeLineHeadway,
   evaluateCatchability,
   getStopBoardArrivals,
+  nextDeparturesLabel,
   projectVehiclesOntoStops,
   stopsAwayFrom,
   walkingMinutesFromMeters,
@@ -21,6 +22,19 @@ import {
   subscribeFavoriteStops,
   toggleFavoriteStop,
 } from "../lib/navigation/favorite-stops.ts";
+
+test("nextDeparturesLabel lists the soonest arrivals and drops past ones and old GPS", () => {
+  const now = Date.parse("2026-12-28T11:00:00Z");
+  const arrival = (line: string, seconds: number, observedAgo?: number) => ({
+    line, routeId: 1, tripId: 2, headsign: "", minutes: 99,
+    source: observedAgo === undefined ? ("scheduled" as const) : ("realtime" as const),
+    arrivalAt: new Date(now + seconds * 1000).toISOString(),
+    observedAt: observedAgo === undefined ? undefined : new Date(now - observedAgo * 1000).toISOString(),
+  });
+  const arrivals = [arrival("C", 720), arrival("old", -60), arrival("lost", 120, 121), arrival("A", -10, 30), arrival("B", 181), arrival("D", 900)];
+  assert.equal(nextDeparturesLabel(arrivals, now), "A agora · B em 4 min · C em 12 min");
+  assert.equal(nextDeparturesLabel([], now), "");
+});
 
 function installMockBrowserStorage({ throwOnSet = false, throwOnGet = false } = {}) {
   const backing = new Map<string, string>();
