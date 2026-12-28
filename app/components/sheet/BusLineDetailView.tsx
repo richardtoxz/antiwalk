@@ -148,6 +148,7 @@ export default function BusLineDetailView({
   );
   const { message: actionStatus, announce: announceStatus } = useTransientStatus();
   const [expandedStopsKey, setExpandedStopsKey] = useState<string | null>(null);
+  const [tappedStopIndex, setTappedStopIndex] = useState<number | null>(null);
 
   const stopListKey = `${focusedLine}:${currentDirectionId}`;
   const showAllStops = expandedStopsKey === stopListKey;
@@ -158,13 +159,13 @@ export default function BusLineDetailView({
     if (selectedStopId == null) return;
     const frame = requestAnimationFrame(() => {
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      document.querySelector(`[data-stop-id="${selectedStopId}"]`)?.scrollIntoView({
+      document.querySelector('[data-stop-id] > [aria-expanded="true"]')?.parentElement?.scrollIntoView({
         block: "nearest",
         behavior: reduced ? "auto" : "smooth",
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [selectedStopId]);
+  }, [selectedStopId, tappedStopIndex]);
 
   const currentDirection = currentRouteData?.directions.find((d) => d.directionId === currentDirectionId);
   const routeStops = useMemo(
@@ -207,10 +208,13 @@ export default function BusLineDetailView({
 
   const headway = useMemo(() => analyzeLineHeadway(projectedVehicles), [projectedVehicles]);
 
-  const selectedStopIndex = useMemo(
-    () => (selectedStopId !== null ? routeStops.findIndex((s) => s.stopId === selectedStopId) : -1),
-    [routeStops, selectedStopId],
-  );
+  // Many lines pass the same stop twice: open only one of its rows, the one that was tapped.
+  const selectedStopIndex =
+    selectedStopId === null
+      ? -1
+      : tappedStopIndex !== null && routeStops[tappedStopIndex]?.stopId === selectedStopId
+        ? tappedStopIndex
+        : routeStops.findIndex((s) => s.stopId === selectedStopId);
 
   const freshCount = focusedBusVehicles.filter((v) => positionQuality(v, now) === "fresh").length;
   const computedQuality = (() => {
@@ -229,7 +233,7 @@ export default function BusLineDetailView({
 
   const hasHiddenStops =
     !showAllStops &&
-    routeStops.some((stop, index) => index > 0 && index < routeStops.length - 1 && stop.stopId !== selectedStopId);
+    routeStops.some((_, index) => index > 0 && index < routeStops.length - 1 && index !== selectedStopIndex);
 
   const handleToggleFavorite = () => {
     if (!onToggleFavorite) return;
@@ -284,7 +288,8 @@ export default function BusLineDetailView({
 
   const renderVehicleMarker = (vehicle: ProjectedVehicle, index: number) => {
     const nextStop = vehicle.nextStopIndex === null ? null : routeStops[vehicle.nextStopIndex];
-    const away = selectedStopIndex >= 0 ? stopsAwayFrom(vehicle, selectedStopIndex) : undefined;
+    const away =
+      selectedStopId !== null && selectedStopIndex >= 0 ? stopsAwayFrom(vehicle, routeStops, selectedStopId) : undefined;
     const isFresh = vehicle.quality === "fresh";
     const crowding = crowdingLabel(vehicle.crowding, now);
     const statusBadge =
@@ -567,7 +572,6 @@ export default function BusLineDetailView({
               {(vehiclesByAfterStop.get(-1) ?? []).map(renderVehicleMarker)}
               {routeStops.map((stop, index) => {
                 const isEdge = index === 0 || index === routeStops.length - 1;
-                // A circular line lists its first stop again at the end: open only one of them.
                 const isSelected = index === selectedStopIndex;
                 const isStopFavorite = favoriteStops.some((item) => item.stopId === stop.stopId);
 
@@ -575,7 +579,7 @@ export default function BusLineDetailView({
                   const previousShown = index - 1 === 0 || index - 1 === selectedStopIndex;
                   if (!previousShown) return null;
                   let hidden = 0;
-                  for (let i = index; i < routeStops.length - 1 && routeStops[i].stopId !== selectedStopId; i++) {
+                  for (let i = index; i < routeStops.length - 1 && i !== selectedStopIndex; i++) {
                     hidden++;
                   }
                   const gapEnd = index + hidden - 1;
@@ -612,7 +616,7 @@ export default function BusLineDetailView({
                   index === routeStops.length - 1 ||
                   showAllStops ||
                   index + 1 === routeStops.length - 1 ||
-                  routeStops[index + 1]?.stopId === selectedStopId;
+                  index + 1 === selectedStopIndex;
                 const vehiclesAfterThisStop = nextStopIsVisible
                   ? (vehiclesByAfterStop.get(index) ?? [])
                   : [];
@@ -630,7 +634,10 @@ export default function BusLineDetailView({
                       />
                       <button
                         type="button"
-                        onClick={() => onSelectStop(isSelected ? null : stop.stopId)}
+                        onClick={() => {
+                          setTappedStopIndex(index);
+                          onSelectStop(isSelected ? null : stop.stopId);
+                        }}
                         aria-expanded={isSelected}
                         className={cn(
                           "flex min-h-12 w-full items-center gap-2 text-left text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

@@ -277,25 +277,17 @@ export function projectVehiclesOntoStops(
 }
 
 /**
- * Returns how many stops away the bus is from `selectedStopIndex`:
- * - `0` when the bus is arriving directly at `selectedStopIndex`
- * - `N > 0` when `N` stops remain before `selectedStopIndex`
- * - `null` when the bus has already passed `selectedStopIndex` (or index is invalid)
+ * How many stops the bus still has before the next time it reaches `stopId`: `0` when that is its next stop,
+ * `null` when it already passed. Many lines pass the same stop twice.
  */
 export function stopsAwayFrom(
-  vehicleProjection: Pick<ProjectedVehicle, "afterStopIndex" | "nextStopIndex">,
-  selectedStopIndex: number,
+  { nextStopIndex }: Pick<ProjectedVehicle, "nextStopIndex">,
+  stops: readonly Pick<BusStop, "stopId">[],
+  stopId: number,
 ): number | null {
-  if (!Number.isInteger(selectedStopIndex) || selectedStopIndex < 0) {
-    return null;
-  }
-  if (vehicleProjection.nextStopIndex === null) {
-    return null;
-  }
-  if (selectedStopIndex < vehicleProjection.nextStopIndex) {
-    return null;
-  }
-  return selectedStopIndex - vehicleProjection.nextStopIndex;
+  if (nextStopIndex === null) return null;
+  const pass = stops.findIndex((stop, index) => index >= nextStopIndex && stop.stopId === stopId);
+  return pass < 0 ? null : pass - nextStopIndex;
 }
 
 export interface HeadwayAnalysis {

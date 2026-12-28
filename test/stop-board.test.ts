@@ -230,16 +230,17 @@ test("projectVehiclesOntoStops and stopsAwayFrom map before-first, between, afte
   assert.equal(pastEnd.nextStopIndex, null);
   assert.equal(pastEnd.distanceToNextStopMeters, 0);
 
-  // Selected stop index = 2 (Rodoviária)
-  assert.equal(stopsAwayFrom(beforeFirst, 2), 2);
-  assert.equal(stopsAwayFrom(beforeFirst, 0), 0);
-  assert.equal(stopsAwayFrom(between01, 1), 0);
-  assert.equal(stopsAwayFrom(between01, 2), 1);
-  assert.equal(stopsAwayFrom(between01, 3), 2);
-  assert.equal(stopsAwayFrom(afterSelected, 2), null);
-  assert.equal(stopsAwayFrom(afterSelected, 3), 0);
-  assert.equal(stopsAwayFrom(pastEnd, 3), null);
-  assert.equal(stopsAwayFrom(beforeFirst, -1), null);
+  assert.equal(stopsAwayFrom(beforeFirst, CORRIDOR_STOPS, 103), 2);
+  assert.equal(stopsAwayFrom(beforeFirst, CORRIDOR_STOPS, 101), 0);
+  assert.equal(stopsAwayFrom(between01, CORRIDOR_STOPS, 102), 0);
+  assert.equal(stopsAwayFrom(between01, CORRIDOR_STOPS, 103), 1);
+  assert.equal(stopsAwayFrom(between01, CORRIDOR_STOPS, 104), 2);
+  assert.equal(stopsAwayFrom(afterSelected, CORRIDOR_STOPS, 103), null);
+  assert.equal(stopsAwayFrom(afterSelected, CORRIDOR_STOPS, 104), 0);
+  assert.equal(stopsAwayFrom(pastEnd, CORRIDOR_STOPS, 104), null);
+  assert.equal(stopsAwayFrom(beforeFirst, CORRIDOR_STOPS, 999), null);
+  // The line comes back to the Rodoviária after the Asa Sul: a bus that left it once is still coming.
+  assert.equal(stopsAwayFrom(afterSelected, [...CORRIDOR_STOPS, CORRIDOR_STOPS[2]], 103), 1);
 });
 
 test("projectVehiclesOntoStops preserves forward stop order on a circular loop route", () => {
@@ -267,7 +268,7 @@ test("projectVehiclesOntoStops preserves forward stop order on a circular loop r
   assert.equal(projected.length, 1);
   assert.equal(projected[0].afterStopIndex, 1);
   assert.equal(projected[0].nextStopIndex, 2);
-  assert.equal(stopsAwayFrom(projected[0], 2), 0);
+  assert.equal(stopsAwayFrom(projected[0], stops, terminal.stopId), 0);
 
   // The first stop is nearer the end of the drawn line, and buses leave and arrive by the same street.
   const near = [{ ...terminal, lat: -15.8, lng: -47.7999 }, stops[1], terminal];
