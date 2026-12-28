@@ -6,7 +6,13 @@ Rastreador e informador de horários de ônibus e metrô de Brasília (DF). Most
 
 - **Mapa ao vivo**: ônibus e trens do metrô posicionados no mapa, com a idade de cada posição de GPS.
 - **Próximas chegadas**: previsões por parada ou estação, separando horários programados de previsões com GPS recente.
-- **Planejamento de viagem**: compara opções por duração, caminhada e baldeações, com até duas trocas, combinando ônibus, metrô e trechos a pé.
+- **Quadro de horários**: todas as saídas de uma linha no dia, do ponto inicial ou na parada escolhida, com a última do dia.
+- **Planejamento de viagem**: sair agora, sair às ou chegar até um horário. Compara opções por duração, caminhada e baldeações, com até duas trocas, combinando ônibus, metrô, Bike Brasília e trechos a pé, com a tarifa do Cartão Mobilidade.
+- **Guia da viagem**: a rota escolhida diz o que fazer agora e qual é o próximo passo, acompanha o GPS dos ônibus e avisa quando um atraso faz perder a conexão.
+- **Avisos no celular**: notificação quando o ônibus está chegando à parada e quando a parada de descida se aproxima.
+- **Sinais da rede**: alertas de operação, atraso costumeiro da linha, lotação informada por passageiros, ônibus acessíveis, abrigos das paradas e entradas das estações.
+- **Mapa da mobilidade**: camadas com Bike Brasília, ciclovias, terminais, pontos de recarga e outros locais.
+- **Salvos**: casa, trabalho, linhas e pontos, estes com as próximas saídas.
 - **Viagem compartilhada**: quem está num ônibus toca nele no mapa, escolhe onde vai descer e envia um link. Quem recebe vê o ônibus andando no mapa e a previsão de chegada, sem instalar nada. O link para quando a viagem termina.
 - **Busca**: linhas, paradas, estações e endereços.
 - **PWA**: pode ser instalado no celular e mantém a interface e os itinerários recentes disponíveis sem conexão.
@@ -20,9 +26,10 @@ O Antiwalk é a interface. Os dados vêm de uma API própria, o projeto `websock
 - **Qualidade das posições**: cada posição é classificada pela idade do GPS. Posições antigas não geram previsão ao vivo, e as com mais de dois minutos saem do mapa.
 - **Metrô**: as posições dos trens são estimadas a partir das previsões de chegada em cada estação.
 - **Viagem compartilhada**: o servidor acompanha o ônibus escolhido pelo GPS da linha e envia as posições à página do link por SSE. A localização de quem compartilha não é usada; o aparelho guarda só o código que encerra a viagem, e a viagem volta a aparecer quando o app é reaberto.
-- **Planejamento**: o cálculo acontece no servidor, que prepara a rede de linhas e paradas. Ônibus usam a programação por dia de serviço; o metrô entra quando há previsões recentes do mesmo trem em pelo menos duas estações.
+- **Planejamento**: o cálculo acontece no servidor, que prepara a rede de linhas e paradas. Ônibus usam a programação por dia de serviço; o metrô usa as previsões recentes dos trens e, para outros horários, uma grade estimada pela faixa de operação.
 - **Endereços e caminhadas**: a busca de endereços e os trechos a pé pelas ruas usam o Geoapify, sempre por meio do servidor.
 - **Economia de dados e bateria**: consultas periódicas e assinaturas pausam quando a página está oculta, e a busca de endereços aguarda a digitação terminar.
+- **Avisos**: usam Web Push. O servidor acompanha a linha e envia a notificação uma vez.
 - **Offline**: o service worker guarda os arquivos da interface e os itinerários com validade. Os fluxos ao vivo nunca passam pelo cache.
 
 ## Tecnologias
@@ -38,7 +45,8 @@ O Antiwalk é a interface. Os dados vêm de uma API própria, o projeto `websock
 ## Limitações dos dados
 
 - Os traçados do transporte entre paradas são aproximados, e caminhadas sem confirmação pelas ruas aparecem identificadas como aproximadas.
-- As tarifas não aplicam descontos de integração.
+- As tarifas são estimativas para o Cartão Mobilidade, com a integração de até três embarques em três horas. A cobrança depende da validação do cartão.
+- O Chrome no Android pode segurar uma notificação por alguns minutos com a tela apagada. Por isso o texto traz o horário de chegada.
 - Feriados e atrasos podem alterar os horários programados.
 - A interface informa quando os dados estão antigos, incompletos ou indisponíveis.
 
