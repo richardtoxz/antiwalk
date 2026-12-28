@@ -23,6 +23,7 @@ import {
   formatTransferCount,
   getOptionBikeMeters,
   getOptionDepartureAt,
+  getOptionTravelMinutes,
   getTransferForLegIndex,
   summarizeJourneyFare,
   type JourneyBadge,
@@ -116,7 +117,7 @@ export default function JourneyOptionCard({
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-2xl font-bold tracking-[-0.02em] tabular-nums">
-              {formatDurationMinutes(option.durationMinutes)}
+              {formatDurationMinutes(getOptionTravelMinutes(option))}
             </span>
             <span className="text-sm font-medium tabular-nums text-foreground/80">
               {departureClock && departureClock !== "--:--"

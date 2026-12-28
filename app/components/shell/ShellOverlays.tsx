@@ -1,22 +1,15 @@
 "use client";
 
 import { lazy, Suspense, useEffect } from "react";
-import { Bike, BusFront, Check, MapPin, Share2, X } from "lucide-react";
-import {
-  formatDistanceMeters,
-  getOptionBikeMeters,
-  getOptionDepartureAt,
-  summarizeJourneyFare,
-} from "@/lib/navigation/journey-fare";
-import { shareJourneyOption } from "@/lib/navigation/journey-share";
-import { localTime, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import { BusFront, MapPin, X } from "lucide-react";
+import type { JourneyOption, Place } from "@/lib/transport/journeys";
 import type { OwnRide } from "@/lib/transport/rides";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ConnectionBanner, { useConnection } from "../ConnectionBanner";
 import RidePanel, { type RideCandidate } from "../RidePanel";
 import { ServiceAlertBanner } from "../ServiceAlerts";
-import { useTransientStatus } from "../sheet/useTransientStatus";
+import JourneyGuide from "./JourneyGuide";
 import MapLayersMenu from "./MapLayersMenu";
 import type {
   BikeStationFilter,
@@ -123,23 +116,6 @@ export default function ShellOverlays({
     return () => clearTimeout(timer);
   }, []);
   const disconnected = useConnection().status !== "online";
-  const { message: journeyShareFeedback, announce: announceJourneyShare } =
-    useTransientStatus();
-
-  const handleShareActiveJourney = async () => {
-    if (!journey) return;
-    const result = await shareJourneyOption(
-      journey,
-      origin?.name,
-      destination?.name,
-    );
-    if (result === "copied") {
-      announceJourneyShare("Resumo copiado!");
-    } else if (result === "failed") {
-      announceJourneyShare("Não foi possível compartilhar agora.");
-    }
-  };
-
   return (
     <>
       {isOpenExplore && disconnected && !plannerOpen && !picking && (
@@ -220,122 +196,16 @@ export default function ShellOverlays({
         </div>
       )}
 
-      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && (() => {
-        const dep = getOptionDepartureAt(journey);
-        const depClock = dep ? localTime(dep) : null;
-        const arrClock = localTime(journey.arrivalAt);
-        const bikeMeters = getOptionBikeMeters(journey);
-        const fareSummary = summarizeJourneyFare(journey);
-        const hasApproxWalk = journey.legs.some(
-          (l) => l.mode === "walk" && l.walkingRoute !== "geoapify",
-        );
-        const hasEstimatedMetro = journey.legs.some(
-          (l) => l.mode === "metro" && l.source === "estimated",
-        );
-
-        const noticeParts: string[] = [];
-        if (hasApproxWalk) {
-          noticeParts.push("Há caminhadas aproximadas. Confira os acessos a pé.");
-        } else {
-          noticeParts.push("Tempos estimados. Os traçados do transporte são aproximados.");
-        }
-        if (bikeMeters > 0) {
-          noticeParts.push("Bike Brasília: trajeto estimado e aluguel à parte.");
-        }
-        if (hasEstimatedMetro) {
-          noticeParts.push("Metrô-DF com grade estimada.");
-        }
-
-        return (
-          <div role="status" className={`${FLOATING_CARD} p-4 text-sm`}>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-              <p className="text-base font-bold leading-snug tabular-nums">
-                Percurso de cerca de {journey.durationMinutes} min
-              </p>
-              {depClock && depClock !== "--:--" && arrClock !== "--:--" && (
-                <span className="text-xs font-semibold tabular-nums text-foreground/80">
-                  {depClock} → {arrClock}
-                </span>
-              )}
-            </div>
-
-            {(bikeMeters > 0 ||
-              fareSummary.formattedFare ||
-              fareSummary.vaiDeGraca ||
-              fareSummary.integrated) && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                {bikeMeters > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-teal-700 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-white">
-                    <Bike className="h-3 w-3 shrink-0" aria-hidden />
-                    <span>{formatDistanceMeters(bikeMeters)}</span>
-                  </span>
-                )}
-                {fareSummary.formattedFare && (
-                  <span className="font-semibold tabular-nums text-foreground/90">
-                    {fareSummary.formattedFare}
-                  </span>
-                )}
-                {fareSummary.vaiDeGraca && (
-                  <span className="inline-flex items-center rounded-full border border-emerald-700/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-950 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-200">
-                    Vai de Graça
-                  </span>
-                )}
-                {fareSummary.integrated && (
-                  <span className="inline-flex items-center rounded-full border border-sky-700/30 bg-sky-500/12 px-2 py-0.5 text-[11px] font-semibold text-sky-950 dark:border-sky-300/30 dark:bg-sky-400/15 dark:text-sky-200">
-                    Integrada
-                  </span>
-                )}
-                {fareSummary.formattedSavings && (
-                  <span className="text-[11px] font-semibold tabular-nums text-emerald-900 dark:text-emerald-300">
-                    Economia de {fareSummary.formattedSavings}
-                  </span>
-                )}
-              </div>
-            )}
-
-            <p className="mt-1 text-xs text-foreground/75">
-              {noticeParts.join(" ")}
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={onOpenPlanner}
-                className="glass-interactive min-h-11 flex-1 rounded-xl border border-foreground/18 bg-background/60 px-3 text-sm font-semibold text-foreground hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Outras rotas
-              </button>
-              <button
-                type="button"
-                onClick={handleShareActiveJourney}
-                className="glass-pill glass-interactive inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Share2 className="h-4 w-4 shrink-0" aria-hidden />
-                <span>Compartilhar</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClearJourney}
-                className="glass-interactive min-h-11 rounded-xl px-3.5 text-sm font-semibold text-foreground/80 hover:bg-accent/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                Fechar rota
-              </button>
-            </div>
-            {journeyShareFeedback && (
-              <p
-                role="status"
-                aria-live="polite"
-                className="glass-pill mt-2 inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-foreground"
-              >
-                <Check
-                  className="h-3.5 w-3.5 shrink-0 text-amber-900 dark:text-cta"
-                  aria-hidden
-                />
-                <span>{journeyShareFeedback}</span>
-              </p>
-            )}
-          </div>
-        );
-      })()}
+      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && (
+        <JourneyGuide
+          journey={journey}
+          origin={origin}
+          destination={destination}
+          className={FLOATING_CARD}
+          onOtherRoutes={onOpenPlanner}
+          onClose={onClearJourney}
+        />
+      )}
 
       {plannerMounted && (
         <div className={plannerOpen ? undefined : "hidden"}>

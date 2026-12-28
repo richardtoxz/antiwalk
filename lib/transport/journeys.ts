@@ -8,6 +8,8 @@ export interface Place {
   kind?: "bus" | "metro" | "bike" | "address" | "terminal" | "poi" | (string & {});
   stationCode?: string;
   stationId?: string;
+  /** Stop of a bus line, in the places of a journey leg. */
+  stopId?: number;
   bikesAvailable?: number;
   docksAvailable?: number;
   lastReported?: string;
@@ -198,6 +200,19 @@ export function getArrivals(
   return fetchJson<ArrivalsResponse>(
     `/stops/${stopId}/arrivals?routeId=${routeId}`,
     { signal, timeoutMs: 20000 }
+  );
+}
+
+/** Arrivals of one trip at one of its stops. */
+export function getTripArrivals(
+  routeId: string,
+  tripId: string,
+  stopId: number,
+  signal?: AbortSignal,
+) {
+  return fetchJson<ArrivalsResponse>(
+    `/routes/${encodeURIComponent(routeId)}/arrivals?stopId=${stopId}&tripId=${encodeURIComponent(tripId)}`,
+    { signal, timeoutMs: 20000 },
   );
 }
 

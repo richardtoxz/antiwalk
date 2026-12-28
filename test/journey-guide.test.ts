@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { computeJourneyBadges } from "../app/components/journey/journey-metrics.ts";
+import {
+  INITIAL_TRANSIT_SELECTION_STATE,
+  transitSelectionReducer,
+} from "../app/components/shell/useTransitSelection.ts";
+import type { LinkTarget } from "../lib/navigation/share-link.ts";
+import { getOptionTravelMinutes } from "../lib/navigation/journey-fare.ts";
+import { journeyMoments, journeyStopsToWatch } from "../lib/navigation/journey-guide.ts";
+import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
+
+const at = (time: string) => `2026-12-28T${time}:00.000-03:00`;
+const ms = (time: string) => Date.parse(at(time));
+const stop = (name: string, stopId: number) => ({ name, stopId, lat: -15.8, lng: -47.9 });
+
+function leg(mode: JourneyLeg["mode"], from: string, to: string, departure: string, arrival: string, extra = {}): JourneyLeg {
+  return {
+    mode,
+    from: stop(from, from.length),
+    to: stop(to, to.length),
+    departureAt: at(departure),
+    arrivalAt: at(arrival),
+    source: "scheduled",
+    path: [[-47.9, -15.8]],
+    ...extra,
+  };
+}
+
+const journey: JourneyOption = {
+  id: "a",
+  departureAt: at("08:00"),
+  arrivalAt: at("08:52"),
+  durationMinutes: 72,
+  transfers: 1,
+  walkMeters: 500,
+  baseFare: 5.5,
+  tightConnection: false,
+  legs: [
+    leg("walk", "Casa", "Parada", "08:00", "08:05", { distanceMeters: 400 }),
+    leg("bus", "Parada", "Terminal", "08:10", "08:30", { line: "0.110", routeId: 7, tripId: 42, headsign: "Asa Norte" }),
+    leg("metro", "Terminal", "Estação Central", "08:35", "08:50", { headsign: "Central" }),
+    leg("walk", "Estação Central", "Trabalho", "08:50", "08:52", { distanceMeters: 100 }),
+  ],
+};
+const titleAt = (now: number, live?: Parameters<typeof journeyMoments>[1]) =>
+  journeyMoments(journey, live).find((moment) => moment.until > now)?.title;
+
+test("o guia diz o que fazer em cada momento da viagem", () => {
+  assert.equal(titleAt(ms("07:50")), "Saia às 08:00");
+  assert.equal(titleAt(ms("08:01")), "Vá a pé até Parada");
+  assert.equal(titleAt(ms("08:07")), "Espere a linha 0.110");
+  assert.equal(titleAt(ms("08:12")), "Desça em Terminal");
+  assert.equal(titleAt(ms("08:31")), "Espere o metrô");
+  assert.equal(titleAt(ms("08:51")), "Vá a pé até Trabalho");
+  assert.equal(titleAt(ms("08:52")), undefined);
+});
+
+test("um ônibus atrasado segura o guia no ponto e avisa da conexão perdida", () => {
+  const late = ({ stopId, scheduledAt }: { stopId: number; scheduledAt: number }) =>
+    stopId === "Parada".length ? scheduledAt + 8 * 60_000 : null;
+  assert.equal(titleAt(ms("08:12"), late), "Espere a linha 0.110");
+  const moments = journeyMoments(journey, late);
+  assert.equal(moments[3].until, ms("08:38"));
+  assert.deepEqual(moments.map((moment) => Boolean(moment.missed)), [false, false, false, false, true, false, false]);
+  assert.equal(journeyMoments(journey).some((moment) => moment.missed), false);
+});
+
+test("só as paradas de ônibus próximas do horário são consultadas ao vivo", () => {
+  assert.deepEqual(journeyStopsToWatch(journey, ms("06:00")), []);
+  assert.deepEqual(
+    journeyStopsToWatch(journey, ms("07:55")).map(({ routeId, tripId, stopId }) => [routeId, tripId, stopId]),
+    [["7", "42", 6]],
+  );
+  assert.equal(journeyStopsToWatch(journey, ms("08:15")).length, 2);
+  assert.deepEqual(journeyStopsToWatch(journey, ms("08:50")), []);
+});
+
+test("a duração mostrada não conta a espera antes de sair", () => {
+  assert.equal(getOptionTravelMinutes(journey), 52);
+  const later = { ...journey, id: "b", departureAt: at("08:40"), arrivalAt: at("09:10"), durationMinutes: 90 };
+  const badges = computeJourneyBadges([journey, later]);
+  assert.equal(badges.a[0].label, "Chega antes");
+  assert.equal(computeJourneyBadges([later]).b[0].label, "Mais rápida");
+});
+
+test("a viagem aberta volta ao recarregar, menos quando o link pede outra linha", () => {
+  const hydrate = (target: LinkTarget) =>
+    transitSelectionReducer(INITIAL_TRANSIT_SELECTION_STATE, {
+      type: "HYDRATE_FROM_URL", target, openPlanner: false, ride: null, journey,
+    });
+  assert.equal(hydrate({}).journey, journey);
+  assert.equal(hydrate({ line: "0.110" }).focusedLine, "0.110");
+  assert.equal(hydrate({ line: "0.110" }).journey, journey);
+  assert.equal(hydrate({ line: "0.999" }).journey, null);
+  assert.deepEqual(hydrate({ line: "0.999" }).selectedLines, ["0.999"]);
+});

@@ -1,0 +1,220 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { Bike, Bus, Check, ChevronDown, Footprints, Share2, TrainFront, X } from "lucide-react";
+import {
+  formatDurationMinutes,
+  getOptionBikeMeters,
+  getOptionDepartureAt,
+  getOptionTravelMinutes,
+  summarizeJourneyFare,
+} from "@/lib/navigation/journey-fare";
+import {
+  journeyMoments,
+  journeyStopsToWatch,
+  type JourneyMoment,
+  type LiveTime,
+} from "@/lib/navigation/journey-guide";
+import { shareJourneyOption } from "@/lib/navigation/journey-share";
+import { getTripArrivals, localTime, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
+import { cn } from "@/lib/utils";
+import { useTransientStatus } from "../sheet/useTransientStatus";
+
+const LIVE_REFRESH_MS = 60_000;
+const SAME_TRIP_MS = 30 * 60_000;
+const MODE_ICONS = { walk: Footprints, bike: Bike, bus: Bus, metro: TrainFront };
+const BUTTON =
+  "glass-interactive min-h-11 rounded-xl px-3.5 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const clock = (at: number) => localTime(new Date(at).toISOString());
+
+/** Times of the journey's buses at its stops, for those with recent GPS. */
+function useLiveTimes(journey: JourneyOption, now: number): LiveTime {
+  const visible = usePageVisible();
+  const watched = journeyStopsToWatch(journey, now);
+  const results = useQueries({
+    queries: watched.map(({ routeId, tripId, stopId }) => ({
+      queryKey: ["bus", "trip-arrivals", routeId, tripId, stopId],
+      queryFn: ({ signal }: { signal: AbortSignal }) => getTripArrivals(routeId, tripId, stopId, signal),
+      staleTime: LIVE_REFRESH_MS / 2,
+      refetchInterval: visible ? LIVE_REFRESH_MS : (false as const),
+      retry: false,
+    })),
+  });
+  return ({ tripId, stopId, scheduledAt }) => {
+    const index = watched.findIndex((stop) => stop.tripId === tripId && stop.stopId === stopId);
+    const times = (results[index]?.data?.arrivals ?? [])
+      .filter((arrival) => arrival.source === "realtime")
+      .map((arrival) => Date.parse(arrival.arrivalAt))
+      .filter((at) => Math.abs(at - scheduledAt) < SAME_TRIP_MS)
+      .sort((a, b) => Math.abs(a - scheduledAt) - Math.abs(b - scheduledAt));
+    return times[0] ?? null;
+  };
+}
+
+function MomentRow({ moment, now, current }: { moment: JourneyMoment; now: number; current?: boolean }) {
+  const Icon = MODE_ICONS[moment.mode];
+  const minutes = Math.ceil((moment.until - now) / 60_000);
+  return (
+    <>
+      <span
+        className={cn(
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+          current ? "bg-cta/25 text-foreground" : "bg-foreground/[0.07] text-foreground/75",
+        )}
+      >
+        <Icon className="h-4 w-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={cn("break-words leading-snug", current ? "text-base font-bold" : "text-sm font-semibold")}>
+          {moment.title}
+        </p>
+        <p className="mt-0.5 break-words text-xs text-foreground/80 tabular-nums">
+          {[moment.detail, `${clock(moment.until)}${moment.live ? " ao vivo" : ""}`].filter(Boolean).join(" · ")}
+        </p>
+        {moment.missed && (
+          <p className="mt-1 text-xs font-semibold text-red-800 dark:text-red-300">
+            Você deve chegar depois dele. Veja outras rotas.
+          </p>
+        )}
+      </div>
+      {current && (
+        <span className="shrink-0 text-right text-base font-bold tabular-nums">{formatDurationMinutes(minutes)}</span>
+      )}
+    </>
+  );
+}
+
+export default function JourneyGuide({
+  journey,
+  origin,
+  destination,
+  className,
+  onOtherRoutes,
+  onClose,
+}: {
+  journey: JourneyOption;
+  origin: Place | null;
+  destination: Place | null;
+  className: string;
+  onOtherRoutes: () => void;
+  onClose: () => void;
+}) {
+  const now = useVisibleClock();
+  const [open, setOpen] = useState(false);
+  const stepsId = useId();
+  const currentRow = useRef<HTMLLIElement>(null);
+  const { message, announce } = useTransientStatus();
+  const moments = journeyMoments(journey, useLiveTimes(journey, now));
+  const index = moments.findIndex((moment) => moment.until > now);
+  const current = moments[index];
+  const next = current && moments[index + 1];
+  const fare = summarizeJourneyFare(journey);
+  const departure = getOptionDepartureAt(journey);
+  const notices = [
+    "Horários previstos. Só os marcados com ao vivo vêm do GPS.",
+    journey.legs.some((leg) => leg.mode === "walk" && leg.walkingRoute !== "geoapify") &&
+      "Há caminhadas aproximadas. Confira os acessos a pé.",
+    getOptionBikeMeters(journey) > 0 && "Bike Brasília: trajeto estimado e aluguel à parte.",
+    journey.legs.some((leg) => leg.mode === "metro" && leg.source === "estimated") && "Metrô-DF com grade estimada.",
+  ].filter(Boolean);
+
+  useEffect(() => {
+    if (open) currentRow.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+
+  const share = async () => {
+    const result = await shareJourneyOption(journey, origin?.name, destination?.name);
+    if (result === "copied") announce("Resumo copiado!");
+    else if (result === "failed") announce("Não foi possível compartilhar agora.");
+  };
+
+  return (
+    <section aria-label="Guia da viagem" data-map-inset="guide" className={cn(className, "p-4 text-sm")}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-semibold tabular-nums text-foreground/80">
+          {departure && `${localTime(departure)} → `}
+          {current ? clock(moments[moments.length - 1].until) : localTime(journey.arrivalAt)}
+          {" · "}
+          {formatDurationMinutes(getOptionTravelMinutes(journey))}
+          {fare.formattedFare && ` · ${fare.formattedFare}`}
+        </p>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Fechar rota"
+          className={cn(BUTTON, "-mr-2 -mt-3 flex w-11 shrink-0 items-center justify-center px-0")}
+        >
+          <X className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+
+      {current && !open && (
+        <div aria-live="polite" aria-atomic="true" className="flex items-start gap-3">
+          <MomentRow moment={current} now={now} current />
+        </div>
+      )}
+      {!current && (
+        <p role="status" className="text-base font-bold">
+          Pelo horário, você já chegou.
+        </p>
+      )}
+      {next && !open && (
+        <p className="mt-2 break-words text-xs text-foreground/80">
+          <span className="font-semibold">Depois:</span> {next.title}
+          {next.missed && " · você deve chegar depois dele"}
+        </p>
+      )}
+
+      {open && (
+        <div id={stepsId} className="mt-3 max-h-[38dvh] overflow-y-auto border-t border-foreground/10 pt-3">
+          <ol className="flex flex-col gap-3">
+            {moments.map((moment, i) => (
+              <li
+                key={i}
+                ref={i === index ? currentRow : undefined}
+                aria-current={i === index ? "step" : undefined}
+                className={cn("flex items-start gap-3", current && i < index && "opacity-60")}
+              >
+                <MomentRow moment={moment} now={now} current={i === index} />
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-xs text-foreground/75">{notices.join(" ")}</p>
+        </div>
+      )}
+
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? stepsId : undefined}
+          onClick={() => setOpen(!open)}
+          className={cn(BUTTON, "flex flex-1 items-center justify-center gap-1.5 border border-foreground/18 bg-background/60")}
+        >
+          {open ? "Fechar passos" : "Ver passos"}
+          <ChevronDown className={cn("h-4 w-4", open && "rotate-180")} aria-hidden />
+        </button>
+        <button type="button" onClick={onOtherRoutes} className={cn(BUTTON, "border border-foreground/18 bg-background/60")}>
+          Outras rotas
+        </button>
+        <button
+          type="button"
+          onClick={() => void share()}
+          aria-label="Compartilhar viagem"
+          className={cn(BUTTON, "flex w-11 shrink-0 items-center justify-center border border-foreground/18 bg-background/60 px-0")}
+        >
+          <Share2 className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      {message && (
+        <p role="status" className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold">
+          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {message}
+        </p>
+      )}
+    </section>
+  );
+}

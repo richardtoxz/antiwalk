@@ -747,7 +747,7 @@ export function useMapLayers({
       const bounds = new maplibregl.LngLatBounds(points[0], points[0]);
       points.forEach((p) => bounds.extend(p));
       mapInstance.fitBounds(bounds, {
-        padding: visibleMapPadding(true, shellRef.current),
+        padding: visibleMapPadding(false, shellRef.current),
         maxZoom: 15,
         duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
       });

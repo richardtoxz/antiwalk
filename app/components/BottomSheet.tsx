@@ -7,7 +7,7 @@ import type { BusRenderMode } from "@/lib/map/render-mode";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { lineSelection, type ToggleFavoriteResult } from "@/lib/navigation/favorites";
 import type { SavedPlaceSlot } from "@/lib/navigation/saved-places";
-import type { Place } from "@/lib/transport/journeys";
+import type { JourneyOption, Place } from "@/lib/transport/journeys";
 import type { BusDataStatus } from "@/lib/transport/realtime";
 import type {
   BusRouteDetailsResponse,
@@ -48,6 +48,7 @@ export interface BottomSheetProps {
   busStatus?: BusDataStatus;
   busDataQuality?: string;
   now?: number;
+  journey?: JourneyOption | null;
   selectedStopId: number | null;
   onSelectStop: (id: number | null) => void;
   socketState: SocketConnectionState;
@@ -92,7 +93,7 @@ export default function BottomSheet(props: BottomSheetProps) {
     selectedStation, isStationsLoading = false, selectedPlatform, onSelectPlatform,
     metroTrains, metroStatus, metroRealtimeMode, isMetroLoading, metroError,
     isBusLoading, busError, onRetryBus, busLastUpdate, busStatus, busDataQuality, now,
-    selectedStopId, onSelectStop, socketState, selectedLines, focusedLine,
+    journey = null, selectedStopId, onSelectStop, socketState, selectedLines, focusedLine,
     onSelectFocusedLine, onRemoveLine, selectedStationCode, onSelectStationCode,
     lineDirections, onChangeLineDirection, activeBusRoutesData, busVehicles,
     routeLine, selectedStopBoard = null, onOpenStopBoard, onCloseStopBoard, onFocusStopLocation,
@@ -138,6 +139,7 @@ export default function BottomSheet(props: BottomSheetProps) {
     isDesktop,
     isMobileDraggable,
     selectionKey: `${focusedLine ?? ""}|${selectedStationCode ?? ""}|${selectedStopId ?? ""}|${selectedStopBoard?.stopId ?? ""}`,
+    journey,
   });
 
   const closePanel = useCallback(() => {

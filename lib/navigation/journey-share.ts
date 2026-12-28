@@ -2,19 +2,13 @@
 import { localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
 import {
   formatDistanceMeters,
+  formatDurationMinutes,
   getOptionBikeMeters,
+  getOptionTravelMinutes,
   summarizeJourneyFare,
 } from "./journey-fare.ts";
 
 export type ShareJourneyResult = "shared" | "copied" | "cancelled" | "failed";
-
-function formatDuration(minutes: number): string {
-  const safe = Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0;
-  if (safe < 60) return `${safe} min`;
-  const hours = Math.floor(safe / 60);
-  const mins = safe % 60;
-  return mins === 0 ? `${hours} h` : `${hours} h ${mins} min`;
-}
 
 function formatTransfers(count: number): string {
   if (!Number.isFinite(count) || count <= 0) return "sem trocas";
@@ -78,7 +72,7 @@ export function formatJourneyShareText(
       ? `Rota no Antiwalk: ${resolvedOrigin} → ${resolvedDestination}`
       : "Rota no Antiwalk";
 
-  const summaryParts: string[] = [formatDuration(option.durationMinutes)];
+  const summaryParts: string[] = [formatDurationMinutes(getOptionTravelMinutes(option))];
   const arrivalClock = localTime(option.arrivalAt);
   if (arrivalClock !== "--:--") {
     summaryParts.push(`chegada prevista às ${arrivalClock}`);

@@ -1,0 +1,145 @@
+// What to do now and next on a chosen journey, by the clock and by the GPS of the buses it uses.
+import { localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
+import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
+
+export interface JourneyMoment {
+  mode: JourneyLeg["mode"];
+  title: string;
+  detail: string;
+  /** When this moment ends, in milliseconds. */
+  until: number;
+  /** True when a bus with recent GPS says so. */
+  live: boolean;
+  /** The passenger gets here after this ride has left. */
+  missed?: boolean;
+}
+
+export interface WatchedStop {
+  routeId: string;
+  tripId: string;
+  stopId: number;
+  scheduledAt: number;
+}
+
+/** When the GPS says a trip gets to a stop, or null when only the timetable says it. */
+export type LiveTime = (stop: WatchedStop) => number | null;
+
+const STORAGE_KEY = "antiwalk-active-journey";
+const KEEP_AFTER_ARRIVAL_MS = 30 * 60_000;
+const WATCH_BEFORE_MS = 30 * 60_000;
+const WATCH_AFTER_MS = 15 * 60_000;
+
+function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | null {
+  const stopId = Number(leg[end].stopId);
+  if (leg.mode !== "bus" || leg.routeId == null || leg.tripId == null || !Number.isSafeInteger(stopId) || stopId <= 0) return null;
+  const at = end === "from" ? leg.departureAt : leg.arrivalAt;
+  return { routeId: String(leg.routeId), tripId: String(leg.tripId), stopId, scheduledAt: Date.parse(at) };
+}
+
+/** Bus stops of the journey whose live times matter around now. */
+export function journeyStopsToWatch(option: JourneyOption, now: number): WatchedStop[] {
+  return option.legs
+    .flatMap((leg) => [watchedStop(leg, "from"), watchedStop(leg, "to")])
+    .filter(
+      (stop): stop is WatchedStop =>
+        stop !== null &&
+        stop.scheduledAt > now - WATCH_AFTER_MS &&
+        stop.scheduledAt < now + WATCH_BEFORE_MS,
+    );
+}
+
+export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () => null): JourneyMoment[] {
+  const moments: JourneyMoment[] = [];
+  const first = option.legs[0];
+  const departure = getOptionDepartureAt(option);
+  if (first && departure && (first.mode === "walk" || first.mode === "bike")) {
+    moments.push({
+      mode: first.mode,
+      title: `Saia às ${localTime(departure)}`,
+      detail: `${first.mode === "bike" ? "Pedale" : "Vá a pé"} até ${first.to.name}`,
+      until: Date.parse(departure),
+      live: false,
+    });
+  }
+
+  let late = 0;
+  let ready = -Infinity;
+  for (const leg of option.legs) {
+    const arrival = Date.parse(leg.arrivalAt);
+    if (leg.mode === "walk" || leg.mode === "bike") {
+      ready = arrival + late;
+      moments.push({
+        mode: leg.mode,
+        title: `${leg.mode === "bike" ? "Pedale" : "Vá a pé"} até ${leg.to.name}`,
+        detail: leg.distanceMeters ? formatDistanceMeters(leg.distanceMeters) : "",
+        until: ready,
+        live: false,
+      });
+      continue;
+    }
+
+    const live = (end: "from" | "to") => {
+      const stop = watchedStop(leg, end);
+      return stop && liveTime(stop);
+    };
+    const vehicle = leg.mode === "metro" ? "metrô" : `linha ${leg.line ?? ""}`.trim();
+    const board = live("from");
+    const boardAt = board ?? Date.parse(leg.departureAt);
+    moments.push({
+      mode: leg.mode,
+      title: `Espere ${leg.mode === "metro" ? "o" : "a"} ${vehicle}`,
+      detail: [leg.from.name, leg.headsign && `sentido ${leg.headsign}`].filter(Boolean).join(" · "),
+      until: boardAt,
+      live: board !== null,
+      missed: ready > boardAt,
+    });
+    // A bus that left late stays late until its GPS says otherwise.
+    late = boardAt - Date.parse(leg.departureAt);
+    const alight = live("to");
+    ready = alight ?? arrival + late;
+    late = ready - arrival;
+    moments.push({
+      mode: leg.mode,
+      title: `Desça em ${leg.to.name}`,
+      detail: `${vehicle[0].toUpperCase()}${vehicle.slice(1)}`,
+      until: ready,
+      live: alight !== null,
+    });
+  }
+  return moments;
+}
+
+function isJourney(value: unknown): value is JourneyOption {
+  const legs = (value as JourneyOption | null)?.legs;
+  return (
+    Array.isArray(legs) &&
+    legs.length > 0 &&
+    legs.every(
+      (leg) =>
+        Array.isArray(leg?.path) &&
+        typeof leg.from?.name === "string" &&
+        typeof leg.to?.name === "string" &&
+        Number.isFinite(Date.parse(leg.departureAt)) &&
+        Number.isFinite(Date.parse(leg.arrivalAt)),
+    )
+  );
+}
+
+/** Keeps the chosen journey on this device, because phones close pages in the background. */
+export function saveActiveJourney(option: JourneyOption | null) {
+  try {
+    if (option) localStorage.setItem(STORAGE_KEY, JSON.stringify(option));
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Without storage the journey just does not survive a reload.
+  }
+}
+
+export function readActiveJourney(now = Date.now()): JourneyOption | null {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+    return isJourney(saved) && Date.parse(saved.arrivalAt) + KEEP_AFTER_ARRIVAL_MS > now ? saved : null;
+  } catch {
+    return null;
+  }
+}

@@ -7,7 +7,7 @@ export interface MapPadding {
 
 /**
  * Padding that keeps fitted content inside the visible map: beside the left column on wide
- * screens, between the search bar and the bottom sheet (or BottomNav dock) on phones.
+ * screens, between the search bar (or the journey guide) and the bottom sheet (or BottomNav dock) on phones.
  * Uses semantic data-map-inset attributes scoped to the shell container rather than ARIA roles.
  */
 export function visibleMapPadding(
@@ -20,6 +20,7 @@ export function visibleMapPadding(
   const sheet = root.querySelector<HTMLElement>('[data-map-inset="sheet"]')?.getBoundingClientRect();
   const sidebar = root.querySelector<HTMLElement>('[data-map-inset="nav"]')?.getBoundingClientRect();
   const search = root.querySelector<HTMLElement>('[data-map-inset="search"]')?.getBoundingClientRect();
+  const guide = root.querySelector<HTMLElement>('[data-map-inset="guide"]')?.getBoundingClientRect();
 
   const padding: MapPadding =
     vw >= 768
@@ -37,7 +38,7 @@ export function visibleMapPadding(
                 : (sidebar?.right ?? 80)) + 32,
         }
       : {
-          top: (search?.bottom ?? 80) + 24,
+          top: (guide?.bottom ?? search?.bottom ?? 80) + 24,
           right: 40,
           bottom:
             !focusedSheet && (!sheet || sheet.height === 0)

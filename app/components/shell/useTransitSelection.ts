@@ -38,6 +38,7 @@ export type TransitSelectionAction =
       target: LinkTarget;
       openPlanner: boolean;
       ride: OwnRide | null;
+      journey?: JourneyOption | null;
     }
   | { type: "SELECT_RESULT"; result: SearchSelection; stopId?: number | null }
   | { type: "SELECT_STATION_CODE"; code: string | null }
@@ -125,6 +126,14 @@ export function transitSelectionReducer(
           ...state.lineDirections,
           [line]: action.ride.directionId,
         };
+      }
+      if (action.journey) {
+        // The journey left open here comes back, unless the link asks for something outside it.
+        const resumed = transitSelectionReducer(next, { type: "SELECT_JOURNEY", option: action.journey });
+        const { line, station } = action.target;
+        if ((!line || resumed.selectedLines.includes(line)) && (!station || station === resumed.selectedStationCode)) {
+          return { ...resumed, focusedLine: line ?? resumed.focusedLine, plannerOpen: next.plannerOpen };
+        }
       }
       return next;
     }
@@ -485,7 +494,7 @@ export function useTransitSelection() {
   const [state, dispatch] = useReducer(transitSelectionReducer, INITIAL_TRANSIT_SELECTION_STATE);
 
   const hydrateFromUrl = useCallback(
-    (payload: { target: LinkTarget; openPlanner: boolean; ride: OwnRide | null }) => {
+    (payload: { target: LinkTarget; openPlanner: boolean; ride: OwnRide | null; journey: JourneyOption | null }) => {
       dispatch({ type: "HYDRATE_FROM_URL", ...payload });
     },
     [],

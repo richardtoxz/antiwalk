@@ -37,6 +37,14 @@ export function formatDistanceMeters(meters: number): string {
   return formatted.endsWith(",0") ? `${Math.round(km)} km` : `${formatted} km`;
 }
 
+export function formatDurationMinutes(minutes: number): string {
+  const safe = Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0;
+  if (safe < 60) return `${safe} min`;
+  const hours = Math.floor(safe / 60);
+  const mins = safe % 60;
+  return mins === 0 ? `${hours} h` : `${hours} h ${mins} min`;
+}
+
 export function getOptionDepartureAt(option: JourneyOption): string | null {
   if (
     typeof option.departureAt === "string" &&
@@ -52,6 +60,15 @@ export function getOptionDepartureAt(option: JourneyOption): string | null {
     return legDeparture;
   }
   return null;
+}
+
+/** Minutes from leaving to arriving. durationMinutes also counts the wait before leaving. */
+export function getOptionTravelMinutes(option: JourneyOption): number {
+  const departure = getOptionDepartureAt(option);
+  const minutes = departure
+    ? Math.ceil((Date.parse(option.arrivalAt) - Date.parse(departure)) / 60_000)
+    : NaN;
+  return minutes >= 0 ? minutes : option.durationMinutes;
 }
 
 export function getOptionBikeMeters(option: JourneyOption): number {

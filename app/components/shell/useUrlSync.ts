@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { readLinkTarget, writeLinkTarget, type LinkTarget } from "@/lib/navigation/share-link";
+import { readActiveJourney } from "@/lib/navigation/journey-guide";
+import type { JourneyOption } from "@/lib/transport/journeys";
 import { readOwnRide, type OwnRide } from "@/lib/transport/rides";
 
 export interface UseUrlSyncOptions {
@@ -10,7 +12,7 @@ export interface UseUrlSyncOptions {
   focusedDirection: number;
   selectedStationCode: string | null;
   plannerOpen: boolean;
-  onHydrate: (payload: { target: LinkTarget; openPlanner: boolean; ride: OwnRide | null }) => void;
+  onHydrate: (payload: { target: LinkTarget; openPlanner: boolean; ride: OwnRide | null; journey: JourneyOption | null }) => void;
 }
 
 /**
@@ -34,7 +36,7 @@ export function useUrlSync({
       const target = readLinkTarget(search);
       const openPlanner = new URLSearchParams(search).get("rota") === "1";
       const ride = readOwnRide();
-      onHydrate({ target, openPlanner, ride });
+      onHydrate({ target, openPlanner, ride, journey: readActiveJourney() });
     });
     return () => {
       cancelled = true;

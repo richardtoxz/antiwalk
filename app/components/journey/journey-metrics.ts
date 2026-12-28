@@ -5,9 +5,11 @@ import type {
 } from "../../../lib/transport/journeys.ts";
 import {
   formatDistanceMeters,
+  formatDurationMinutes,
   formatFareBRL,
   getOptionBikeMeters,
   getOptionDepartureAt,
+  getOptionTravelMinutes,
   getTransferForLegIndex,
   summarizeJourneyFare,
   type JourneyFareSummary,
@@ -20,9 +22,11 @@ import {
 
 export {
   formatDistanceMeters,
+  formatDurationMinutes,
   formatFareBRL,
   getOptionBikeMeters,
   getOptionDepartureAt,
+  getOptionTravelMinutes,
   getTransferForLegIndex,
   summarizeJourneyFare,
   type JourneyFareSummary,
@@ -392,7 +396,15 @@ export function computeJourneyBadges(
 
   const fastestWinner = sortJourneyOptions(options, "fastest")[0];
   if (fastestWinner) {
-    result[fastestWinner.id].push({ kind: "fastest", label: "Mais rápida" });
+    // The first to arrive can take longer than one that leaves later.
+    const shortest = Math.min(...options.map(getOptionTravelMinutes));
+    result[fastestWinner.id].push({
+      kind: "fastest",
+      label:
+        getOptionTravelMinutes(fastestWinner) === shortest
+          ? "Mais rápida"
+          : "Chega antes",
+    });
   }
 
   let minTransfers = Infinity;
@@ -446,14 +458,6 @@ export function computeJourneyBadges(
   }
 
   return result;
-}
-
-export function formatDurationMinutes(minutes: number): string {
-  const safe = Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0;
-  if (safe < 60) return `${safe} min`;
-  const hours = Math.floor(safe / 60);
-  const mins = safe % 60;
-  return mins === 0 ? `${hours} h` : `${hours} h ${mins} min`;
 }
 
 export function formatTransferCount(count: number): string {

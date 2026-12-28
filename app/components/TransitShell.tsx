@@ -28,6 +28,7 @@ import {
   useMetroStationsQuery,
   useMetroTrainsQuery,
 } from "@/lib/transport/hooks";
+import { saveActiveJourney } from "@/lib/navigation/journey-guide";
 import type { JourneyOption } from "@/lib/transport/journeys";
 import { METRO_STATIONS_MAP } from "@/lib/transport/metro-catalog";
 import { readOwnRide, readOwnRideOnServer, subscribeOwnRide } from "@/lib/transport/rides";
@@ -281,11 +282,24 @@ export default function TransitShell() {
 
   const handleSelectJourney = useCallback(
     (option: JourneyOption) => {
-      selectJourney(option);
-      fitJourneyBounds(option);
+      // A copy, so choosing the same journey again also frames it again.
+      selectJourney({ ...option });
     },
-    [selectJourney, fitJourneyBounds],
+    [selectJourney],
   );
+
+  // After the effect that centers a station: a journey by metro must show whole.
+  useEffect(() => {
+    const journey = state.journey;
+    if (!journey) return;
+    // Once the bottom sheet has finished moving out of the way.
+    const timer = setTimeout(() => fitJourneyBounds(journey), 350);
+    return () => clearTimeout(timer);
+  }, [state.journey, fitJourneyBounds]);
+
+  useEffect(() => {
+    if (state.hydratedFromUrl) saveActiveJourney(state.journey);
+  }, [state.hydratedFromUrl, state.journey]);
 
   const openLineAtStop = useCallback(
     (line: string, stopId?: number) => selectResult(lineSelection(line), stopId ?? null),
@@ -406,6 +420,7 @@ export default function TransitShell() {
           onRetryBus={bus.retryBus}
           busLastUpdate={bus.busLastUpdate}
           busStatus={bus.focusedBusStatus}
+          journey={state.journey}
           selectedStopId={state.selectedStopId}
           onSelectStop={selection.selectStop}
           socketState={socketState}
