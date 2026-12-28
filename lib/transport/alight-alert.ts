@@ -141,11 +141,13 @@ export function evaluateAlightStage(
     (remaining !== null && remaining <= APPROACHING_METERS) ||
     timeLeft <= APPROACHING_MS
   ) {
-    const approxStops = stopsRemaining ?? 2;
     return {
       stage: "approaching",
       stopsRemaining,
-      message: `Aproximando-se: faltam cerca de ${approxStops} paradas para ${stopName}.`,
+      message:
+        stopsRemaining === null
+          ? `Aproximando-se de ${stopName}.`
+          : `Aproximando-se: faltam cerca de ${stopsRemaining} paradas para ${stopName}.`,
     };
   }
 
