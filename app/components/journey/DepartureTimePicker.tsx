@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { CalendarClock, Clock, Flag, Info } from "lucide-react";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -51,6 +51,9 @@ export default function DepartureTimePicker({
   const clockNow = useVisibleClock(30_000);
   const now = nowProp ?? clockNow;
 
+  // The time put there by switching modes, until the passenger chooses one.
+  const [suggestedTime, setSuggestedTime] = useState<string | null>(null);
+
   const effectiveMode: JourneyTimeMode =
     !temporalPlanning && timeMode === "arrive" ? "depart" : timeMode;
   const isScheduled = effectiveMode !== "now";
@@ -85,14 +88,15 @@ export default function DepartureTimePicker({
       return;
     }
     if (effectiveMode === nextMode && hasValidScheduled) return;
-    if (hasValidScheduled && targetTime) {
+    if (hasValidScheduled && targetTime && targetTime !== suggestedTime) {
       onChange(nextMode, targetTime);
       return;
     }
     const defaultPreset: JourneyTimePresetId =
       nextMode === "arrive" ? "1h" : "15m";
-    const initialMs = computeJourneyTimePresetMs(defaultPreset, now);
-    onChange(nextMode, new Date(initialMs).toISOString());
+    const initial = new Date(computeJourneyTimePresetMs(defaultPreset, now)).toISOString();
+    setSuggestedTime(initial);
+    onChange(nextMode, initial);
   };
 
   const handlePreset = (preset: JourneyTimePresetId) => {
