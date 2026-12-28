@@ -5,6 +5,7 @@ import {
   createBoardingAlert,
   isSameKind,
   readBoardingAlerts,
+  readRingingAlerts,
 } from "../lib/transport/boarding-alerts.ts";
 import {
   getWebPush,
@@ -134,7 +135,7 @@ test("ride and boarding reuse one opt-in, send scoped credentials and cancel ind
   assert.equal(parseOwnRide(JSON.stringify(readOwnRide()))?.pushEnabled, true);
   const line = { routeId: 912, line: own.line };
   const alert = await createBoardingAlert(push, { ...line, stopId: 42 }, undefined, "turnstile");
-  assert.deepEqual(await readBoardingAlerts(), [{ ...receipt, ...line, stopId: 42, stopName: undefined, expectedAt: undefined, repeat: undefined }]);
+  assert.deepEqual(await readBoardingAlerts(), [{ ...receipt, ...line, stopId: 42, stopName: undefined, expectedAt: undefined, repeat: undefined, endpoint: subscription.endpoint }]);
   assert.equal(notifications.requestPermission.mock.callCount(), 1);
   assert.equal(manager.subscribe.mock.callCount(), 1);
   await assert.rejects(setRidePush(own, null), { status: 403 });
@@ -175,6 +176,33 @@ test("an expired boarding alert disappears, failed cancellation retains the rece
   await assert.rejects(cancelBoardingAlert(alert), { status: 503 });
   assert.deepEqual(await readBoardingAlerts(expires - 1), [alert]);
   assert.deepEqual(await readBoardingAlerts(expires), []);
+});
+
+test("alerts of a push subscription the browser gave up are not shown as on", async (t) => {
+  const { manager, notifications, calls, replies } = browser(t);
+  const push = await getWebPush();
+  assert.ok(push);
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const create = async (id: string) => {
+    replies.push(Response.json({ id, ownerToken: own.ownerToken, expiresAt }));
+    return createBoardingAlert(push, { stopId: 42, routeId: 912, line: own.line });
+  };
+  const alert = await create(own.shareToken);
+  const current = { ...subscription, toJSON: () => subscription };
+  manager.getSubscription.mock.mockImplementation(async () => current as never);
+  assert.deepEqual(await readRingingAlerts(push), [alert]);
+  // Blocked and allowed again: the browser has another subscription, and the server only knows the old one.
+  manager.getSubscription.mock.mockImplementation(async () => ({ ...current, endpoint: "https://web.push.apple.com/new" }) as never);
+  assert.deepEqual(await readRingingAlerts(push), []);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(await readBoardingAlerts(), []);
+  assert.deepEqual([calls.at(-1)?.method, calls.at(-1)?.path], ["DELETE", `/boarding-alerts/${alert.id}`]);
+  notifications.permission = "granted";
+  manager.getSubscription.mock.mockImplementation(async () => current as never);
+  await create(own.ownerToken);
+  notifications.permission = "denied";
+  assert.deepEqual(await readRingingAlerts(push), []);
+  await new Promise((resolve) => setTimeout(resolve, 10));
 });
 
 test("a late push response cannot revive a ride closed during activation", async (t) => {

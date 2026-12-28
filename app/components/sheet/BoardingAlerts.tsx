@@ -9,7 +9,7 @@ import {
   forgetBoardingAlert,
   isSameKind,
   isWeekday,
-  readBoardingAlerts,
+  readRingingAlerts,
   type BoardingAlert,
   type BoardingLine,
   type PlannedBus,
@@ -28,7 +28,7 @@ export function useBoardingAlerts() {
   const client = useQueryClient();
   const { data } = useQuery({
     queryKey: alertsKey,
-    queryFn: () => readBoardingAlerts(),
+    queryFn: () => (push ? readRingingAlerts(push) : []),
     enabled: Boolean(push),
     refetchOnWindowFocus: true,
   });

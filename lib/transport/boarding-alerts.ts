@@ -30,6 +30,8 @@ export interface BoardingAlert extends BoardingLine, AlertReceipt {
   /** When the bus of a planned journey should pass, in milliseconds. */
   expectedAt?: number;
   repeat?: boolean;
+  /** Where the server sends it: the push subscription the browser had when it was created. */
+  endpoint?: string;
 }
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -101,13 +103,26 @@ export async function createBoardingAlert(
   });
   if (!validReceipt(receipt, Date.now())) throw new Error("Invalid boarding alert");
   const { id, ownerToken, expiresAt } = receipt;
-  const alert: BoardingAlert = { id, ownerToken, expiresAt, routeId, line, stopId, stopName, expectedAt: planned?.expectedAt, repeat: planned?.repeat };
+  const alert: BoardingAlert = { id, ownerToken, expiresAt, routeId, line, stopId, stopName, expectedAt: planned?.expectedAt, repeat: planned?.repeat, endpoint: subscription.endpoint };
   try {
     await set(id, alert, store);
   } catch {
     memory.set(id, alert);
   }
   return alert;
+}
+
+/**
+ * The alerts that can still ring here. Blocking notifications ends the browser's push subscription for good,
+ * even if they are allowed again later, so the alerts created with it are given up on.
+ */
+export async function readRingingAlerts({ manager }: WebPush, now = Date.now()): Promise<BoardingAlert[]> {
+  const endpoint = Notification.permission === "granted" ? (await manager.getSubscription())?.endpoint : undefined;
+  return (await readBoardingAlerts(now)).filter((alert) => {
+    if (endpoint && (!alert.endpoint || alert.endpoint === endpoint)) return true;
+    void cancelBoardingAlert(alert).catch(() => undefined);
+    return false;
+  });
 }
 
 export async function cancelBoardingAlert({ id, ownerToken }: BoardingAlert) {
