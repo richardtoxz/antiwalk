@@ -33,7 +33,6 @@ import {
   rideHeadline,
   ridePositionNote,
 } from "@/lib/transport/rides";
-import type { BusVehicle } from "@/lib/transport/types";
 import { useRide } from "@/lib/transport/use-ride";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import LineChip from "./LineChip";
@@ -141,9 +140,10 @@ export default function RideView({ token }: { token: string }) {
   const trip = state.kind === "ready" ? state.trip : null;
   const alight = useAlightAlert(
     ride,
-    alightAlertEnabled && ride?.status === "active",
+    alightAlertEnabled,
     trip,
     token,
+    now,
   );
   const line = useMemo(
     () => trip?.coordinates.map(([lat, lng]) => [lng, lat] as LngLat) ?? [],
@@ -623,7 +623,7 @@ export default function RideView({ token }: { token: string }) {
     const lastUpdate =
       note ??
       (ride.status === "active" && position
-        ? `${positionAgeLabel({ observedAt: position.observedAt } as BusVehicle, now)}.`
+        ? `${positionAgeLabel(position, now)}.`
         : ride.status !== "active"
           ? "Este link parou de atualizar."
           : null);
@@ -672,16 +672,13 @@ export default function RideView({ token }: { token: string }) {
             )}
           </div>
         )}
-        {ride.status === "active" &&
-          ride.alightStop &&
-          alightAlertEnabled &&
-          alight.alertMessage && (
+        {alight.alertMessage && (
             <div
               role="alert"
               className={`mt-3 flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold leading-snug ${
                 alight.alertStage === "arrived"
                   ? "border-emerald-700/35 bg-emerald-500/18 text-emerald-950 dark:border-emerald-300/35 dark:bg-emerald-400/18 dark:text-emerald-100"
-                  : alight.alertStage === "next"
+                  : alight.alertStage === "next" || alight.alertStage === "lost"
                     ? "border-amber-700/45 bg-cta/30 text-foreground dark:border-cta/50 dark:bg-cta/25"
                     : "border-amber-700/30 bg-amber-500/15 text-amber-950 dark:border-amber-300/30 dark:bg-amber-400/15 dark:text-amber-100"
               }`}

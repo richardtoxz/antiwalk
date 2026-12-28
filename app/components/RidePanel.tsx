@@ -14,7 +14,7 @@ import {
 import { useAlightAlert } from "@/lib/hooks/useAlightAlert";
 import { useWebPush } from "@/lib/transport/hooks";
 import { HttpError } from "@/lib/transport/http";
-import { pushErrorMessage, requestPushSubscription, setRidePush } from "@/lib/transport/push";
+import { hasRidePush, pushErrorMessage, requestPushSubscription, setRidePush } from "@/lib/transport/push";
 import { endRide, rideErrorMessage, startRide } from "@/lib/transport/rides-api";
 import {
   minutesUntil,
@@ -342,7 +342,6 @@ function OwnRideCard({
   const state = useRide(own.shareToken);
   const [minimized, setMinimized] = useState(false);
   const [confirmingEnd, setConfirmingEnd] = useState(false);
-  const [alightAlertEnabled, setAlightAlertEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -361,13 +360,17 @@ function OwnRideCard({
   const done = state.kind === "missing" || ride?.status === "ended";
   // Off the bus, the journey guide under this card has the next step. A ride that lost its bus
   // stays, because the passenger still counts on its alert.
-  const lostBus = ride?.endedReason === "signal-lost" || ride?.endedReason === "expired";
+  const lostBus = ride?.endedReason === "signal-lost" || ride?.endedReason === "expired" ||
+    (ride?.endedReason === "trip-finished" && ride.alightStop !== null);
   useEffect(() => {
     if (done && hasGuide && !lostBus) saveOwnRide(null);
   }, [done, hasGuide, lostBus]);
-  const positionNote = ride ? ridePositionNote(ride, now) : null;
   const push = useWebPush(!done && Boolean(ride?.alightStop));
-  const alight = useAlightAlert(ride, alightAlertEnabled && !done, trip, own.shareToken);
+  const alightAlertEnabled = own.openAlert === true;
+  const pushOn = hasRidePush(own.shareToken);
+  // Push may not come, and does not say that the bus was lost: any alert speaks up here at the end.
+  const alight = useAlightAlert(ride, alightAlertEnabled || (pushOn && done), trip, own.shareToken, now);
+  const positionNote = ride ? ridePositionNote(ride, now) : null;
 
   const togglePush = async () => {
     if (!push || pushBusy) return;
@@ -391,7 +394,7 @@ function OwnRideCard({
 
   const toggleAlightAlert = () => {
     const next = !alightAlertEnabled;
-    setAlightAlertEnabled(next);
+    saveOwnRide({ ...own, openAlert: next });
     if (next && alight.permission === "default") {
       void alight.requestPermission();
     }
@@ -435,7 +438,8 @@ function OwnRideCard({
     if (ride) onNotice(shareNotice[await shareRide(ride, own.shareToken)]);
   };
 
-  if (minimized) {
+  // The alert opens the card: the text is what says where to get off.
+  if (minimized && !alight.alertMessage) {
     const minutes =
       ride?.status === "active" ? minutesUntil(ride.arrivalAt, now) : null;
     const summary = done
@@ -536,13 +540,13 @@ function OwnRideCard({
         </p>
       )}
 
-      {!done && ride?.alightStop && alightAlertEnabled && alight.alertMessage && (
+      {alight.alertMessage && (
         <div
           role="alert"
           className={`mt-2.5 flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold leading-snug ${
             alight.alertStage === "arrived"
               ? "border-emerald-700/35 bg-emerald-500/18 text-emerald-950 dark:border-emerald-300/35 dark:bg-emerald-400/18 dark:text-emerald-100"
-              : alight.alertStage === "next"
+              : alight.alertStage === "next" || alight.alertStage === "lost"
                 ? "border-amber-700/45 bg-cta/30 text-foreground dark:border-cta/50 dark:bg-cta/25"
                 : "border-amber-700/30 bg-amber-500/15 text-amber-950 dark:border-amber-300/30 dark:bg-amber-400/15 dark:text-amber-100"
           }`}

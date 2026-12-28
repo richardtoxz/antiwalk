@@ -72,6 +72,8 @@ export interface OwnRide {
   shareToken: string;
   ownerToken: string;
   pushEnabled?: boolean;
+  /** The alert that rings while the app is open: phones often reload it in the middle of a ride. */
+  openAlert?: boolean;
   line: string;
   directionId: number;
   vehicleId: string;
@@ -138,6 +140,7 @@ export function parseOwnRide(
       shareToken: value.shareToken,
       ownerToken: value.ownerToken,
       ...(value.pushEnabled === true ? { pushEnabled: true } : {}),
+      ...(value.openAlert === true ? { openAlert: true } : {}),
       line: value.line,
       vehicleId: value.vehicleId,
       directionId:
@@ -344,10 +347,9 @@ export function ridePositionNote(ride: Ride, now: number): string | null {
   if (ride.offRoute) {
     return "O ônibus está fora do trajeto previsto, então não há previsão agora.";
   }
-  const vehicle = { observedAt: ride.position.observedAt };
-  return positionQuality(vehicle, now) === "fresh"
+  return positionQuality(ride.position, now) === "fresh"
     ? null
-    : `${positionAgeLabel(vehicle, now)}.`;
+    : `${positionAgeLabel(ride.position, now)}.`;
 }
 
 /** "faltam 2,1 km" or "faltam 350 m" to the stop, or null without one. */

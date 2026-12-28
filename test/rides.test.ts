@@ -81,6 +81,8 @@ test("the ride kept on the device is read back only when complete, typed, and no
     parseOwnRide(JSON.stringify({ ...kept, schemaVersion: 99 }), now),
     null
   );
+  // A reload in the middle of the ride keeps the alert on.
+  assert.equal(parseOwnRide(JSON.stringify({ ...kept, openAlert: true }), now)?.openAlert, true);
   // Rejects arrays and non-string tokens that String() would otherwise coerce.
   assert.equal(parseOwnRide(JSON.stringify([]), now), null);
   assert.equal(

@@ -509,6 +509,33 @@ test("alight-alert evaluates stages accurately by distance and stops and guards 
   }
 });
 
+test("the alighting alert still speaks when the ride ends or the connection drops", () => {
+  const over = (endedReason: Ride["endedReason"]) =>
+    evaluateAlightStage(makeRide({ status: "ended", endedReason }), 1500);
+  // The bus can go from two stops away to the end of the ride between two positions.
+  assert.equal(over("arrived").stage, "arrived");
+  assert.equal(over("owner").stage, "idle");
+  for (const reason of ["signal-lost", "expired", "trip-finished"] as const) {
+    assert.equal(over(reason).stage, "lost");
+    assert.match(over(reason).message!, /o aviso parou.*Fique de olho/);
+  }
+  assert.equal(shouldTriggerAlightAlert("none", "lost"), true);
+  assert.equal(shouldTriggerAlightAlert("approaching", "lost"), true);
+  assert.equal(shouldTriggerAlightAlert("next", "lost"), false);
+
+  // Without news from the server, the forecast goes on by the clock of the phone.
+  const ride = makeRide({ updatedAt: "2026-12-27T15:00:00.000Z", arrivalAt: "2026-12-27T15:10:00.000Z" });
+  const at = (time: string) => evaluateAlightStage(ride, 5000, { now: Date.parse(`2026-12-27T${time}Z`) }).stage;
+  assert.equal(at("15:05:00"), "tracking");
+  assert.equal(at("15:07:30"), "approaching");
+  assert.equal(at("15:08:45"), "next");
+  assert.equal(at("14:00:00"), "tracking", "um relógio atrasado não atrasa o aviso");
+
+  // Whoever follows the link is not the one getting off.
+  assert.equal(evaluateAlightStage(ride, 220, { follower: true }).message, "O ônibus está chegando em Rodoviária do Plano Piloto.");
+  assert.equal(evaluateAlightStage(ride, 50, { follower: true }).message, "O ônibus chegou em Rodoviária do Plano Piloto");
+});
+
 test("metro-closing evaluates America/Sao_Paulo schedules including post-midnight closing windows", () => {
   const regularSchedule = {
     ds_hora_inicio: "05:30",

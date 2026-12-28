@@ -7,8 +7,9 @@ import {
   type AlightStage,
   type TriggeredAlightStage,
 } from "../transport/alight-alert";
+import { readConnection, readConnectionOnServer, subscribeConnection } from "../transport/connection";
 import { hasRidePush } from "../transport/push";
-import type { Ride, RideTrip } from "../transport/rides";
+import { readOwnRide, type Ride, type RideTrip } from "../transport/rides";
 
 export type NotificationPermissionState = NotificationPermission | "unsupported";
 
@@ -61,6 +62,7 @@ function vibrationPatternForStage(stage: TriggeredAlightStage): number[] {
     case "arrived":
       return [240, 90, 240, 90, 280];
     case "next":
+    case "lost":
       return [180, 90, 180];
     case "approaching":
       return [120];
@@ -88,8 +90,9 @@ const EMPTY_BANNER: AlertBannerState = {
 export function useAlightAlert(
   ride: Ride | null,
   enabled: boolean,
-  trip?: RideTrip | null,
-  shareToken?: string,
+  trip: RideTrip | null,
+  shareToken: string,
+  now: number,
 ): UseAlightAlertResult {
   const permission = useSyncExternalStore(
     subscribePermission,
@@ -97,20 +100,25 @@ export function useAlightAlert(
     getPermissionServerSnapshot,
   );
 
-  const rideKey =
-    ride && ride.status === "active" && ride.alightStop
-      ? `${ride.vehicleId}:${ride.alightStop.stopId}:${ride.createdAt}`
-      : null;
-
+  const follower = readOwnRide()?.shareToken !== shareToken;
+  // Only without a connection: a page just reopened still has an old forecast, about to be replaced.
+  const { status } = useSyncExternalStore(subscribeConnection, readConnection, readConnectionOnServer);
+  const clock = status === "online" ? 0 : now;
   const evaluation = useMemo(
     () =>
-      evaluateAlightStage(
-        ride,
-        ride?.remainingMeters ?? null,
-        trip ? { stops: trip.stops, coordinates: trip.coordinates } : undefined,
-      ),
-    [ride, trip],
+      evaluateAlightStage(ride, ride?.remainingMeters ?? null, {
+        stops: trip?.stops,
+        coordinates: trip?.coordinates,
+        now: clock,
+        follower,
+      }),
+    [ride, trip, clock, follower],
   );
+
+  const rideKey =
+    ride?.alightStop && evaluation.stage !== "idle"
+      ? `${ride.vehicleId}:${ride.alightStop.stopId}:${ride.createdAt}`
+      : null;
 
   // Monotonic highest triggered stage per rideKey for stable banner rendering without GPS-jitter spam.
   const [bannerState, setBannerState] = useState<AlertBannerState>(EMPTY_BANNER);
@@ -193,10 +201,6 @@ export function useAlightAlert(
     const nextStage = evaluation.stage as TriggeredAlightStage;
     triggeredSideEffectRef.current = { rideKey, stage: nextStage };
 
-    // Keep the in-app banner, but let push own the system notification and
-    // vibration, even if the passenger has opened their own shared link.
-    if (hasRidePush(shareToken)) return;
-
     const pattern = vibrationPatternForStage(nextStage);
     if (pattern.length > 0 && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
       try {
@@ -206,24 +210,30 @@ export function useAlightAlert(
       }
     }
 
+    // Push brings its own system notification, even if the passenger opened their own shared link.
+    // It can also fail to come, so the vibration above does not wait for it.
     if (
+      !hasRidePush(shareToken) &&
       evaluation.message &&
       typeof Notification !== "undefined" &&
       Notification.permission === "granted"
     ) {
-      try {
-        new Notification("Antiwalk — Aviso de desembarque", {
-          body: evaluation.message,
-          tag: `antiwalk-alight-${rideKey}`,
-        });
-      } catch {
-        // Ignore browsers that restrict direct Notification construction.
-      }
+      const options: NotificationOptions & { renotify: boolean } = {
+        body: evaluation.message,
+        icon: "/icon-192x192.png",
+        tag: `antiwalk-alight-${rideKey}`,
+        // Each stage replaces the one before, and has to be heard too.
+        renotify: true,
+      };
+      // Chrome on Android only shows notifications through the service worker.
+      void navigator.serviceWorker?.ready
+        .then((registration) => registration.showNotification("Antiwalk — Aviso de desembarque", options))
+        .catch(() => undefined);
     }
   }, [enabled, rideKey, evaluation.stage, evaluation.message, shareToken]);
 
   // Optional Screen Wake Lock while GO Mode alert is active, released on hide and unmount.
-  const shouldHoldWakeLock = enabled && Boolean(rideKey);
+  const shouldHoldWakeLock = enabled && ride?.status === "active" && Boolean(rideKey);
 
   useEffect(() => {
     if (!shouldHoldWakeLock) return;

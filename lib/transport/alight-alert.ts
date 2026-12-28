@@ -2,8 +2,8 @@
 import { distanceMeters, snapToRoute, type LngLat } from "../geo/route-geometry.ts";
 import { stopsAhead, type Ride, type RideStop } from "./rides.ts";
 
-export type AlightStage = "idle" | "tracking" | "approaching" | "next" | "arrived";
-export type TriggeredAlightStage = "none" | "approaching" | "next" | "arrived";
+export type AlightStage = "idle" | "tracking" | "approaching" | "next" | "lost" | "arrived";
+export type TriggeredAlightStage = "none" | "approaching" | "next" | "lost" | "arrived";
 
 export interface AlightEvaluation {
   stage: AlightStage;
@@ -19,6 +19,10 @@ export type AlightRideInput = Ride & {
 export interface AlightRouteContext {
   stops?: RideStop[];
   coordinates?: [number, number][];
+  /** The phone's clock: without a connection the forecast still counts down. */
+  now?: number;
+  /** Whoever opened the link of someone else's ride is not on the bus. */
+  follower?: boolean;
 }
 
 const ARRIVED_METERS = 80;
@@ -34,6 +38,8 @@ const STAGE_RANK: Record<TriggeredAlightStage | AlightStage, number> = {
   tracking: 0,
   approaching: 1,
   next: 2,
+  // Who was already told to get ready does not need to hear that the bus is gone.
+  lost: 2,
   arrived: 3,
 };
 
@@ -101,8 +107,23 @@ export function evaluateAlightStage(
   remainingMetersValue: number | null = ride?.remainingMeters ?? null,
   context?: AlightRouteContext,
 ): AlightEvaluation {
-  if (!ride || ride.status !== "active" || !ride.alightStop) {
-    return { stage: "idle", stopsRemaining: null, message: null };
+  if (!ride?.alightStop) return { stage: "idle", stopsRemaining: null, message: null };
+
+  const stopName = ride.alightStop.name;
+  const arrived: AlightEvaluation = {
+    stage: "arrived",
+    stopsRemaining: 0,
+    message: context?.follower ? `O ônibus chegou em ${stopName}` : `Você chegou em ${stopName}`,
+  };
+  if (ride.status !== "active") {
+    // Positions come far apart, so the server often ends the ride before the last stages were seen here.
+    if (ride.endedReason === "arrived") return arrived;
+    if (!ride.endedReason || ride.endedReason === "owner") return { stage: "idle", stopsRemaining: null, message: null };
+    return {
+      stage: "lost",
+      stopsRemaining: null,
+      message: `Não estamos mais seguindo o ônibus e o aviso parou.${context?.follower ? "" : ` Fique de olho para descer em ${stopName}.`}`,
+    };
   }
 
   const remaining =
@@ -113,15 +134,12 @@ export function evaluateAlightStage(
       : null;
 
   const stopsRemaining = computeStopsRemaining(ride, remaining, context);
-  const stopName = ride.alightStop.name;
-  const timeLeft = ride.arrivalAt ? Date.parse(ride.arrivalAt) - Date.parse(ride.updatedAt) : NaN;
+  const timeLeft = ride.arrivalAt
+    ? Date.parse(ride.arrivalAt) - Math.max(Date.parse(ride.updatedAt), context?.now ?? 0)
+    : NaN;
 
   if (remaining !== null && remaining <= ARRIVED_METERS) {
-    return {
-      stage: "arrived",
-      stopsRemaining: 0,
-      message: `Você chegou em ${stopName}`,
-    };
+    return arrived;
   }
 
   if (
@@ -132,7 +150,9 @@ export function evaluateAlightStage(
     return {
       stage: "next",
       stopsRemaining,
-      message: `Sua parada está chegando! Prepare-se para descer em ${stopName}.`,
+      message: context?.follower
+        ? `O ônibus está chegando em ${stopName}.`
+        : `Sua parada está chegando! Prepare-se para descer em ${stopName}.`,
     };
   }
 
@@ -159,7 +179,7 @@ export function evaluateAlightStage(
 }
 
 /**
- * Only fires on strict forward progression: none -> approaching -> next -> arrived.
+ * Only fires on strict forward progression: none -> approaching -> next or lost -> arrived.
  * Never repeats the same stage or regresses when GPS jitters.
  */
 export function shouldTriggerAlightAlert(
