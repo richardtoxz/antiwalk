@@ -79,6 +79,7 @@ export class CachedSource implements Source {
   private readonly headerTimeoutMs: number;
   private epoch = 0;
   private clearPromise: Promise<void> | null = null;
+  private opened = false;
 
   constructor(url: string, store: ByteStore, inner?: Source, options: CachedSourceOptions = {}) {
     this.url = url;
@@ -93,6 +94,17 @@ export class CachedSource implements Source {
 
   async getBytes(offset: number, length: number, signal?: AbortSignal, etag?: string): Promise<RangeResponse> {
     const key = rangeCacheKey(this.url, offset, length);
+
+    // The first read of a visit answers with the stored header, so the map does not wait for the network, and looks
+    // for a new archive meanwhile. PMTiles only reads the header again when it finds out that the archive changed.
+    if (offset === 0 && !this.opened) {
+      this.opened = true;
+      const stored = await quietly(this.store.get(key));
+      if (stored) {
+        void quietly(this.getBytes(offset, length));
+        return { data: stored.data, etag: stored.etag };
+      }
+    }
     const requestEpoch = this.epoch;
 
     // The header is read network-first with a bounded timeout: a new archive (different ETag)

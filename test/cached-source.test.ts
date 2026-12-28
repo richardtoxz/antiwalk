@@ -160,6 +160,33 @@ test('a new archive version clears the old ranges', async () => {
   assert.equal(store.map.get(headerKey)?.etag, 'v2');
 });
 
+test('a new visit starts from the stored header without waiting, and still finds a new archive', async () => {
+  const url = 'https://example.test/df.pmtiles';
+  const store = memoryStore();
+  const net = fakeNetwork('v1', url, 77);
+  const visit = () => new CachedSource(url, store, net.source, { headerTimeoutMs: 25 });
+  const first = visit();
+  await first.getBytes(0, 16384);
+  await first.getBytes(2000, 10);
+  await flush();
+
+  net.setHang(true);
+  const started = performance.now();
+  const header = await visit().getBytes(0, 16384);
+  assert.equal(header.etag, 'v1');
+  assert.ok(performance.now() - started < 20);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  net.setHang(false);
+  net.setEtag('v2');
+  const next = visit();
+  assert.equal((await next.getBytes(0, 16384)).etag, 'v1');
+  await flush();
+  assert.deepEqual([...store.map.keys()], [rangeCacheKey(url, 0, 16384)]);
+  // PMTiles reads it again after a tile answered with another ETag.
+  assert.equal((await next.getBytes(0, 16384)).etag, 'v2');
+});
+
 test('stored data survives the original buffer being detached', async () => {
   const url = 'https://example.test/df.pmtiles';
   const store = memoryStore();
