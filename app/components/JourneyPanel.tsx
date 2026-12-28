@@ -565,7 +565,9 @@ export default function JourneyPanel({
     const focusFrame = window.requestAnimationFrame(() => {
       if (!dialog) return;
       const results = resumeRef.current && dialog.querySelector<HTMLElement>("[data-results]");
-      const firstInput = dialog.querySelector<HTMLInputElement>("input");
+      // The current location can fill the origin before this runs.
+      const inputs = [...dialog.querySelectorAll<HTMLInputElement>("#journey-origin, #journey-destination")];
+      const firstInput = inputs.find((input) => !input.value) ?? inputs[0];
       if (results) {
         results.focus({ preventScroll: true });
         results.scrollIntoView({ block: "start" });
