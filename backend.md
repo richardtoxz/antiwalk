@@ -90,14 +90,27 @@ A resposta usa `Content-Type: text/event-stream`. Cada evento JSON no campo `dat
 
 | Método | Caminho | Uso no app |
 |---|---|---|
-| GET | `/journeys/location-services` | Diz se a busca de endereços e as caminhadas pelas ruas estão ativas |
+| GET | `/journeys/location-services` | Diz se a busca de endereços (`addresses`), as caminhadas pelas ruas (`walking`) e o planejamento temporal/multimodal estendido (`temporalPlanning`) estão ativos |
 | GET | `/journeys/places?q=` | Lugares, paradas, estações, terminais e locais públicos para busca e origem/destino |
 | GET | `/places/nearby?lat=&lng=&radius=&limit=&kinds=` | Pontos próximos filtráveis por `kinds` (`bus`, `metro`, `bike`, `rack`, `sba`, `terminal`, `poi`, `all`; padrão `bus,metro`) |
-| POST | `/journeys` | Opções de viagem entre dois pontos, com limite de caminhada e horário de partida opcional |
+| POST | `/journeys` | Opções de viagem entre dois pontos, com limite de caminhada, horário de partida ou chegada, paginação de saídas e combinação opcional com Bike Brasília |
 
-O corpo de `POST /journeys` é `{ origin, destination, maxWalkMeters, departureAt? }` — incluindo `"cf-turnstile-response": "<token>"` quando o Cloudflare Turnstile estiver ativo —, onde origem e destino são lugares devolvidos por `/journeys/places` ou pontos escolhidos no mapa, e `departureAt` (ISO-8601 opcional) permite planejar a saída para outro horário. Cada opção traz duração, horário de chegada, trocas, metros a pé, tarifa somada e os trechos (`walk`, `bus` ou `metro`) com seus traçados.
+O corpo base de `POST /journeys` é `{ origin, destination, maxWalkMeters, departureAt? }` — incluindo `"cf-turnstile-response": "<token>"` quando o Cloudflare Turnstile estiver ativo —, onde origem e destino são lugares devolvidos por `/journeys/places` ou pontos escolhidos no mapa, e `departureAt` (ISO-8601 opcional, entre agora − 1 min e +7 dias) permite planejar a saída para outro horário.
 
-## Viagem compartilhada
+Quando `GET /journeys/location-services` retornar `temporalPlanning: true`, o frontend habilita os recursos do planejamento temporal e Bike+Transporte:
+
+- **Chegar até (`arriveBy`)**: ISO-8601 com prazo máximo de chegada. Nunca é enviado junto com `departureAt`.
+- **Paginação (`page`)**: cursor `{ direction: "earlier" | "later", departureAt, arriveBy? }` devolvido em `response.pagination` para carregar saídas anteriores ou posteriores. Quando `page` é enviado, `departureAt` e `arriveBy` não são enviados na raiz do corpo.
+- **Bike+Transporte (`includeBike`)**: enviado apenas como `includeBike: true` quando ativado pelo usuário para combinar estações Bike Brasília disponíveis no momento com ônibus e metrô.
+
+Quando `temporalPlanning` estiver ausente ou `false`, o frontend mantém estritamente o contrato legado e nunca envia `arriveBy`, `page` ou `includeBike`.
+
+A resposta de `POST /journeys` retorna:
+
+- `options`: lista de rotas com `id`, `departureAt?`, `arrivalAt`, `durationMinutes`, `transfers`, `walkMeters`, `bikeMeters?`, `baseFare`, `fareDetails?` (`currency`, `payment: "mobilidade"`, `estimated`, `fullFare`, `savings`, `freeBoardings`, `integrated`, `transfers[].{ integrated, area }`, `bikeRentalExcluded`), `tightConnection` e `legs` (`mode: "walk" | "bus" | "metro" | "bike"`, `source: "scheduled" | "realtime" | "estimated"`, `provider?`, `bikeRoute?`, `fare?`, `wheelchairAccessible?`, `path`, etc.).
+- Metadados: `departureAt` (`string | null`), `arriveBy?` (`string | null`), `metroAvailable`, `metroSource?` (`"realtime" | "estimated" | "unavailable"`), `bikeStatus?`, `areaStatus?`, `walkingStatus?`, `pagination?` (`{ earlier, later }`), `coverage`, `calculatedAt` e `notices`.
+
+## Viagem compartilhada e notificações Web Push
 
 | Método | Caminho | Uso no app |
 |---|---|---|
@@ -105,6 +118,11 @@ O corpo de `POST /journeys` é `{ origin, destination, maxWalkMeters, departureA
 | GET | `/rides/:token` | Consulta o estado atual e o trajeto de uma viagem compartilhada |
 | GET | `/rides/:token/stream` | Fluxo SSE com posições ao vivo da viagem compartilhada |
 | DELETE | `/rides/:token` | Encerra a viagem compartilhada (via `Authorization: Bearer <ownerToken>`) |
+| GET | `/push/public-key` | Descoberta de Web Push (`cache: "no-store"`): retorna `{ enabled, publicKey }` (chave VAPID P-256 em base64url) sem solicitar permissão ao navegador |
+| POST | `/rides/:token/push-subscription` | Registra a inscrição Web Push (`{ subscription: { endpoint, keys: { auth, p256dh } } }`) para alertas de desembarque da viagem (`Authorization: Bearer <ownerToken>`) |
+| DELETE | `/rides/:token/push-subscription` | Cancela o alerta Web Push da viagem (`Authorization: Bearer <ownerToken>`) sem desinscrever o navegador de outros alertas |
+| POST | `/boarding-alerts` | Cria alerta único de embarque em uma parada (`{ routeId, stopId, thresholdMinutes, subscription }` + `"cf-turnstile-response"` opcional) e retorna `{ id, ownerToken, expiresAt }` |
+| DELETE | `/boarding-alerts/:id` | Cancela um alerta de embarque pendente (`Authorization: Bearer <ownerToken>`) |
 
 O corpo de `POST /rides` é `{ routeId, tripId, vehicleId, alightStopId }` — incluindo `"cf-turnstile-response": "<token>"` quando o Cloudflare Turnstile estiver ativo.
 
