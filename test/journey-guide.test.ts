@@ -47,7 +47,7 @@ const titleAt = (now: number, live?: Parameters<typeof journeyMoments>[1]) =>
   journeyMoments(journey, live).find((moment) => moment.until > now)?.title;
 
 test("o guia diz o que fazer em cada momento da viagem", () => {
-  assert.equal(titleAt(ms("07:50")), "Saia às 08:00");
+  assert.equal(titleAt(ms("07:50")), "Saia de Casa");
   assert.equal(titleAt(ms("08:01")), "Vá a pé até Parada");
   assert.equal(titleAt(ms("08:07")), "Espere a linha 0.110");
   assert.equal(titleAt(ms("08:12")), "Desça em Terminal");
