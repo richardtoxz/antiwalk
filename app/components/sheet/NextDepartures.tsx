@@ -35,7 +35,7 @@ export default function NextDepartures({
   const today = useStopTimetable(stopId, timetableDays(now)[0].date, keepToday && live && visible && now > 0);
   const next = nextBusLabel(query.data?.next, now);
   return (
-    <span className="block truncate text-xs tabular-nums text-foreground/75">
+    <span className="block text-xs tabular-nums text-foreground/75">
       {nextDeparturesLabel(query.data?.arrivals ?? [], now) ||
         (next && `Próximo: ${next}`) ||
         scheduledLabel(today.data, now) ||
