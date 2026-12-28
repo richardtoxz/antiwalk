@@ -7,7 +7,7 @@ Rastreador e informador de horários de ônibus e metrô de Brasília (DF). Most
 - **Mapa ao vivo**: ônibus e trens do metrô posicionados no mapa, com a idade de cada posição de GPS.
 - **Próximas chegadas**: previsões por parada ou estação, separando horários programados de previsões com GPS recente.
 - **Quadro de horários**: todas as saídas de uma linha no dia, do ponto inicial ou na parada escolhida, com a última do dia.
-- **Planejamento de viagem**: sair agora, sair às ou chegar até um horário. Compara opções por duração, caminhada e baldeações, com até duas trocas, combinando ônibus, metrô, Bike Brasília e trechos a pé, com a tarifa do Cartão Mobilidade.
+- **Planejamento de viagem**: sair agora, sair às ou chegar até um horário. Compara opções por duração, caminhada e baldeações, com até duas trocas, combinando ônibus, metrô, Bike Brasília e trechos a pé, com a tarifa do Cartão Mobilidade. Ônibus que já estão na rua entram com o horário do GPS, marcados como ao vivo.
 - **Guia da viagem**: a rota escolhida diz o que fazer agora e qual é o próximo passo, acompanha o GPS dos ônibus e avisa quando um atraso faz perder a conexão.
 - **Avisos no celular**: notificação quando o ônibus está chegando à parada e quando a parada de descida se aproxima.
 - **Sinais da rede**: alertas de operação, atraso costumeiro da linha, lotação informada por passageiros, ônibus acessíveis, abrigos das paradas e entradas das estações.

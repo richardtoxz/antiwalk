@@ -239,6 +239,9 @@ export default function JourneyOptionCard({
                       · {stopsLabel(stopsCount)}
                     </span>
                   )}
+                  {leg.source === "realtime" && (
+                    <span className="font-medium text-foreground/75">· ao vivo</span>
+                  )}
                 </span>
               )}
             </span>
