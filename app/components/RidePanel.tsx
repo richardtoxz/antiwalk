@@ -370,10 +370,12 @@ function OwnRideCard({
   const ride = state.kind === "ready" ? state.ride : null;
   const trip = state.kind === "ready" ? state.trip : null;
   const done = state.kind === "missing" || ride?.status === "ended";
-  // Off the bus, the journey guide under this card has the next step.
+  // Off the bus, the journey guide under this card has the next step. A ride that lost its bus
+  // stays, because the passenger still counts on its alert.
+  const lostBus = ride?.endedReason === "signal-lost" || ride?.endedReason === "expired";
   useEffect(() => {
-    if (done && hasGuide) saveOwnRide(null);
-  }, [done, hasGuide]);
+    if (done && hasGuide && !lostBus) saveOwnRide(null);
+  }, [done, hasGuide, lostBus]);
   const positionNote = ride ? ridePositionNote(ride, now) : null;
   const push = useWebPush(!done && Boolean(ride?.alightStop));
   const alight = useAlightAlert(ride, alightAlertEnabled && !done, trip, own.shareToken);
