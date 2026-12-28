@@ -10,6 +10,7 @@ import {
   clockWithDay,
   getJourneys,
   getLocationServices,
+  journeyErrorMessage,
   localTime,
   pageFrom,
   timeWithDay,
@@ -18,7 +19,6 @@ import {
   type JourneyResponse,
   type Place,
 } from "@/lib/transport/journeys";
-import { getErrorMessage } from "@/lib/transport/hooks";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import { useConnection } from "./ConnectionBanner";
@@ -675,7 +675,7 @@ export default function JourneyPanel({
     );
 
   const handleRequestPage = (cursor: JourneyPageCursor | null) => {
-    if (!origin || !destination || !canPaginate) return;
+    if (!origin || !destination || !canSearch) return;
     // The chosen time went by with the routes open: whoever is still here leaves now.
     const late = !cursor && !isJourneyTimeWithinBackendWindow(effectiveTimeMode, effectiveTargetTime, now);
     if (late) handleTimeChange("now", null);
@@ -691,6 +691,8 @@ export default function JourneyPanel({
       page: cursor,
     });
   };
+
+  const handleSearchAgain = () => handleRequestPage(pageFrom(lastSubmitted?.page, now));
 
   // Follows the hint of a search with no routes. Leaves some minutes to spare in case the measured walk is longer.
   const hint = journeyData?.hint;
@@ -839,11 +841,12 @@ export default function JourneyPanel({
             className="glass-card mt-4 rounded-[1.25rem] border border-amber-700/30 bg-card/75 p-3.5 text-sm shadow-sm dark:border-amber-300/30 [@media(prefers-reduced-transparency:reduce)]:bg-card"
           >
             <p className="font-semibold text-amber-950 dark:text-amber-200">
-              {getErrorMessage(journeyError)}
+              {journeyErrorMessage(journeyError)}
             </p>
-            <p className="mt-1 text-xs text-foreground/80">
-              Confira os pontos escolhidos ou tente buscar novamente.
-            </p>
+            <button type="button" disabled={!canSearch} onClick={handleSearchAgain} className={cn(HINT_BUTTON, "mt-3")}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+              <span>Tentar de novo</span>
+            </button>
           </div>
         )}
 

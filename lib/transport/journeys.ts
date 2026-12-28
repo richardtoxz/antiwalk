@@ -1,4 +1,4 @@
-import { fetchJson } from "./http.ts";
+import { fetchJson, HttpError, NETWORK_ERROR_STATUS } from "./http.ts";
 
 /** Name of a place taken from the GPS of the device. */
 export const CURRENT_LOCATION = "Minha localização";
@@ -252,6 +252,17 @@ function normalizePageCursor(
     return { direction: page.direction, departureAt, arriveBy };
   }
   return { direction: page.direction, departureAt };
+}
+
+/** Why a search failed. The server explains what it refuses, and nothing here is repeated by itself. */
+export function journeyErrorMessage(error: unknown): string {
+  if (error instanceof HttpError) {
+    const reason = (error.details as { error?: unknown } | null)?.error;
+    if (typeof reason === "string") return reason;
+    if (error.status === NETWORK_ERROR_STATUS) return "Sem conexão com o servidor. Confira sua internet.";
+    if (error.status === 408) return "A busca demorou demais.";
+  }
+  return "Não foi possível calcular a viagem agora.";
 }
 
 /** A page while it can still be asked for: nothing is left before now, and the server refuses a time gone by. */

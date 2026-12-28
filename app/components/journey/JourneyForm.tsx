@@ -235,7 +235,7 @@ export default function JourneyForm({
           )}
         >
           O cálculo de rotas depende do servidor, que está sem conexão agora.
-          Você ainda pode marcar origem e destino no mapa; as opções aparecem
+          Você ainda pode marcar origem e destino no mapa e buscar as rotas
           quando a conexão voltar.
         </p>
       )}

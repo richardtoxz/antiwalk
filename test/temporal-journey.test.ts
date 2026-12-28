@@ -5,6 +5,7 @@ import {
   getLocationServices,
   placeKindLabel,
   clockWithDay,
+  journeyErrorMessage,
   pageFrom,
   timeWithDay,
   type JourneyLeg,
@@ -12,6 +13,7 @@ import {
   type Place,
 } from "../lib/transport/journeys.ts";
 import { resetConnectionForTests } from "../lib/transport/connection.ts";
+import { HttpError } from "../lib/transport/http.ts";
 import {
   formatDistanceMeters,
   getOptionBikeMeters,
@@ -613,4 +615,12 @@ test("depois que a primeira opção sai, as saídas posteriores são as de agora
   const ahead = { direction: "earlier", departureAt: "2026-12-28T10:50:00.000Z" } as const;
   assert.equal(pageFrom(ahead, now), ahead);
   assert.equal(pageFrom(null, now), null);
+});
+
+test("a busca que falha diz o motivo do servidor e não promete tentar sozinha", () => {
+  const limited = new HttpError("Request failed with status 429", 429, { error: "Muitas consultas de rota em sequência. Aguarde um momento." });
+  assert.equal(journeyErrorMessage(limited), "Muitas consultas de rota em sequência. Aguarde um momento.");
+  assert.equal(journeyErrorMessage(new HttpError("Network error", 0, null)), "Sem conexão com o servidor. Confira sua internet.");
+  assert.equal(journeyErrorMessage(new HttpError("Request timeout", 408, null)), "A busca demorou demais.");
+  assert.equal(journeyErrorMessage(new HttpError("Request failed with status 502", 502, "<html>")), "Não foi possível calcular a viagem agora.");
 });
