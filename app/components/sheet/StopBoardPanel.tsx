@@ -46,7 +46,7 @@ export interface StopBoardStop {
 export interface StopBoardPanelProps {
   stop: StopBoardStop;
   onClose: () => void;
-  onSelectLine: (line: string, stopId?: number) => void;
+  onSelectLine: (line: string, stopId?: number, tripId?: number) => void;
   onFocusLocation?: (lat: number, lng: number) => void;
   onPlanToPlace?: (place: Place) => void;
   now?: number;
@@ -427,7 +427,7 @@ export default function StopBoardPanel({
                   <li key={`${arrival.routeId}:${arrival.tripId}:${arrival.arrivalAt}:${index}`}>
                     <button
                       type="button"
-                      onClick={() => onSelectLine(arrival.line, stop.stopId)}
+                      onClick={() => onSelectLine(arrival.line, stop.stopId, arrival.tripId)}
                       className="glass-card glass-interactive flex min-h-16 w-full items-center gap-3 rounded-[1.25rem] px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="min-w-0 flex-1">

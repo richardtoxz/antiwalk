@@ -3,6 +3,7 @@ import test from "node:test";
 import { computeJourneyBadges } from "../app/components/journey/journey-metrics.ts";
 import {
   INITIAL_TRANSIT_SELECTION_STATE,
+  resolveEffectiveDirections,
   transitSelectionReducer,
 } from "../app/components/shell/useTransitSelection.ts";
 import type { LinkTarget } from "../lib/navigation/share-link.ts";
@@ -169,4 +170,25 @@ test("numa linha circular, o ao vivo é do ônibus da viagem e não do que passa
   assert.equal(own(bus), "o dela");
   assert.equal(own({ ...bus, startsAt: at("08:12") }), undefined, "sem GPS do ônibus dela, vale o horário");
   assert.equal(own({ ...bus, startsAt: undefined }), "antes", "viagem guardada antes de o servidor dizer");
+});
+
+test("a linha aberta por uma parada mostra o sentido em que se embarca nela", () => {
+  const direction = (directionId: number, stopIds: number[]) => ({
+    directionId, tripId: directionId + 10, tripDetails: { stops: stopIds.map((stopId) => ({ stopId })) },
+  });
+  const details = {
+    "0.808": { trips: [{ tripId: 10, directionId: 0 }, { tripId: 11, directionId: 1 }], directions: [direction(0, [1, 2, 5, 3]), direction(1, [3, 5, 4, 1])] },
+  } as never;
+  const open = (stopId: number, tripId?: number) =>
+    transitSelectionReducer(INITIAL_TRANSIT_SELECTION_STATE, {
+      type: "SELECT_RESULT", result: { id: "", type: "line", title: "", subtitle: "", shortName: "0.808" }, boarding: { stopId, tripId },
+    });
+  const shown = (state: ReturnType<typeof open>) =>
+    resolveEffectiveDirections(state.selectedLines, state.lineDirections, details, state.boardings)["0.808"];
+  assert.equal(shown(open(4)), 1);
+  assert.equal(shown(open(2)), 0);
+  assert.equal(shown(open(3)), 1, "no terminal, embarca-se no que sai dele");
+  assert.equal(shown(open(5, 11)), 1, "a parada é dos dois sentidos, mas a chegada tocada é de um");
+  const turned = transitSelectionReducer(open(4), { type: "CHANGE_LINE_DIRECTION", line: "0.808", directionId: 0 });
+  assert.equal(shown(turned), 0, "quem troca o sentido manda");
 });

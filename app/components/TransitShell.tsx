@@ -117,6 +117,7 @@ export default function TransitShell() {
     selectedLines: state.selectedLines,
     focusedLine: state.focusedLine,
     lineDirections: state.lineDirections,
+    boardings: state.boardings,
     routeOverrides: state.routeOverrides,
   });
 
@@ -349,7 +350,8 @@ export default function TransitShell() {
   }, [state.hydratedFromUrl, state.journey]);
 
   const openLineAtStop = useCallback(
-    (line: string, stopId?: number) => selectResult(lineSelection(line), stopId ?? null),
+    (line: string, stopId?: number, tripId?: number) =>
+      selectResult(lineSelection(line), stopId ? { stopId, tripId } : undefined),
     [selectResult],
   );
   const openStation = useCallback(

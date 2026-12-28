@@ -13,7 +13,7 @@ import { transportQueryKeys } from "@/lib/transport/query-keys";
 import { stopsAhead } from "@/lib/transport/rides";
 import type { BusRouteDetailsResponse } from "@/lib/transport/types";
 import type { RideCandidate } from "../RidePanel";
-import { resolveEffectiveDirections } from "./useTransitSelection";
+import { resolveEffectiveDirections, type Boarding } from "./useTransitSelection";
 import type { DirectionalBusVehicle } from "./useVehicleAnimation";
 
 /**
@@ -24,11 +24,13 @@ export function useBusLineData({
   selectedLines,
   focusedLine,
   lineDirections,
+  boardings,
   routeOverrides,
 }: {
   selectedLines: string[];
   focusedLine: string | null;
   lineDirections: Record<string, number>;
+  boardings: Record<string, Boarding>;
   routeOverrides: Record<string, number>;
 }) {
   const lineRoutesQueries = useQueries({
@@ -85,8 +87,8 @@ export function useBusLineData({
   }, [resolvedRouteKey, routesData]);
 
   const effectiveLineDirections = useMemo(
-    () => resolveEffectiveDirections(selectedLines, lineDirections, activeBusRoutesData),
-    [selectedLines, lineDirections, activeBusRoutesData],
+    () => resolveEffectiveDirections(selectedLines, lineDirections, activeBusRoutesData, boardings),
+    [selectedLines, lineDirections, activeBusRoutesData, boardings],
   );
 
   const {

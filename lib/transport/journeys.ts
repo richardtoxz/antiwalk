@@ -213,7 +213,7 @@ export function getArrivals(
   signal?: AbortSignal
 ) {
   return fetchJson<ArrivalsResponse>(
-    `/stops/${stopId}/arrivals?routeId=${routeId}`,
+    `/routes/${routeId}/arrivals?stopId=${stopId}`,
     { signal, timeoutMs: 20000 }
   );
 }

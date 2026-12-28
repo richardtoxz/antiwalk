@@ -11,11 +11,19 @@ import type { NavTab } from "../BottomNav";
 
 export type PickingTarget = "origin" | "destination" | "saved-home" | "saved-work";
 
+/** A stop to board a line at, and the trip when it was one of its arrivals. */
+export interface Boarding {
+  stopId: number;
+  tripId?: number;
+}
+
 export interface TransitSelectionState {
   hydratedFromUrl: boolean;
   selectedLines: string[];
   focusedLine: string | null;
   lineDirections: Record<string, number>;
+  /** Where each line was opened from: it shows the direction to board there, until another is chosen. */
+  boardings: Record<string, Boarding>;
   selectedStationCode: string | null;
   selectedPlatform: string | null;
   selectedStopId: number | null;
@@ -46,7 +54,7 @@ export interface Hydration {
 
 export type TransitSelectionAction =
   | ({ type: "HYDRATE_FROM_URL" } & Hydration)
-  | { type: "SELECT_RESULT"; result: SearchSelection; stopId?: number | null }
+  | { type: "SELECT_RESULT"; result: SearchSelection; boarding?: Boarding }
   | { type: "SELECT_STATION_CODE"; code: string | null }
   | { type: "SELECT_FOCUSED_LINE"; line: string | null }
   | { type: "REMOVE_LINE"; line: string }
@@ -73,6 +81,7 @@ export const INITIAL_TRANSIT_SELECTION_STATE: TransitSelectionState = {
   selectedLines: [],
   focusedLine: null,
   lineDirections: {},
+  boardings: {},
   selectedStationCode: null,
   selectedPlatform: null,
   selectedStopId: null,
@@ -156,7 +165,7 @@ export function transitSelectionReducer(
     case "SELECT_RESULT": {
       const base: TransitSelectionState = {
         ...state,
-        selectedStopId: action.stopId ?? null,
+        selectedStopId: action.boarding?.stopId ?? null,
         selectedStopBoard: null,
         nearbyOpen: false,
         activeTab: "explore",
@@ -185,6 +194,7 @@ export function transitSelectionReducer(
         selectedLines,
         focusedLine: line,
         lineDirections,
+        boardings: action.boarding ? { ...state.boardings, [line]: action.boarding } : state.boardings,
       };
     }
 
@@ -232,12 +242,15 @@ export function transitSelectionReducer(
       delete nextDirections[action.line];
       const nextOverrides = { ...state.routeOverrides };
       delete nextOverrides[action.line];
+      const nextBoardings = { ...state.boardings };
+      delete nextBoardings[action.line];
       const removedFocused = state.focusedLine === action.line;
       return {
         ...state,
         selectedLines: remaining,
         lineDirections: nextDirections,
         routeOverrides: nextOverrides,
+        boardings: nextBoardings,
         focusedLine: removedFocused
           ? remaining.length > 0
             ? remaining[remaining.length - 1]
@@ -248,9 +261,11 @@ export function transitSelectionReducer(
     }
 
     case "CHANGE_LINE_DIRECTION": {
-      if (state.lineDirections[action.line] === action.directionId) return state;
+      const { [action.line]: boarding, ...boardings } = state.boardings;
+      if (boarding === undefined && state.lineDirections[action.line] === action.directionId) return state;
       return {
         ...state,
+        boardings,
         lineDirections: {
           ...state.lineDirections,
           [action.line]: action.directionId,
@@ -344,6 +359,7 @@ export function transitSelectionReducer(
         selectedLines: nextLines,
         routeOverrides: nextOverrides,
         lineDirections: nextDirections,
+        boardings: {},
         focusedLine: nextLines[0] ?? null,
         selectedStationCode: nextStationCode,
         selectedPlatform: null,
@@ -490,11 +506,19 @@ export function resolveEffectiveDirections(
   selectedLines: string[],
   lineDirections: Record<string, number>,
   activeBusRoutesData: Record<string, BusRouteDetailsResponse>,
+  boardings: Record<string, Boarding> = {},
 ): Record<string, number> {
   const resolved: Record<string, number> = {};
   for (const line of selectedLines) {
-    const stored = lineDirections[line];
-    const directions = activeBusRoutesData[line]?.directions;
+    const { directions, trips } = activeBusRoutesData[line] ?? {};
+    const boarding = boardings[line];
+    const boardable = directions
+      // Nobody boards at the last stop: at a terminal, the bus to take goes the other way.
+      ?.filter((d) => d.tripDetails?.stops.slice(0, -1).some((stop) => stop.stopId === boarding?.stopId))
+      .map((d) => d.directionId);
+    const stored =
+      trips?.find((trip) => Number(trip.tripId) === boarding?.tripId)?.directionId ??
+      (boardable?.length && !boardable.includes(lineDirections[line]) ? boardable[0] : lineDirections[line]);
     if (directions && directions.length > 0) {
       const isValid = stored !== undefined && directions.some((d) => d.directionId === stored);
       resolved[line] = isValid ? stored : directions[0].directionId;
@@ -515,8 +539,8 @@ export function useTransitSelection() {
     [],
   );
 
-  const selectResult = useCallback((result: SearchSelection, stopId?: number | null) => {
-    dispatch({ type: "SELECT_RESULT", result, stopId });
+  const selectResult = useCallback((result: SearchSelection, boarding?: Boarding) => {
+    dispatch({ type: "SELECT_RESULT", result, boarding });
   }, []);
 
   const selectStationCode = useCallback((code: string | null) => {

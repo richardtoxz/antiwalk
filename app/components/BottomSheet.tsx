@@ -81,7 +81,7 @@ export interface BottomSheetProps {
   favorites?: SearchSelection[];
   onToggleFavorite?: (item: SearchSelection) => ToggleFavoriteResult | void;
   onShare?: () => Promise<"shared" | "copied" | "failed">;
-  onOpenNearbyLine?: (line: string, stopId?: number) => void;
+  onOpenNearbyLine?: (line: string, stopId?: number, tripId?: number) => void;
   onOpenNearbyStation?: (code: string, name: string) => void;
   onPlanToPlace?: (place: Place) => void;
   onPickSavedPlace?: (slot: SavedPlaceSlot) => void;
@@ -156,10 +156,10 @@ export default function BottomSheet(props: BottomSheetProps) {
     [closePanel, onOpenNearbyLine],
   );
   const openStopBoardLine = useCallback(
-    (line: string, stopId?: number) => {
+    (line: string, stopId?: number, tripId?: number) => {
       closePanel();
       if (onOpenNearbyLine) {
-        onOpenNearbyLine(line, stopId);
+        onOpenNearbyLine(line, stopId, tripId);
       } else {
         onSelectResult(lineSelection(line));
       }
