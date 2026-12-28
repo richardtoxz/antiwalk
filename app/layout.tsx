@@ -4,7 +4,11 @@ import QueryProvider from "./components/QueryProvider";
 import { ThemeProvider } from "./components/ThemeProvider";
 import "./globals.css";
 
-const barlow = Barlow({ subsets: ["latin"], weight: ["400", "500", "600", "700"] });
+const barlow = Barlow({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+});
 
 const themeScript = `
 (function() {
@@ -64,8 +68,9 @@ export const metadata: Metadata = {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },
       { url: "/icon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icon-192x192.png", sizes: "192x192", type: "image/png" },
     ],
-    apple: "/apple-icon.png",
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
   },
   manifest: "/manifest.json",
   appleWebApp: {
@@ -75,6 +80,14 @@ export const metadata: Metadata = {
   },
   formatDetection: {
     telephone: false,
+  },
+  openGraph: {
+    title: "Antiwalk - Ônibus e metrô do DF em tempo real",
+    description:
+      "Encontre linhas de ônibus, estações de metrô e planeje suas rotas no Distrito Federal com facilidade.",
+    locale: "pt_BR",
+    type: "website",
+    siteName: "Antiwalk",
   },
 };
 
@@ -99,7 +112,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <script dangerouslySetInnerHTML={{ __html: swScript }} />
       </head>
-      <body className={`${barlow.className} antialiased overscroll-none`}>
+      <body className={`${barlow.className} antialiased overscroll-none bg-background text-foreground`}>
         <ThemeProvider>
           <QueryProvider>{children}</QueryProvider>
         </ThemeProvider>
