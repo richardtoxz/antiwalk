@@ -347,8 +347,8 @@ export const isRideLive = (ride: Ride | null, now: number): boolean =>
 /** A warning about the position, or null while it is fresh. */
 export function ridePositionNote(ride: Ride, now: number, alertOn = false): string | null {
   if (ride.status !== "active") return null;
-  // The server does not send the alighting alert from a position this old or off the route.
-  const risk = alertOn ? " O aviso para descer pode não tocar: fique de olho na sua parada." : "";
+  // From a position this old or off the route, the server only has its last forecast to send the alert.
+  const risk = alertOn ? " O aviso para descer pode atrasar: fique de olho na sua parada." : "";
   if (!ride.position) return `Aguardando a posição do ônibus.${risk}`;
   if (ride.offRoute) {
     return `O ônibus está fora do trajeto previsto, então não há previsão agora.${risk}`;
