@@ -117,12 +117,18 @@ export default function MetroStationAccess({
           {nearest && nearestLabel && (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-foreground/15 bg-foreground/[0.04] px-2.5 py-2 dark:bg-white/[0.06]">
               <div className="min-w-0 flex-1">
-                <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-foreground/75">
+                <p className="inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums text-foreground/75">
                   <Compass className="h-3 w-3 shrink-0" aria-hidden />
-                  <span>Mais próximo de você</span>
+                  <span>
+                    Mais próximo ·{" "}
+                    {formatEntranceDistance(nearest.distanceMeters)}
+                  </span>
                 </p>
-                <p className="mt-0.5 truncate text-xs font-semibold text-foreground tabular-nums">
-                  {nearestLabel} · {formatEntranceDistance(nearest.distanceMeters)}
+                <p
+                  className="mt-0.5 truncate text-xs font-semibold text-foreground"
+                  title={nearestLabel}
+                >
+                  {nearestLabel}
                 </p>
               </div>
               {onFocusEntrance && (
