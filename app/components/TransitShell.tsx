@@ -211,11 +211,12 @@ export default function TransitShell() {
   );
 
   const openRideCandidate = useCallback(
-    (key: string) => {
+    (key: string, alightStopId?: number) => {
       const candidate = buildRideCandidate(key);
-      if (!candidate) return;
+      if (!candidate) return false;
       setActiveTab("explore");
-      setRideCandidate(candidate);
+      setRideCandidate({ ...candidate, alightStopId });
+      return true;
     },
     [buildRideCandidate, setActiveTab],
   );
@@ -400,6 +401,7 @@ export default function TransitShell() {
         onCloseRideCandidate={closeRideCandidate}
         journey={state.journey}
         onOpenPlanner={() => selection.setPlannerOpen(true)}
+        onAlightAlert={openRideCandidate}
         onClearJourney={selection.clearJourney}
         plannerMounted={state.plannerMounted}
         plannerOpen={state.plannerOpen}

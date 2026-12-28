@@ -14,7 +14,7 @@ import {
 import { useAlightAlert } from "@/lib/hooks/useAlightAlert";
 import { useWebPush } from "@/lib/transport/hooks";
 import { HttpError } from "@/lib/transport/http";
-import { pushErrorMessage, setRidePush } from "@/lib/transport/push";
+import { pushErrorMessage, requestPushSubscription, setRidePush } from "@/lib/transport/push";
 import { endRide, rideErrorMessage, startRide } from "@/lib/transport/rides-api";
 import {
   minutesUntil,
@@ -50,6 +50,8 @@ export interface RideCandidate {
   color: string;
   /** Stops still ahead of the bus, in trip order. */
   stops: RideStop[];
+  /** Where the passenger gets off, when already known. */
+  alightStopId?: number;
 }
 
 interface RidePanelProps {
@@ -141,9 +143,9 @@ export default function RidePanel({
         candidate={candidate}
         now={now}
         onClose={onCloseCandidate}
-        onStarted={async (started, ride) => {
+        onStarted={async (started, ride, share) => {
           onCloseCandidate();
-          setNotice(shareNotice[await shareRide(ride, started.shareToken)]);
+          if (share) setNotice(shareNotice[await shareRide(ride, started.shareToken)]);
         }}
       />
     );
@@ -160,11 +162,14 @@ function StartRideCard({
   candidate: RideCandidate;
   now: number;
   onClose: () => void;
-  onStarted: (own: OwnRide, ride: Ride) => void;
+  onStarted: (own: OwnRide, ride: Ride, share: boolean) => void;
 }) {
   const selectId = useId();
-  const [stopId, setStopId] = useState("");
-  const [busy, setBusy] = useState(false);
+  const push = useWebPush();
+  const [stopId, setStopId] = useState(
+    candidate.stops.some((stop) => stop.stopId === candidate.alightStopId) ? String(candidate.alightStopId) : "",
+  );
+  const [busy, setBusy] = useState<"share" | "alert" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
@@ -183,10 +188,12 @@ function StartRideCard({
     if (token) setTurnstileError(null);
   };
 
-  const start = async () => {
-    setBusy(true);
+  const start = async (goal: "share" | "alert") => {
+    setBusy(goal);
     setError(null);
     try {
+      // Before the ride starts: browsers only ask for permission right after a tap.
+      if (goal === "alert" && push) await requestPushSubscription(push);
       const started = await startRide(
         {
           routeId: candidate.routeId,
@@ -204,19 +211,25 @@ function StartRideCard({
         vehicleId: candidate.vehicleId,
       };
       saveOwnRide(own);
-      onStarted(own, started.ride);
+      onStarted(own, started.ride, goal === "share");
+      // The ride card shows whether the alert is on and lets the passenger try again.
+      if (goal === "alert") await setRidePush(own, push).catch(() => {});
     } catch (failure) {
       if (!mountedRef.current) return;
       setError(
-        rideErrorMessage(failure, "Não foi possível começar a viagem agora."),
+        failure instanceof DOMException
+          ? pushErrorMessage(failure)
+          : rideErrorMessage(failure, "Não foi possível começar a viagem agora."),
       );
-      setBusy(false);
+      setBusy(null);
       if (TURNSTILE_ENABLED) {
         setTurnstileToken("");
         setTurnstileResetKey((k) => k + 1);
       }
     }
   };
+
+  const blocked = busy !== null || (TURNSTILE_ENABLED && !turnstileToken);
 
   return (
     <section className={CARD} aria-labelledby={`${selectId}-title`}>
@@ -230,7 +243,7 @@ function StartRideCard({
             id={`${selectId}-title`}
             className="text-base font-semibold leading-tight"
           >
-            Compartilhar este ônibus
+            Estou neste ônibus
           </h2>
           <p className="mt-0.5 truncate text-xs text-foreground/75 tabular-nums">
             Veículo {candidate.vehicleId} · Sentido {candidate.headsign}
@@ -253,7 +266,7 @@ function StartRideCard({
         id={selectId}
         value={stopId}
         onChange={(event) => setStopId(event.target.value)}
-        disabled={busy}
+        disabled={busy !== null}
         className="mt-1.5 min-h-11 w-full rounded-xl border border-foreground/20 bg-background/65 px-3 text-base text-foreground focus:bg-background/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <option value="">Ainda não sei</option>
@@ -274,15 +287,26 @@ function StartRideCard({
           Verificando segurança…
         </p>
       )}
-      <div className="mt-3.5 flex">
+      <div className="mt-3.5 flex flex-col gap-2">
+        {push && stopId && (
+          <button
+            type="button"
+            onClick={() => void start("alert")}
+            disabled={blocked}
+            className={RIDE_PRIMARY_BUTTON}
+          >
+            <BellRing className="h-4 w-4 shrink-0" aria-hidden />
+            {busy === "alert" ? "Ligando o aviso…" : "Avisar para descer"}
+          </button>
+        )}
         <button
           type="button"
-          onClick={start}
-          disabled={busy || (TURNSTILE_ENABLED && !turnstileToken)}
-          className={RIDE_PRIMARY_BUTTON}
+          onClick={() => void start("share")}
+          disabled={blocked}
+          className={push && stopId ? RIDE_SECONDARY_BUTTON : RIDE_PRIMARY_BUTTON}
         >
           <Share2 className="h-4 w-4 shrink-0" aria-hidden />
-          {busy ? "Gerando link…" : "Enviar link ao vivo"}
+          {busy === "share" ? "Gerando link…" : "Enviar link ao vivo"}
         </button>
       </div>
       {error && (
@@ -459,7 +483,7 @@ function OwnRideCard({
               id={headingId}
               className="text-base font-semibold leading-tight"
             >
-              {done ? "Viagem encerrada" : "Viagem compartilhada"}
+              {done ? "Viagem encerrada" : "Sua viagem"}
             </h2>
             <RideStatusPill active={!done} />
           </div>

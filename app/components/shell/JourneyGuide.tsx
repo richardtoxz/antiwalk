@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Bike, Bus, Check, ChevronDown, Footprints, Share2, TrainFront, X } from "lucide-react";
+import { Bell, Bike, Bus, Check, ChevronDown, Footprints, Share2, TrainFront, X } from "lucide-react";
 import {
   formatDurationMinutes,
   getOptionBikeMeters,
@@ -13,25 +13,29 @@ import {
 import {
   journeyMoments,
   journeyStopsToWatch,
+  watchedStop,
   type JourneyMoment,
-  type LiveTime,
+  type WatchedStop,
 } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { getTripArrivals, localTime, type JourneyOption, type Place } from "@/lib/transport/journeys";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import BoardingAlerts from "../sheet/BoardingAlerts";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 
 const LIVE_REFRESH_MS = 60_000;
 const SAME_TRIP_MS = 30 * 60_000;
+// How long the server keeps a boarding alert.
+const BOARDING_ALERT_MS = 60 * 60_000;
 const MODE_ICONS = { walk: Footprints, bike: Bike, bus: Bus, metro: TrainFront };
 const BUTTON =
   "glass-interactive min-h-11 rounded-xl px-3.5 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const clock = (at: number) => localTime(new Date(at).toISOString());
 
-/** Times of the journey's buses at its stops, for those with recent GPS. */
-function useLiveTimes(journey: JourneyOption, now: number): LiveTime {
+/** The live arrivals of the journey's buses at its stops, for those with recent GPS. */
+function useLiveArrivals(journey: JourneyOption, now: number) {
   const visible = usePageVisible();
   const watched = journeyStopsToWatch(journey, now);
   const results = useQueries({
@@ -43,14 +47,14 @@ function useLiveTimes(journey: JourneyOption, now: number): LiveTime {
       retry: false,
     })),
   });
-  return ({ tripId, stopId, scheduledAt }) => {
+  return ({ tripId, stopId, scheduledAt }: WatchedStop) => {
     const index = watched.findIndex((stop) => stop.tripId === tripId && stop.stopId === stopId);
-    const times = (results[index]?.data?.arrivals ?? [])
+    return (results[index]?.data?.arrivals ?? [])
       .filter((arrival) => arrival.source === "realtime")
-      .map((arrival) => Date.parse(arrival.arrivalAt))
-      .filter((at) => Math.abs(at - scheduledAt) < SAME_TRIP_MS)
-      .sort((a, b) => Math.abs(a - scheduledAt) - Math.abs(b - scheduledAt));
-    return times[0] ?? null;
+      .map((arrival) => ({ at: Date.parse(arrival.arrivalAt), vehicleId: arrival.vehicleId }))
+      .filter(({ at }) => Math.abs(at - scheduledAt) < SAME_TRIP_MS)
+      .sort((a, b) => Math.abs(a.at - scheduledAt) - Math.abs(b.at - scheduledAt))
+      .at(0);
   };
 }
 
@@ -93,6 +97,7 @@ export default function JourneyGuide({
   destination,
   className,
   onOtherRoutes,
+  onAlightAlert,
   onClose,
 }: {
   journey: JourneyOption;
@@ -100,6 +105,8 @@ export default function JourneyGuide({
   destination: Place | null;
   className: string;
   onOtherRoutes: () => void;
+  /** Starts following a bus, by line and vehicle, to warn before a stop. False when it is not on the map. */
+  onAlightAlert: (busKey: string, stopId: number) => boolean;
   onClose: () => void;
 }) {
   const now = useVisibleClock();
@@ -107,10 +114,15 @@ export default function JourneyGuide({
   const stepsId = useId();
   const currentRow = useRef<HTMLLIElement>(null);
   const { message, announce } = useTransientStatus();
-  const moments = journeyMoments(journey, useLiveTimes(journey, now));
+  const liveArrival = useLiveArrivals(journey, now);
+  const moments = journeyMoments(journey, (stop) => liveArrival(stop)?.at ?? null);
   const index = moments.findIndex((moment) => moment.until > now);
   const current = moments[index];
   const next = current && moments[index + 1];
+  const boarding = [current, next].find((moment) => moment?.step === "board" && moment.until - now < BOARDING_ALERT_MS);
+  const boardStop = boarding && watchedStop(boarding.leg, "from");
+  const alightStop = current?.step === "alight" ? watchedStop(current.leg, "to") : null;
+  const ridingVehicle = alightStop && liveArrival(alightStop)?.vehicleId;
   const fare = summarizeJourneyFare(journey);
   const departure = getOptionDepartureAt(journey);
   const notices = [
@@ -129,6 +141,12 @@ export default function JourneyGuide({
     const result = await shareJourneyOption(journey, origin?.name, destination?.name);
     if (result === "copied") announce("Resumo copiado!");
     else if (result === "failed") announce("Não foi possível compartilhar agora.");
+  };
+
+  const alertAlighting = (stop: WatchedStop) => {
+    if (!onAlightAlert(`${current?.leg.line}:${ridingVehicle}`, stop.stopId)) {
+      announce("Ônibus sem posição no mapa. Tente de novo em instantes.");
+    }
   };
 
   return (
@@ -190,6 +208,24 @@ export default function JourneyGuide({
           </ol>
           <p className="mt-3 text-xs text-foreground/75">{notices.join(" ")}</p>
         </div>
+      )}
+
+      {boardStop && (
+        <BoardingAlerts
+          stopId={boardStop.stopId}
+          arrivals={[{ routeId: Number(boardStop.routeId), line: boarding.leg.line ?? "" }]}
+          now={now}
+        />
+      )}
+      {alightStop && ridingVehicle && (
+        <button
+          type="button"
+          onClick={() => alertAlighting(alightStop)}
+          className={cn(BUTTON, "mt-3 flex w-full items-center justify-center gap-2 bg-cta/25")}
+        >
+          <Bell className="h-4 w-4" aria-hidden />
+          Avisar para descer
+        </button>
       )}
 
       <div className="mt-3 flex gap-2">

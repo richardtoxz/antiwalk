@@ -76,6 +76,19 @@ test("só as paradas de ônibus próximas do horário são consultadas ao vivo",
   assert.deepEqual(journeyStopsToWatch(journey, ms("08:50")), []);
 });
 
+test("numa viagem longa, a parada de descida é acompanhada desde o embarque", () => {
+  const long = { ...journey, legs: [leg("bus", "Parada", "Terminal", "08:10", "09:40", { line: "0.110", routeId: 7, tripId: 42 })] };
+  assert.equal(journeyStopsToWatch(long, ms("08:05")).length, 1);
+  assert.equal(journeyStopsToWatch(long, ms("08:12")).length, 2);
+});
+
+test("o guia separa a espera do ônibus da hora de descer dele", () => {
+  assert.deepEqual(
+    journeyMoments(journey).map(({ step, leg }) => `${step} ${leg.mode}`),
+    ["go walk", "go walk", "board bus", "alight bus", "board metro", "alight metro", "go walk"],
+  );
+});
+
 test("a duração mostrada não conta a espera antes de sair", () => {
   assert.equal(getOptionTravelMinutes(journey), 52);
   const later = { ...journey, id: "b", departureAt: at("08:40"), arrivalAt: at("09:10"), durationMinutes: 90 };

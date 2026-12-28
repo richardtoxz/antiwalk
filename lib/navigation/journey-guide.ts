@@ -4,6 +4,10 @@ import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
 
 export interface JourneyMoment {
   mode: JourneyLeg["mode"];
+  /** What it asks for: moving on foot or by bike, waiting for a ride, or getting off it. */
+  step: "go" | "board" | "alight";
+  /** The leg of the journey it belongs to. */
+  leg: JourneyLeg;
   title: string;
   detail: string;
   /** When this moment ends, in milliseconds. */
@@ -29,7 +33,7 @@ const KEEP_AFTER_ARRIVAL_MS = 30 * 60_000;
 const WATCH_BEFORE_MS = 30 * 60_000;
 const WATCH_AFTER_MS = 15 * 60_000;
 
-function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | null {
+export function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | null {
   const stopId = Number(leg[end].stopId);
   if (leg.mode !== "bus" || leg.routeId == null || leg.tripId == null || !Number.isSafeInteger(stopId) || stopId <= 0) return null;
   const at = end === "from" ? leg.departureAt : leg.arrivalAt;
@@ -38,14 +42,14 @@ function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | null {
 
 /** Bus stops of the journey whose live times matter around now. */
 export function journeyStopsToWatch(option: JourneyOption, now: number): WatchedStop[] {
-  return option.legs
-    .flatMap((leg) => [watchedStop(leg, "from"), watchedStop(leg, "to")])
-    .filter(
+  return option.legs.flatMap((leg) => {
+    // On a long ride, the stop to get off matters from the start.
+    const before = Date.parse(leg.departureAt) <= now ? Infinity : WATCH_BEFORE_MS;
+    return [watchedStop(leg, "from"), watchedStop(leg, "to")].filter(
       (stop): stop is WatchedStop =>
-        stop !== null &&
-        stop.scheduledAt > now - WATCH_AFTER_MS &&
-        stop.scheduledAt < now + WATCH_BEFORE_MS,
+        stop !== null && stop.scheduledAt > now - WATCH_AFTER_MS && stop.scheduledAt < now + before,
     );
+  });
 }
 
 export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () => null): JourneyMoment[] {
@@ -55,6 +59,8 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
   if (first && departure && (first.mode === "walk" || first.mode === "bike")) {
     moments.push({
       mode: first.mode,
+      step: "go",
+      leg: first,
       title: `Saia de ${first.from.name}`,
       detail: "",
       until: Date.parse(departure),
@@ -70,6 +76,8 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
       ready = arrival + late;
       moments.push({
         mode: leg.mode,
+        step: "go",
+        leg,
         title: `${leg.mode === "bike" ? "Pedale" : "Vá a pé"} até ${leg.to.name}`,
         detail: leg.distanceMeters ? formatDistanceMeters(leg.distanceMeters) : "",
         until: ready,
@@ -87,6 +95,8 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
     const boardAt = board ?? Date.parse(leg.departureAt);
     moments.push({
       mode: leg.mode,
+      step: "board",
+      leg,
       title: `Espere ${leg.mode === "metro" ? "o" : "a"} ${vehicle}`,
       detail: [leg.from.name, leg.headsign && `sentido ${leg.headsign}`].filter(Boolean).join(" · "),
       until: boardAt,
@@ -100,6 +110,8 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
     late = ready - arrival;
     moments.push({
       mode: leg.mode,
+      step: "alight",
+      leg,
       title: `Desça em ${leg.to.name}`,
       detail: `${vehicle[0].toUpperCase()}${vehicle.slice(1)}`,
       until: ready,
