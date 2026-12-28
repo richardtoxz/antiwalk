@@ -29,6 +29,7 @@ import {
   useMetroTrainsQuery,
 } from "@/lib/transport/hooks";
 import { saveActiveJourney } from "@/lib/navigation/journey-guide";
+import type { LinkTarget } from "@/lib/navigation/share-link";
 import type { JourneyOption } from "@/lib/transport/journeys";
 import { METRO_STATIONS_MAP } from "@/lib/transport/metro-catalog";
 import { readOwnRide, readOwnRideOnServer, subscribeOwnRide } from "@/lib/transport/rides";
@@ -126,6 +127,16 @@ export default function TransitShell() {
     [selectedStation, state.selectedPlatform],
   );
 
+  const { selectResult, changeLineDirection } = selection;
+  const openLink = useCallback(
+    ({ line, direction }: LinkTarget) => {
+      if (!line) return;
+      selectResult(lineSelection(line));
+      if (direction !== undefined) changeLineDirection(line, direction);
+    },
+    [selectResult, changeLineDirection],
+  );
+
   useUrlSync({
     hydratedFromUrl: state.hydratedFromUrl,
     focusedLine: state.focusedLine,
@@ -133,6 +144,7 @@ export default function TransitShell() {
     selectedStationCode: state.selectedStationCode,
     plannerOpen: state.plannerOpen,
     onHydrate: selection.hydrateFromUrl,
+    onOpenLink: openLink,
   });
 
   const { socketState, allMetroTrains, metroRealtimeMode } = useMetroRealtime({
@@ -158,7 +170,7 @@ export default function TransitShell() {
   });
 
   const { buildRideCandidate } = bus;
-  const { setActiveTab, selectJourney, selectResult, openStopBoard } = selection;
+  const { setActiveTab, selectJourney, openStopBoard } = selection;
 
   const focusedRouteLine = useMemo<LngLat[]>(() => {
     const effectiveLine =

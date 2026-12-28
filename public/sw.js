@@ -192,8 +192,11 @@ self.addEventListener('notificationclick', event => {
       return url.origin === self.location.origin && url.pathname === '/';
     });
     // Only a query of this same page: a push never opens another address.
-    const url = event.notification.data?.url;
-    return app ? app.focus() : self.clients.openWindow(typeof url === 'string' && url.startsWith('/?') ? url : '/');
+    const { url } = event.notification.data ?? {};
+    const target = typeof url === 'string' && url.startsWith('/?') ? url : '/';
+    if (!app) return self.clients.openWindow(target);
+    app.postMessage({ type: 'open-link', search: target.slice(1) });
+    return app.focus();
   })());
 });
 

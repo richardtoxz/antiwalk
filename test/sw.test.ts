@@ -313,15 +313,26 @@ test("boarding push still notifies open windows if IndexedDB transaction throws 
 
 test("notification click focuses the app or opens the line of the push, never another address", async () => {
   const calls: string[] = [];
-  const windows = [{ url: `${ORIGIN}/?linha=0.110`, focus: async () => calls.push("focus") }];
+  const windows = [{
+    url: `${ORIGIN}/?linha=0.110`,
+    focus: async () => calls.push("focus"),
+    postMessage: (message: { search: string }) => calls.push(`open ${message.search}`),
+  }];
   const sb = createSwSandbox({ windows, openWindow: async (url) => { calls.push(url); } });
   const notification = { close: () => calls.push("close"), data: { url: "https://example.com/" } };
   await sb.dispatchLifecycle("notificationclick", { notification });
-  windows.length = 0;
-  await sb.dispatchLifecycle("notificationclick", { notification });
   notification.data.url = "/?linha=0.110&sentido=1";
   await sb.dispatchLifecycle("notificationclick", { notification });
-  assert.deepEqual(calls, ["close", "focus", "close", "/", "close", "/?linha=0.110&sentido=1"]);
+  windows.length = 0;
+  await sb.dispatchLifecycle("notificationclick", { notification });
+  notification.data.url = "https://example.com/";
+  await sb.dispatchLifecycle("notificationclick", { notification });
+  assert.deepEqual(calls, [
+    "close", "open ", "focus",
+    "close", "open ?linha=0.110&sentido=1", "focus",
+    "close", "/?linha=0.110&sentido=1",
+    "close", "/",
+  ]);
 });
 
 test("install precaches shell and static assets into separated v5 caches", async () => {

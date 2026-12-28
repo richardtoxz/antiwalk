@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { readLinkTarget, writeLinkTarget } from "@/lib/navigation/share-link";
+import { readLinkTarget, writeLinkTarget, type LinkTarget } from "@/lib/navigation/share-link";
 import { readActiveJourney } from "@/lib/navigation/journey-guide";
 import { readSavedPlaces, type SavedPlaceSlot } from "@/lib/navigation/saved-places";
 import { readOwnRide } from "@/lib/transport/rides";
@@ -14,6 +14,8 @@ export interface UseUrlSyncOptions {
   selectedStationCode: string | null;
   plannerOpen: boolean;
   onHydrate: (payload: Hydration) => void;
+  /** A link tapped outside, such as in a notification, while the app is open. */
+  onOpenLink: (target: LinkTarget) => void;
 }
 
 /**
@@ -28,6 +30,7 @@ export function useUrlSync({
   selectedStationCode,
   plannerOpen,
   onHydrate,
+  onOpenLink,
 }: UseUrlSyncOptions) {
   useEffect(() => {
     let cancelled = false;
@@ -47,6 +50,15 @@ export function useUrlSync({
       cancelled = true;
     };
   }, [onHydrate]);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "open-link") onOpenLink(readLinkTarget(String(event.data.search)));
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [onOpenLink]);
 
   useEffect(() => {
     if (!hydratedFromUrl) return;
