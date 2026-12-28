@@ -29,7 +29,7 @@ export default function BottomNav({
       className={cn(
         "glass-dock fixed z-30 grid grid-cols-3 gap-1 p-1.5",
         "bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 w-[calc(100%-1.5rem)] max-w-[360px] -translate-x-1/2 rounded-[1.75rem]",
-        "md:inset-y-0 md:bottom-0 md:left-0 md:top-0 md:flex md:w-[80px] md:max-w-none md:translate-x-0 md:flex-col md:items-stretch md:justify-start md:gap-2 md:rounded-none md:border-y-0 md:border-l-0 md:px-1.5 md:py-4",
+        "md:inset-y-0 md:bottom-0 md:left-0 md:top-0 md:flex md:w-[80px] md:max-w-none md:translate-x-0 md:flex-col md:items-stretch md:justify-start md:gap-2 md:rounded-none md:border-y-0 md:border-l-0 md:px-1 md:py-4",
       )}
     >
       {TABS.map(({ id, label, Icon }) => {
@@ -44,7 +44,7 @@ export default function BottomNav({
             aria-label={showBadge ? `${label} (${favoritesCount})` : undefined}
             onClick={() => onChangeTab(id)}
             className={cn(
-              "glass-interactive relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[1.35rem] px-1.5 py-1.5 text-[11px] leading-tight md:min-h-16 md:w-full md:gap-1.5 md:rounded-2xl md:px-1 md:py-2.5",
+              "glass-interactive relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[1.35rem] px-1.5 py-1.5 text-[11px] leading-tight md:min-h-16 md:w-full md:gap-1.5 md:rounded-2xl md:px-0 md:py-2.5",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               selected
                 ? "bg-white/80 font-semibold text-foreground shadow-[0_2px_10px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.92)] ring-1 ring-foreground/10 dark:bg-white/16 dark:text-foreground dark:shadow-[0_2px_12px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.2)] dark:ring-white/18"
