@@ -55,7 +55,6 @@ const DATA_LABELS: Record<string, string> = {
   unknown: "Horário das posições não confirmado",
   waiting: "Aguardando sinal ao vivo",
   unavailable: "Dados ao vivo indisponíveis agora",
-  empty: "Nenhum ônibus no mapa para este sentido agora",
 };
 
 function formatDistanceCompact(meters: number): string {
@@ -235,6 +234,14 @@ export default function BusLineDetailView({
     if (qualities.includes("unknown")) return "unknown";
     return "expired";
   })();
+
+  const directionCount = currentRouteData?.directions.length ?? 0;
+  const emptyLabel =
+    directionCount === 0
+      ? "Esta linha está sem viagens no momento"
+      : busesOtherWay > 0
+        ? `Nenhum ônibus neste sentido agora, ${busesOtherWay} no outro`
+        : `Nenhum ônibus no mapa ${directionCount > 1 ? "para este sentido " : ""}agora`;
 
   const hasHiddenStops =
     !showAllStops &&
@@ -457,38 +464,40 @@ export default function BusLineDetailView({
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2" role="status">
-        {freshCount > 0 && !disconnected ? (
-          <span className="inline-flex items-center gap-2 rounded-full bg-cta px-3 py-1 text-xs font-bold text-cta-foreground tabular-nums shadow-xs">
-            <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta-foreground opacity-65 motion-reduce:hidden" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-cta-foreground" />
+      {(currentRouteData || !busError || disconnected) && (
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="status">
+          {freshCount > 0 && !disconnected ? (
+            <span className="inline-flex items-center gap-2 rounded-full bg-cta px-3 py-1 text-xs font-bold text-cta-foreground tabular-nums shadow-xs">
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta-foreground opacity-65 motion-reduce:hidden" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-cta-foreground" />
+              </span>
+              <span>
+                Ao vivo · {freshCount === 1 ? "1 ônibus no mapa" : `${freshCount} ônibus no mapa`}
+              </span>
             </span>
-            <span>
-              Ao vivo · {freshCount === 1 ? "1 ônibus no mapa" : `${freshCount} ônibus no mapa`}
+          ) : (
+            <span className="glass-pill inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-foreground/85">
+              <span
+                className="h-2 w-2 shrink-0 rounded-full border border-foreground/50 bg-transparent"
+                aria-hidden
+              />
+              <span>
+                {disconnected
+                  ? "Sem sinal ao vivo no momento"
+                  : computedQuality === "empty"
+                    ? emptyLabel
+                    : (DATA_LABELS[computedQuality] ?? "Aguardando sinal")}
+              </span>
             </span>
-          </span>
-        ) : (
-          <span className="glass-pill inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-foreground/85">
-            <span
-              className="h-2 w-2 shrink-0 rounded-full border border-foreground/50 bg-transparent"
-              aria-hidden
-            />
-            <span>
-              {disconnected
-                ? "Sem sinal ao vivo no momento"
-                : computedQuality === "empty" && busesOtherWay > 0
-                  ? `Nenhum ônibus neste sentido agora, ${busesOtherWay} no outro`
-                  : (DATA_LABELS[computedQuality] ?? "Aguardando sinal")}
+          )}
+          {(!disconnected || busLastUpdate) && (
+            <span className="text-xs font-medium text-foreground/75 tabular-nums">
+              {formatTimeAgo(busLastUpdate, now)}
             </span>
-          </span>
-        )}
-        {(!disconnected || busLastUpdate) && (
-          <span className="text-xs font-medium text-foreground/75 tabular-nums">
-            {formatTimeAgo(busLastUpdate, now)}
-          </span>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {isRealtimeFallback && !disconnected && (
         <p className="mt-1.5 text-xs font-medium text-amber-900 dark:text-amber-300">

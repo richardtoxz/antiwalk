@@ -8,6 +8,7 @@ import type { Vehicle3D } from "@/lib/map/transit-3d-layer";
 import { locateOnLine, type LngLat } from "@/lib/map/vehicle-motion";
 import { getLineRoutes } from "@/lib/transport/bus";
 import { getErrorMessage, useActiveRoutesDetailsSWR, useBusRealtimeData } from "@/lib/transport/hooks";
+import { HttpError } from "@/lib/transport/http";
 import { positionQuality } from "@/lib/transport/quality";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import { stopsAhead } from "@/lib/transport/rides";
@@ -161,12 +162,14 @@ export function useBusLineData({
         (focusedRouteId !== undefined && loadingRoutes[focusedRouteId] && !routesData[focusedRouteId])),
   );
 
-  const busError =
-    focusedLineIndex >= 0 && lineRoutesQueries[focusedLineIndex]?.error
-      ? getErrorMessage(lineRoutesQueries[focusedLineIndex].error)
-      : focusedRouteId !== undefined
-        ? (detailErrors[focusedRouteId] ?? null)
-        : null;
+  const lineError = lineRoutesQueries[focusedLineIndex]?.error;
+  const busError = lineError
+    ? lineError instanceof HttpError && lineError.status === 404
+      ? `Não encontramos a linha ${focusedLine}. Confira o número na busca.`
+      : getErrorMessage(lineError)
+    : focusedRouteId !== undefined
+      ? (detailErrors[focusedRouteId] ?? null)
+      : null;
 
   const hasFocusedCachedRoute = Boolean(focusedRouteId !== undefined && staleRoutes[focusedRouteId]);
   const busLastUpdate = focusedLine ? (updatesByLine[focusedLine] ?? null) : null;
