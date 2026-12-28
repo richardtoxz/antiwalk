@@ -164,6 +164,8 @@ export default function PlacePicker({
             activeIndex >= 0 ? `${id}-${activeIndex}` : undefined
           }
           onFocus={() => setOpen(true)}
+          // "Minha localização" is not text to edit: typing over it starts another search.
+          onClick={(e) => isCurrentLocation && e.currentTarget.select()}
           onChange={(e) => {
             geo.cancel();
             geo.clearError();

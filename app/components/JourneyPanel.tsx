@@ -215,6 +215,7 @@ export default function JourneyPanel({
 
   const {
     isLocating: autoLocating,
+    permission: locationPermission,
     locate: locateAutoOrigin,
     cancel: cancelAutoGeo,
     clearError: clearAutoGeoError,
@@ -426,6 +427,24 @@ export default function JourneyPanel({
     cancelAutoGeo();
     pendingTurnstilePlanRef.current = false;
   }, [isOpen, cancelAutoGeo]);
+
+  // Whoever already shared their location most often leaves from there. Decided once per opening,
+  // so clearing the field does not bring it back.
+  const originFilledRef = useRef(false);
+  useEffect(() => {
+    if (!isOpen) originFilledRef.current = false;
+    else if (origin || destination) originFilledRef.current = true;
+    if (!isOpen || originFilledRef.current || locationPermission !== "granted") return;
+    originFilledRef.current = true;
+    locateAutoOrigin({
+      onSuccess: ({ lat, lng }) => {
+        const input = document.getElementById("journey-origin") as HTMLInputElement | null;
+        if (originRef.current || input?.value) return;
+        onOrigin({ name: "Minha localização", lat, lng });
+        if (document.activeElement === input) document.getElementById("journey-destination")?.focus();
+      },
+    });
+  }, [isOpen, origin, destination, locationPermission, locateAutoOrigin, onOrigin]);
 
   // Auto-plan when opened from SearchBar "Ir até..."
   useEffect(() => {
