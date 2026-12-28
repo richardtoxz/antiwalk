@@ -205,10 +205,7 @@ export default function BusLineDetailView({
     return grouped;
   }, [projectedVehicles]);
 
-  const headway = useMemo(
-    () => analyzeLineHeadway(focusedBusVehicles, effectiveRouteLine, now),
-    [focusedBusVehicles, effectiveRouteLine, now],
-  );
+  const headway = useMemo(() => analyzeLineHeadway(projectedVehicles), [projectedVehicles]);
 
   const selectedStopIndex = useMemo(
     () => (selectedStopId !== null ? routeStops.findIndex((s) => s.stopId === selectedStopId) : -1),

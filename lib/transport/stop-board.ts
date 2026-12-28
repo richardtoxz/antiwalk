@@ -6,13 +6,14 @@ import { timeWithDay, type Arrival, type ArrivalsResponse } from "./journeys.ts"
 import { EXPIRED_POSITION_MS, positionQuality, type PositionQuality } from "./quality.ts";
 import type { BusStop, BusVehicle } from "./types";
 
-const AVERAGE_URBAN_BUS_SPEED_MPM = 300;
+// What a bus takes on DF streets, measured on recorded positions.
+const BUS_MINUTES_PER_KM = 1;
+const BUS_MINUTES_PER_STOP = 35 / 60;
 const WALKING_SPEED_MPM = 80;
 const STOP_SNAP_MAX_METERS = 150;
 const VEHICLE_SNAP_MAX_METERS = 120;
 const BUNCH_DISTANCE_METERS = 400;
 const BUNCH_GAP_MINUTES = 2;
-const LARGE_GAP_METERS = 2400;
 const LARGE_GAP_MINUTES = 10;
 const ARRIVAL_BUNCH_MINUTES = 2;
 const ARRIVAL_LARGE_GAP_MINUTES = 12;
@@ -307,50 +308,30 @@ export interface HeadwayAnalysis {
 }
 
 /**
- * Analyzes fleet spacing along a route polyline to estimate average headway
- * and detect bus bunching (convoys + service gaps).
+ * Estimates the time between the buses of one direction, given from the start of the route to its end,
+ * and detects bus bunching (convoys + service gaps).
  */
 export function analyzeLineHeadway(
-  vehicles: readonly ProjectableVehicle[],
-  routeLine: LngLat[],
-  now = Date.now(),
+  buses: readonly Pick<ProjectedVehicle, "along" | "afterStopIndex">[],
 ): HeadwayAnalysis | null {
-  if (routeLine.length < 2 || vehicles.length < 2) return null;
+  if (buses.length < 2) return null;
 
-  const alongs: number[] = [];
-  for (const vehicle of vehicles) {
-    if (!Number.isFinite(vehicle.lat) || !Number.isFinite(vehicle.lng)) continue;
-    if (positionQuality(vehicle, now) === "expired") continue;
-    const snap = snapToRoute(routeLine, [vehicle.lng, vehicle.lat], {
-      maxMeters: VEHICLE_SNAP_MAX_METERS,
-    });
-    if (!snap) continue;
-    alongs.push(snap.along);
-  }
+  const gaps = buses.slice(1).map((ahead, index) => {
+    const behind = buses[index];
+    const meters = ahead.along - behind.along;
+    const exact =
+      (meters / 1000) * BUS_MINUTES_PER_KM + (ahead.afterStopIndex - behind.afterStopIndex) * BUS_MINUTES_PER_STOP;
+    return { index, meters, exact, minutes: Math.round(exact) };
+  });
 
-  if (alongs.length < 2) return null;
-  alongs.sort((a, b) => a - b);
-
-  const gaps = [];
-  for (let i = 0; i < alongs.length - 1; i++) {
-    const meters = Math.max(0, alongs[i + 1] - alongs[i]);
-    const minutes = Math.max(0, Math.round(meters / AVERAGE_URBAN_BUS_SPEED_MPM));
-    gaps.push({ index: i, meters, minutes });
-  }
-
-  const totalMeters = gaps.reduce((sum, gap) => sum + gap.meters, 0);
-  const averageIntervalMinutes = Math.round(
-    totalMeters / gaps.length / AVERAGE_URBAN_BUS_SPEED_MPM,
-  );
+  const averageIntervalMinutes = Math.round(gaps.reduce((sum, gap) => sum + gap.exact, 0) / gaps.length);
   const largestGapMinutes = Math.max(...gaps.map((g) => g.minutes));
 
   const hasTightPair = gaps.some((g) => g.meters <= BUNCH_DISTANCE_METERS);
   const hasClosePair = gaps.some(
     (g) => g.meters <= BUNCH_DISTANCE_METERS || g.minutes <= BUNCH_GAP_MINUTES,
   );
-  const hasLargeGap = gaps.some(
-    (g) => g.meters >= LARGE_GAP_METERS || g.minutes >= LARGE_GAP_MINUTES,
-  );
+  const hasLargeGap = largestGapMinutes >= LARGE_GAP_MINUTES;
 
   const bunched = hasTightPair || (hasClosePair && hasLargeGap);
   const bunchedVehicles = new Set<number>();
@@ -378,7 +359,7 @@ export function analyzeLineHeadway(
   }
 
   return {
-    vehicleCount: alongs.length,
+    vehicleCount: buses.length,
     bunched,
     bunchedCount,
     averageIntervalMinutes,

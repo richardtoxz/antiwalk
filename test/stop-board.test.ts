@@ -278,68 +278,33 @@ test("projectVehiclesOntoStops preserves forward stop order on a circular loop r
   );
 });
 
-test("analyzeLineHeadway distinguishes bus bunching from regular fleet headway", () => {
-  const now = Date.parse("2026-12-27T10:00:00.000Z");
-  const freshAt = new Date(now - 15_000).toISOString();
-  const expiredAt = new Date(now - 310_000).toISOString();
+test("analyzeLineHeadway tells the time between buses and distinguishes bunching", () => {
+  // A stop every 400 m: a bus takes about 2.5 min per km.
+  const buses = (...meters: number[]) => meters.map((along) => ({ along, afterStopIndex: Math.floor(along / 400) }));
 
-  // Fewer than 2 fresh vehicles -> null
-  assert.equal(
-    analyzeLineHeadway(
-      [
-        { vehicleId: "1", lat: -15.76, lng: -47.88, observedAt: freshAt },
-        { vehicleId: "2", lat: -15.79, lng: -47.88, observedAt: expiredAt },
-      ],
-      CORRIDOR_LINE,
-      now,
-    ),
-    null,
-  );
+  assert.equal(analyzeLineHeadway([]), null);
+  assert.equal(analyzeLineHeadway(buses(1000)), null);
 
-  // Regular headway: 3 buses spaced ~3.33 km apart (~11 min each)
-  const regular = analyzeLineHeadway(
-    [
-      { vehicleId: "1", lat: -15.76, lng: -47.88, observedAt: freshAt },
-      { vehicleId: "2", lat: -15.79, lng: -47.88, observedAt: freshAt },
-      { vehicleId: "3", lat: -15.82, lng: -47.88, observedAt: freshAt },
-    ],
-    CORRIDOR_LINE,
-    now,
-  );
+  const regular = analyzeLineHeadway(buses(1000, 5000, 9000));
   assert.ok(regular);
   assert.equal(regular.vehicleCount, 3);
   assert.equal(regular.bunched, false);
   assert.equal(regular.bunchedCount, 0);
-  assert.equal(regular.averageIntervalMinutes, 11);
-  assert.equal(regular.largestGapMinutes, 11);
-  assert.match(regular.summary, /Intervalo atual ~11 min/);
+  assert.equal(regular.averageIntervalMinutes, 10);
+  assert.equal(regular.largestGapMinutes, 10);
+  assert.match(regular.summary, /Intervalo atual ~10 min/);
 
-  // Bus bunching: 2 buses ~222 m apart + huge gap of ~4.45 km (~15 min)
-  const bunched = analyzeLineHeadway(
-    [
-      { vehicleId: "A", lat: -15.76, lng: -47.88, observedAt: freshAt },
-      { vehicleId: "B", lat: -15.762, lng: -47.88, observedAt: freshAt },
-      { vehicleId: "C", lat: -15.802, lng: -47.88, observedAt: freshAt },
-    ],
-    CORRIDOR_LINE,
-    now,
-  );
+  // The same distance takes less time on a road without stops.
+  assert.equal(analyzeLineHeadway([{ along: 0, afterStopIndex: 3 }, { along: 10_000, afterStopIndex: 3 }])?.averageIntervalMinutes, 10);
+
+  const bunched = analyzeLineHeadway(buses(1000, 1200, 7200));
   assert.ok(bunched);
   assert.equal(bunched.vehicleCount, 3);
   assert.equal(bunched.bunched, true);
   assert.equal(bunched.bunchedCount, 2);
-  assert.ok(bunched.largestGapMinutes >= 14);
-  assert.match(bunched.summary, /2 ônibus circulando juntos/);
+  assert.match(bunched.summary, /2 ônibus circulando juntos — maior intervalo ~15 min/);
 
-  // Two buses stuck bumper-to-bumper (~111 m apart)
-  const convoyOnly = analyzeLineHeadway(
-    [
-      { vehicleId: "X", lat: -15.77, lng: -47.88, observedAt: freshAt },
-      { vehicleId: "Y", lat: -15.771, lng: -47.88, observedAt: freshAt },
-    ],
-    CORRIDOR_LINE,
-    now,
-  );
+  const convoyOnly = analyzeLineHeadway(buses(2000, 2100));
   assert.ok(convoyOnly);
   assert.equal(convoyOnly.bunched, true);
   assert.equal(convoyOnly.bunchedCount, 2);
