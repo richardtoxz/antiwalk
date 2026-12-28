@@ -29,13 +29,16 @@ export interface TransportSocketClientOptions {
   random?: () => number;
 }
 
-const MAX_RECONNECT_DELAY_MS = 15000;
+const MAX_RECONNECT_DELAY_MS = 60_000;
+/** The trains come every 15 s, an empty list while the metro is closed: after this long the connection is dead. */
+const SILENCE_MS = 90_000;
 
 export class TransportSocketClient {
   private socket: WebSocketLike | null = null;
   private state: SocketConnectionState = "idle";
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private silenceTimer: ReturnType<typeof setTimeout> | undefined;
   private closedByClient = false;
   private topicListeners = new Map<string, Set<TopicListener>>();
   private stateListeners = new Set<ConnectionStateListener>();
@@ -110,6 +113,27 @@ export class TransportSocketClient {
       globalThis.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+  }
+
+  /** A phone that loses the signal gets no close event, and the socket would look open for good. */
+  private watchSilence(socket: WebSocketLike): void {
+    globalThis.clearTimeout(this.silenceTimer);
+    this.silenceTimer = globalThis.setTimeout(() => this.dropSocket(socket), SILENCE_MS);
+  }
+
+  private dropSocket(socket: WebSocketLike): void {
+    if (this.socket !== socket) return;
+
+    // Says nothing about the server: some networks block only WebSocket. HTTP requests report outages.
+    globalThis.clearTimeout(this.silenceTimer);
+    this.socket = null;
+    try {
+      socket.close();
+    } catch {
+      // Ignore close errors on already-closing sockets.
+    }
+    this.setState("closed");
+    this.scheduleReconnect();
   }
 
   private setState(nextState: SocketConnectionState): void {
@@ -202,11 +226,11 @@ export class TransportSocketClient {
     }
 
     this.socket = socket;
+    this.watchSilence(socket);
 
     socket.addEventListener("open", () => {
       if (this.socket !== socket) return;
 
-      this.reconnectAttempts = 0;
       this.setState("open");
       reportReachable();
 
@@ -217,6 +241,10 @@ export class TransportSocketClient {
 
     socket.addEventListener("message", (event) => {
       if (this.socket !== socket) return;
+
+      // Only a message proves the socket: one that opens just to close would be tried every second.
+      this.reconnectAttempts = 0;
+      this.watchSilence(socket);
 
       const rawData = (event as { data?: unknown } | null)?.data;
       if (typeof rawData !== "string") return;
@@ -254,14 +282,7 @@ export class TransportSocketClient {
       this.setState("error");
     });
 
-    socket.addEventListener("close", () => {
-      if (this.socket !== socket) return;
-
-      // Says nothing about the server: some networks block only WebSocket. HTTP requests report outages.
-      this.socket = null;
-      this.setState("closed");
-      this.scheduleReconnect();
-    });
+    socket.addEventListener("close", () => this.dropSocket(socket));
   }
 
   subscribe(topic: string, listener: TopicListener): void {
@@ -325,6 +346,7 @@ export class TransportSocketClient {
     this.closedByClient = true;
     this.reconnectAttempts = 0;
     this.clearReconnectTimer();
+    globalThis.clearTimeout(this.silenceTimer);
     this.unbindVisibilityListener();
 
     const socket = this.socket;

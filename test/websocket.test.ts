@@ -264,6 +264,7 @@ test("reconnections pause while document is hidden and resume when visible again
     assert.equal(FakeWebSocket.instances.length, 1);
 
     // Socket closes while hidden -> must NOT schedule a background reconnect timer.
+    timersScheduled = 0;
     FakeWebSocket.instances[0].emitClose();
     assert.equal(timersScheduled, 0);
     assert.equal(FakeWebSocket.instances.length, 1);
@@ -281,5 +282,50 @@ test("reconnections pause while document is hidden and resume when visible again
     } else {
       delete (globalThis as Record<string, unknown>).document;
     }
+  }
+});
+
+test("a socket that goes silent is replaced, and one that keeps talking is kept", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const client = new TransportSocketClient({ url: "ws://example.test", WebSocketImpl: FakeWebSocket, random: () => 0 });
+  client.subscribe("metro:trains", () => {});
+  const [first] = FakeWebSocket.instances;
+  first.emitOpen();
+  for (let i = 0; i < 10; i += 1) {
+    t.mock.timers.tick(15_000);
+    first.emitMessage(JSON.stringify({ topic: "metro:trains", data: [] }));
+  }
+  assert.equal(FakeWebSocket.instances.length, 1);
+
+  // The phone loses the signal: no close event ever comes.
+  t.mock.timers.tick(90_000);
+  assert.equal(first.closed, true);
+  t.mock.timers.tick(1_000);
+  assert.equal(FakeWebSocket.instances.length, 2);
+  FakeWebSocket.instances[1].emitOpen();
+  assert.deepEqual(FakeWebSocket.instances[1].sent, [JSON.stringify({ action: "subscribe", topic: "metro:trains" })]);
+
+  client.disconnect();
+  t.mock.timers.tick(600_000);
+  assert.equal(FakeWebSocket.instances.length, 2);
+});
+
+test("a server that closes or refuses the socket is not asked more than about once a minute", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const opens of [true, false]) {
+    FakeWebSocket.instances = [];
+    const client = new TransportSocketClient({ url: "ws://example.test", WebSocketImpl: FakeWebSocket, random: () => 0 });
+    client.subscribe("metro:trains", () => {});
+    for (let second = 0; second < 600; second += 1) {
+      const socket = FakeWebSocket.instances.at(-1)!;
+      if (socket.readyState === FakeWebSocket.CONNECTING) {
+        if (opens) socket.emitOpen();
+        socket.emitClose();
+      }
+      t.mock.timers.tick(1000);
+    }
+    client.disconnect();
+    const attempts = FakeWebSocket.instances.length;
+    assert.ok(attempts <= 17, `${attempts} attempts in ten minutes, opens: ${opens}`);
   }
 });
