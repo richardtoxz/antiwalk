@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Bike,
   Building2,
-  Clock,
   CreditCard,
   GraduationCap,
   HeartPulse,
@@ -36,6 +35,7 @@ import {
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import { usePageVisible } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import NextDepartures, { LIVE_STOPS } from "./sheet/NextDepartures";
 
 const MAX_LINES_SHOWN = 6;
 
@@ -444,7 +444,7 @@ export default function NearbyPanel({
 
       {shown.length > 0 && (
         <ul className="space-y-2.5">
-          {shown.map((place) => {
+          {shown.map((place, index) => {
             if (place.kind === "bus" || place.kind === "metro") {
               const isMetro = place.kind === "metro";
               const placeLines = place.lines ?? [];
@@ -484,10 +484,10 @@ export default function NearbyPanel({
                     onClick={() => {
                       if (isMetro && place.stationCode) {
                         onOpenStation(place.stationCode, place.name);
-                      } else if (primaryLine) {
-                        onOpenLine(primaryLine, place.stopId);
                       } else if (hasStopBoard) {
                         openStopBoardForPlace();
+                      } else if (primaryLine) {
+                        onOpenLine(primaryLine, place.stopId);
                       }
                     }}
                     className="glass-interactive flex min-h-11 w-full items-center gap-3 rounded-xl px-1.5 py-1 text-left disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -507,57 +507,42 @@ export default function NearbyPanel({
                         {walkingLabel(place.distanceMeters)}
                         {isMetro ? " · estação de metrô" : ""}
                       </span>
+                      {hasStopBoard && place.stopId && (
+                        <NextDepartures stopId={place.stopId} live={index < LIVE_STOPS} fallback="Ver chegadas" />
+                      )}
                     </span>
                   </button>
 
-                  {!isMetro && (hasStopBoard || placeLines.length > 0) && (
-                    <div className="mt-2.5 space-y-2">
-                      {hasStopBoard && (
+                  {!isMetro && placeLines.length > 0 && (
+                    <div
+                      className="mt-2.5 flex flex-wrap gap-2"
+                      role="group"
+                      aria-label={`Linhas em ${place.name}`}
+                    >
+                      {lines.map((line) => (
+                        <button
+                          key={line}
+                          type="button"
+                          onClick={() => onOpenLine(line, place.stopId)}
+                          className="glass-pill glass-interactive inline-flex min-h-11 min-w-11 items-center justify-center px-3.5 text-xs font-bold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {line}
+                        </button>
+                      ))}
+                      {hiddenCount > 0 && (
                         <button
                           type="button"
-                          onClick={openStopBoardForPlace}
-                          className="glass-pill glass-interactive inline-flex min-h-11 items-center gap-1.5 px-3.5 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-expanded={isOpen}
+                          aria-label={
+                            isOpen
+                              ? `Mostrar menos linhas da parada ${place.name}`
+                              : `Mostrar mais ${hiddenCount} ${hiddenCount === 1 ? "linha" : "linhas"} da parada ${place.name}`
+                          }
+                          onClick={() => setExpanded(isOpen ? null : place.id)}
+                          className="glass-pill glass-interactive inline-flex min-h-11 items-center justify-center px-3.5 text-xs font-semibold text-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <Clock
-                            className="h-3.5 w-3.5 shrink-0 text-amber-800 dark:text-cta"
-                            aria-hidden
-                          />
-                          <span>Ver chegadas</span>
+                          {isOpen ? "Menos" : `+${hiddenCount}`}
                         </button>
-                      )}
-
-                      {placeLines.length > 0 && (
-                        <div
-                          className="flex flex-wrap gap-2"
-                          role="group"
-                          aria-label={`Linhas em ${place.name}`}
-                        >
-                          {lines.map((line) => (
-                            <button
-                              key={line}
-                              type="button"
-                              onClick={() => onOpenLine(line, place.stopId)}
-                              className="glass-pill glass-interactive inline-flex min-h-11 min-w-11 items-center justify-center px-3.5 text-xs font-bold tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              {line}
-                            </button>
-                          ))}
-                          {hiddenCount > 0 && (
-                            <button
-                              type="button"
-                              aria-expanded={isOpen}
-                              aria-label={
-                                isOpen
-                                  ? `Mostrar menos linhas da parada ${place.name}`
-                                  : `Mostrar mais ${hiddenCount} ${hiddenCount === 1 ? "linha" : "linhas"} da parada ${place.name}`
-                              }
-                              onClick={() => setExpanded(isOpen ? null : place.id)}
-                              className="glass-pill glass-interactive inline-flex min-h-11 items-center justify-center px-3.5 text-xs font-semibold text-foreground/80 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              {isOpen ? "Menos" : `+${hiddenCount}`}
-                            </button>
-                          )}
-                        </div>
                       )}
                     </div>
                   )}

@@ -40,10 +40,10 @@ import { cancelBoardingAlert, type BoardingAlert } from "@/lib/transport/boardin
 import { getPlaces, localTime, placeKindLabel, type Place } from "@/lib/transport/journeys";
 import { pushErrorMessage } from "@/lib/transport/push";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
-import { getStopBoardArrivals, nextDeparturesLabel, stopBoardQueryKey } from "@/lib/transport/stop-board";
-import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
+import { useVisibleClock } from "@/lib/transport/visibility";
 import type { SearchSelection } from "@/lib/transport/types";
 import { useBoardingAlerts } from "./sheet/BoardingAlerts";
+import NextDepartures, { LIVE_STOPS } from "./sheet/NextDepartures";
 import { useTransientStatus } from "./sheet/useTransientStatus";
 
 export interface SavedPanelProps {
@@ -70,29 +70,10 @@ const SLOT_META: Record<SavedPlaceSlot, { label: string; emptyHint: string; Icon
   },
 };
 
-// shortcut: one request per stop each minute, so only the first ones show times. A batch endpoint lifts the limit.
-const LIVE_SAVED_STOPS = 5;
-
-/** The next departures of a saved stop, or its lines while they are not known. */
-function SavedStopSubtitle({ stop, live }: { stop: FavoriteStop; live: boolean }) {
-  const now = useVisibleClock();
-  const visible = usePageVisible();
-  const query = useQuery({
-    queryKey: stopBoardQueryKey(stop.stopId),
-    queryFn: ({ signal }) => getStopBoardArrivals(stop.stopId, signal),
-    enabled: live && visible,
-    staleTime: 30_000,
-    refetchInterval: visible ? 60_000 : false,
-    retry: false,
-  });
-  const preview = stop.lines.slice(0, 4);
-  const extra = stop.lines.length - preview.length;
-  const label =
-    nextDeparturesLabel(query.data?.arrivals ?? [], now) ||
-    (preview.length > 0
-      ? `${preview.join(" · ")}${extra > 0 ? ` +${extra}` : ""}`
-      : "Ver painel de chegadas");
-  return <span className="block truncate text-xs tabular-nums text-foreground/75">{label}</span>;
+/** The first lines of a stop, for while its next departures are not known. */
+function linesLabel({ lines }: FavoriteStop): string {
+  const extra = lines.length - 4;
+  return lines.length ? `${lines.slice(0, 4).join(" · ")}${extra > 0 ? ` +${extra}` : ""}` : "Ver painel de chegadas";
 }
 
 /** The boarding alerts that are on, so they can be turned off from anywhere. */
@@ -539,7 +520,7 @@ export default function SavedPanel({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-foreground">{stop.name}</span>
-                    <SavedStopSubtitle stop={stop} live={index < LIVE_SAVED_STOPS} />
+                    <NextDepartures stopId={stop.stopId} live={index < LIVE_STOPS} fallback={linesLabel(stop)} />
                   </span>
                 </button>
                 <button
