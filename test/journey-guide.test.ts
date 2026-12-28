@@ -126,10 +126,14 @@ test("o guia separa a espera do ônibus da hora de descer dele", () => {
 
 test("a duração mostrada não conta a espera antes de sair", () => {
   assert.equal(getOptionTravelMinutes(journey), 52);
+  const clock = { departureAt: "2026-12-28T08:00:10.000-03:00", arrivalAt: "2026-12-28T08:20:40.000-03:00" };
+  assert.equal(getOptionTravelMinutes({ ...journey, ...clock }), 20, "a conta bate com os horários mostrados: 08:00 a 08:20");
   const later = { ...journey, id: "b", departureAt: at("08:40"), arrivalAt: at("09:10"), durationMinutes: 90 };
   const badges = computeJourneyBadges([journey, later]);
   assert.equal(badges.a[0].label, "Chega antes");
   assert.equal(computeJourneyBadges([later]).b[0].label, "Mais rápida");
+  const sameMinute = { ...journey, id: "c", arrivalAt: "2026-12-28T08:51:20.000-03:00", transfers: 2 };
+  assert.ok(computeJourneyBadges([journey, sameMinute]).c.length, "no mesmo minuto, vence quem chega antes");
 });
 
 test("a viagem aberta volta ao recarregar, menos quando o link pede outra linha", () => {

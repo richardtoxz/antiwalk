@@ -7,7 +7,7 @@ import {
   formatDurationMinutes,
   getOptionBikeMeters,
   getOptionDepartureAt,
-  getOptionTravelMinutes,
+  minutesBetween,
   summarizeJourneyFare,
 } from "@/lib/navigation/journey-fare";
 import {
@@ -155,6 +155,7 @@ export default function JourneyGuide({
   const ridingVehicle = alightStop && liveArrival(alightStop)?.vehicleId;
   const fare = summarizeJourneyFare(journey);
   const departure = getOptionDepartureAt(journey);
+  const arrival = current ? moments[moments.length - 1].until : Date.parse(journey.arrivalAt);
   const notices = [
     "Horários previstos. Só os marcados com ao vivo vêm do GPS.",
     journey.legs.some((leg) => leg.mode === "walk" && leg.walkingRoute !== "geoapify") &&
@@ -184,9 +185,8 @@ export default function JourneyGuide({
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-semibold tabular-nums text-foreground/80">
           {departure && `${localTime(departure)} → `}
-          {current ? clock(moments[moments.length - 1].until) : localTime(journey.arrivalAt)}
-          {" · "}
-          {formatDurationMinutes(getOptionTravelMinutes(journey))}
+          {clock(arrival)}
+          {departure && ` · ${formatDurationMinutes(minutesBetween(Date.parse(departure), arrival))}`}
           {fare.formattedFare && ` · ${fare.formattedFare}`}
         </p>
         <button

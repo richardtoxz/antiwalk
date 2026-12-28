@@ -62,11 +62,14 @@ export function getOptionDepartureAt(option: JourneyOption): string | null {
   return null;
 }
 
+/** Minutes between two times as a clock without seconds shows them. */
+export const minutesBetween = (from: number, to: number) => Math.floor(to / 60_000) - Math.floor(from / 60_000);
+
 /** Minutes from leaving to arriving. durationMinutes also counts the wait before leaving. */
 export function getOptionTravelMinutes(option: JourneyOption): number {
   const departure = getOptionDepartureAt(option);
   const minutes = departure
-    ? Math.ceil((Date.parse(option.arrivalAt) - Date.parse(departure)) / 60_000)
+    ? minutesBetween(Date.parse(departure), Date.parse(option.arrivalAt))
     : NaN;
   return minutes >= 0 ? minutes : option.durationMinutes;
 }

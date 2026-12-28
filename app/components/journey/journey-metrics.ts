@@ -344,6 +344,7 @@ export function sortJourneyOptions(
     if (mode === "fastest") {
       return (
         x.durationMinutes - y.durationMinutes ||
+        Date.parse(x.arrivalAt) - Date.parse(y.arrivalAt) ||
         x.transfers - y.transfers ||
         x.walkMeters - y.walkMeters ||
         a.index - b.index
