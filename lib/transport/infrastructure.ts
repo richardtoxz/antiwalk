@@ -1,4 +1,5 @@
 import { distanceMeters } from "../geo/route-geometry.ts";
+import { fetchJson, HttpError } from "./http.ts";
 import type {
   InfrastructureSource,
   MetroStation,
@@ -321,4 +322,115 @@ export function formatEntranceDistance(meters: number): string {
     return `${(meters / 1000).toFixed(1).replace(".", ",")} km`;
   }
   return `${Math.round(meters)} m`;
+}
+
+export interface StopInfrastructure {
+  stopId: string;
+  name: string | null;
+  shelter: boolean | null;
+  bench: boolean | null;
+  distanceMeters: number | null;
+  osmNodeId: number | null;
+  source: InfrastructureSource | null;
+}
+
+export interface StopInfrastructureChip {
+  kind: "shelter" | "bench";
+  present: boolean;
+  label: string;
+}
+
+/** Validates GET /stops/:stopId/infrastructure at the network boundary. */
+export function parseStopInfrastructure(
+  raw: unknown,
+): StopInfrastructure | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const candidate = raw as Record<string, unknown>;
+  const stopId =
+    typeof candidate.stopId === "string" || typeof candidate.stopId === "number"
+      ? String(candidate.stopId).trim()
+      : "";
+  if (!stopId) return null;
+
+  const name =
+    typeof candidate.name === "string" && candidate.name.trim()
+      ? candidate.name.trim()
+      : null;
+  const shelter = typeof candidate.shelter === "boolean" ? candidate.shelter : null;
+  const bench = typeof candidate.bench === "boolean" ? candidate.bench : null;
+  const distance =
+    typeof candidate.distanceMeters === "number" &&
+    Number.isFinite(candidate.distanceMeters) &&
+    candidate.distanceMeters >= 0
+      ? Math.round(candidate.distanceMeters)
+      : null;
+  const osmNodeId =
+    typeof candidate.osmNodeId === "number" &&
+    Number.isSafeInteger(candidate.osmNodeId) &&
+    candidate.osmNodeId > 0
+      ? candidate.osmNodeId
+      : null;
+  const source = parseInfrastructureSource(candidate.source);
+
+  return {
+    stopId,
+    name,
+    shelter,
+    bench,
+    distanceMeters: distance,
+    osmNodeId,
+    source,
+  };
+}
+
+/** Builds visible chips ONLY for non-null boolean values; null means unknown and yields nothing. */
+export function getStopInfrastructureChips(
+  infra: StopInfrastructure | null | undefined,
+): StopInfrastructureChip[] {
+  if (!infra) return [];
+  const chips: StopInfrastructureChip[] = [];
+
+  if (infra.shelter === true) {
+    chips.push({ kind: "shelter", present: true, label: "Com abrigo" });
+  } else if (infra.shelter === false) {
+    chips.push({ kind: "shelter", present: false, label: "Sem abrigo" });
+  }
+
+  if (infra.bench === true) {
+    chips.push({ kind: "bench", present: true, label: "Com banco" });
+  } else if (infra.bench === false) {
+    chips.push({ kind: "bench", present: false, label: "Sem banco" });
+  }
+
+  return chips;
+}
+
+/**
+ * Fetches stop shelter/bench metadata.
+ * Degrades silently to null on 400/404/503 or malformed payloads.
+ */
+export async function getStopInfrastructure(
+  stopId: number,
+  signal?: AbortSignal,
+): Promise<StopInfrastructure | null> {
+  if (!Number.isSafeInteger(stopId) || stopId <= 0) {
+    return null;
+  }
+  try {
+    const raw = await fetchJson<unknown>(`/stops/${stopId}/infrastructure`, {
+      signal,
+      timeoutMs: 12_000,
+    });
+    return parseStopInfrastructure(raw);
+  } catch (error) {
+    if (
+      error instanceof HttpError &&
+      (error.status === 400 || error.status === 404 || error.status === 503)
+    ) {
+      return null;
+    }
+    throw error;
+  }
 }

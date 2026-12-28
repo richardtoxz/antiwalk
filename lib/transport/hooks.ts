@@ -12,6 +12,7 @@ import {
 } from "./bus.ts";
 import { readCacheEntry, writeCacheEntry } from "./cache.ts";
 import { getVehicleCrowding, isValidCrowdingVehicleId } from "./crowding.ts";
+import { getStopInfrastructure } from "./infrastructure.ts";
 import { HttpError, fetchJson } from "./http.ts";
 import { getWebPush } from "./push.ts";
 import { BACKEND_BACK_EVENT } from "./connection.ts";
@@ -56,6 +57,29 @@ export function useVehicleCrowdingQuery(
     enabled: Boolean(validId) && fetchFromApi && visible,
     staleTime: 2 * 60_000,
     refetchOnWindowFocus: false,
+    retry: false,
+  });
+  return query.error ? null : (query.data ?? null);
+}
+
+/**
+ * Fetches stop shelter/bench metadata once per session (respecting API daily quota).
+ * Degrades silently to null on error or missing fields.
+ */
+export function useStopInfrastructureQuery(stopId: number | null | undefined) {
+  const validStopId =
+    typeof stopId === "number" && Number.isSafeInteger(stopId) && stopId > 0
+      ? stopId
+      : 0;
+  const query = useQuery({
+    queryKey: transportQueryKeys.bus.stopInfrastructure(validStopId),
+    queryFn: ({ signal }) => getStopInfrastructure(validStopId, signal),
+    enabled: validStopId > 0,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: false,
     retry: false,
   });
   return query.error ? null : (query.data ?? null);
