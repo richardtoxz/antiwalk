@@ -23,6 +23,19 @@ const themeScript = `
 })();
 `;
 
+// During a deploy a file can be missing for a moment, before any code of the app runs. error.tsx covers the rest,
+// with the same key against a loop.
+const missingFileScript = `
+addEventListener('error', function(event) {
+  if (String(event.target.src || event.target.href).indexOf('/_next/static/') < 0) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('antiwalk-chunk-reload')) < 60000) return;
+    sessionStorage.setItem('antiwalk-chunk-reload', String(Date.now()));
+    location.reload();
+  } catch (e) {}
+}, true);
+`;
+
 // Every screen of the shell is the same page, and useUrlSync goes back between them by itself. The router would ask
 // the server for the page again, or reload it when offline, so this listener has to come before its own.
 const backScript = `
@@ -135,6 +148,7 @@ export default function RootLayout({
     <html lang="pt-BR" className={barlow.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: missingFileScript }} />
         <script dangerouslySetInnerHTML={{ __html: backScript }} />
         <script dangerouslySetInnerHTML={{ __html: swScript }} />
       </head>
