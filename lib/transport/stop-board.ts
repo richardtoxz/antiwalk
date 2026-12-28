@@ -1,6 +1,7 @@
 // Multi-line stop departure board client and pure commuter transit helpers
 // (catchability, live vehicle projection onto stop timelines, and headway / bus-bunching analysis).
 import { snapToRoute, type LngLat } from "../geo/route-geometry.ts";
+import { normalizeWheelchairAccessible } from "./accessibility.ts";
 import { fetchJson } from "./http.ts";
 import type { Arrival, ArrivalsResponse } from "./journeys.ts";
 import { positionQuality, type PositionQuality } from "./quality.ts";
@@ -103,12 +104,19 @@ export interface ProjectedVehicle {
   distanceToNextStopMeters: number;
   quality: PositionQuality;
   delayMinutes: number | null;
+  wheelchairAccessible: boolean | null;
 }
 
 type ProjectableStop = Pick<BusStop, "stopId" | "lat" | "lng" | "name">;
 type ProjectableVehicle = Pick<
   BusVehicle,
-  "vehicleId" | "lat" | "lng" | "observedAt" | "delayMinutes" | "delaySeconds"
+  | "vehicleId"
+  | "lat"
+  | "lng"
+  | "observedAt"
+  | "delayMinutes"
+  | "delaySeconds"
+  | "wheelchairAccessible"
 >;
 
 function extractDelayMinutes(
@@ -200,6 +208,9 @@ export function projectVehiclesOntoStops(
       distanceToNextStopMeters,
       quality,
       delayMinutes: extractDelayMinutes(vehicle),
+      wheelchairAccessible: normalizeWheelchairAccessible(
+        vehicle.wheelchairAccessible,
+      ),
     });
   }
 

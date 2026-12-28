@@ -134,6 +134,7 @@ export interface BusVehicle {
   tripId?: string | number;
   stopId?: string | null;
   tripHeadsign?: string | null;
+  wheelchairAccessible?: boolean | null;
 }
 
 export interface BusRealtimePayload {

@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
 import RouteReliabilityLine from "./RouteReliabilityLine";
 import ServiceAlertsSection from "./ServiceAlertsSection";
+import { WheelchairBadge } from "./WheelchairBadge";
 import { useTransientStatus } from "./useTransientStatus";
 
 const HEX_COLOR_RE = /^#?([0-9a-f]{6})$/i;
@@ -329,6 +330,7 @@ export default function BusLineDetailView({
               +{vehicle.delayMinutes} min
             </span>
           )}
+          <WheelchairBadge wheelchairAccessible={vehicle.wheelchairAccessible} />
         </div>
       </li>
     );

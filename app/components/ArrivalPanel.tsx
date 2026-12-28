@@ -7,6 +7,7 @@ import { getArrivals, localTime, type Arrival } from "@/lib/transport/journeys";
 import type { BusStop } from "@/lib/transport/types";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import { WheelchairBadge } from "./sheet/WheelchairBadge";
 
 type ArrivalWithPunctuality = Arrival & {
   delayMinutes?: number | null;
@@ -196,6 +197,7 @@ function ArrivalPanelContent({
                             {punctuality.label}
                           </span>
                         )}
+                        <WheelchairBadge wheelchairAccessible={arrival.wheelchairAccessible} />
                       </span>
                       <span className="mt-0.5 block truncate text-xs text-foreground/75">
                         {arrival.headsign}
