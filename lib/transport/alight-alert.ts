@@ -24,6 +24,9 @@ export interface AlightRouteContext {
 const ARRIVED_METERS = 80;
 const NEXT_STOP_METERS = 250;
 const APPROACHING_METERS = 600;
+// The bus is ahead of its last known position, which comes 1 to 3 minutes late, so the time left counts too.
+const NEXT_STOP_MS = 90_000;
+const APPROACHING_MS = 180_000;
 
 const STAGE_RANK: Record<TriggeredAlightStage | AlightStage, number> = {
   none: 0,
@@ -111,6 +114,7 @@ export function evaluateAlightStage(
 
   const stopsRemaining = computeStopsRemaining(ride, remaining, context);
   const stopName = ride.alightStop.name;
+  const timeLeft = ride.arrivalAt ? Date.parse(ride.arrivalAt) - Date.parse(ride.updatedAt) : NaN;
 
   if (remaining !== null && remaining <= ARRIVED_METERS) {
     return {
@@ -122,18 +126,20 @@ export function evaluateAlightStage(
 
   if (
     (stopsRemaining !== null && stopsRemaining <= 1) ||
-    (remaining !== null && remaining <= NEXT_STOP_METERS)
+    (remaining !== null && remaining <= NEXT_STOP_METERS) ||
+    timeLeft <= NEXT_STOP_MS
   ) {
     return {
       stage: "next",
       stopsRemaining,
-      message: `Próxima parada é a sua! Prepare-se para descer em ${stopName}.`,
+      message: `Sua parada está chegando! Prepare-se para descer em ${stopName}.`,
     };
   }
 
   if (
     (stopsRemaining !== null && stopsRemaining <= 2) ||
-    (remaining !== null && remaining <= APPROACHING_METERS)
+    (remaining !== null && remaining <= APPROACHING_METERS) ||
+    timeLeft <= APPROACHING_MS
   ) {
     const approxStops = stopsRemaining ?? 2;
     return {

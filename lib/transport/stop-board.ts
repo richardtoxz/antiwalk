@@ -3,7 +3,7 @@
 import { snapToRoute, type LngLat } from "../geo/route-geometry.ts";
 import { fetchJson } from "./http.ts";
 import type { Arrival, ArrivalsResponse } from "./journeys.ts";
-import { positionQuality, type PositionQuality } from "./quality.ts";
+import { EXPIRED_POSITION_MS, positionQuality, type PositionQuality } from "./quality.ts";
 import type { BusStop, BusVehicle } from "./types";
 
 const AVERAGE_URBAN_BUS_SPEED_MPM = 300;
@@ -56,7 +56,7 @@ export function upcomingArrivals(arrivals: readonly Arrival[], now: number): Arr
       const observedAt = Date.parse(arrival.observedAt ?? "");
       return (
         Date.parse(arrival.arrivalAt) >= now - 30_000 &&
-        (arrival.source === "scheduled" || now - observedAt <= 120_000)
+        (arrival.source === "scheduled" || now - observedAt <= EXPIRED_POSITION_MS)
       );
     })
     .sort((a, b) => Date.parse(a.arrivalAt) - Date.parse(b.arrivalAt) || a.minutes - b.minutes);

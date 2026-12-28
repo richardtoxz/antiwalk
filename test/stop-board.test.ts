@@ -31,7 +31,7 @@ test("nextDeparturesLabel lists the soonest arrivals and drops past ones and old
     arrivalAt: new Date(now + seconds * 1000).toISOString(),
     observedAt: observedAgo === undefined ? undefined : new Date(now - observedAgo * 1000).toISOString(),
   });
-  const arrivals = [arrival("C", 720), arrival("old", -60), arrival("lost", 120, 121), arrival("A", -10, 30), arrival("B", 181), arrival("D", 900)];
+  const arrivals = [arrival("C", 720), arrival("old", -60), arrival("lost", 120, 301), arrival("A", -10, 30), arrival("B", 181), arrival("D", 900)];
   assert.equal(nextDeparturesLabel(arrivals, now), "A agora · B em 4 min · C em 12 min");
   assert.equal(nextDeparturesLabel([], now), "");
 });
@@ -181,8 +181,8 @@ test("evaluateCatchability covers all four states and invalid inputs", () => {
 test("projectVehiclesOntoStops and stopsAwayFrom map before-first, between, after-selected, and filter expired", () => {
   const now = Date.parse("2026-12-27T10:00:00.000Z");
   const freshAt = new Date(now - 10_000).toISOString();
-  const staleAt = new Date(now - 90_000).toISOString();
-  const expiredAt = new Date(now - 180_000).toISOString();
+  const staleAt = new Date(now - 180_000).toISOString();
+  const expiredAt = new Date(now - 301_000).toISOString();
 
   const vehicles = [
     // Before first stop (-15.751 is ~111 m, stop 0 is ~556 m)
@@ -269,7 +269,7 @@ test("projectVehiclesOntoStops preserves forward stop order on a circular loop r
 test("analyzeLineHeadway distinguishes bus bunching from regular fleet headway", () => {
   const now = Date.parse("2026-12-27T10:00:00.000Z");
   const freshAt = new Date(now - 15_000).toISOString();
-  const expiredAt = new Date(now - 300_000).toISOString();
+  const expiredAt = new Date(now - 310_000).toISOString();
 
   // Fewer than 2 fresh vehicles -> null
   assert.equal(

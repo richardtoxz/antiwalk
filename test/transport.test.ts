@@ -27,12 +27,12 @@ const vehicle = (age: number) => ({
 });
 
 test("a idade da posição não é rejuvenescida pelo recebimento da mensagem", () => {
-  assert.equal(positionQuality(vehicle(44000), now), "fresh");
+  assert.equal(positionQuality(vehicle(119000), now), "fresh");
   assert.equal(
-    positionQuality({ ...vehicle(60000), fetchedAt: new Date(now).toISOString() }, now),
+    positionQuality({ ...vehicle(180000), fetchedAt: new Date(now).toISOString() }, now),
     "stale"
   );
-  assert.equal(positionQuality(vehicle(121000), now), "expired");
+  assert.equal(positionQuality(vehicle(301000), now), "expired");
   assert.equal(positionQuality(vehicle(-120000), now), "unknown");
   assert.equal(positionQuality({ ...vehicle(0), observedAt: "invalid" }, now), "unknown");
   assert.match(positionAgeLabel(vehicle(-120000), now), /não confirmado/);

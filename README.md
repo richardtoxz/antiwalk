@@ -23,7 +23,7 @@ Rastreador e informador de horários de ônibus e metrô de Brasília (DF). Most
 O Antiwalk é a interface. Os dados vêm de uma API própria, o projeto `websocket-serverDF`, que reúne as fontes do Metrô-DF e dos ônibus do Distrito Federal e as entrega em um formato único.
 
 - **Dados ao vivo**: as posições chegam por WebSocket e SSE. Se a conexão falha, a interface passa a consultar a API em intervalos e avisa que os dados podem estar atrasados.
-- **Qualidade das posições**: cada posição é classificada pela idade do GPS. Posições antigas não geram previsão ao vivo, e as com mais de dois minutos saem do mapa.
+- **Qualidade das posições**: cada posição é classificada pela idade do GPS, que a operadora já entrega com 1 a 3 minutos de atraso. Até 2 minutos aparece ao vivo, até 5 aparece como sem confirmação e, depois disso, sai do mapa e das previsões.
 - **Metrô**: as posições dos trens são estimadas a partir das previsões de chegada em cada estação.
 - **Viagem compartilhada**: o servidor acompanha o ônibus escolhido pelo GPS da linha e envia as posições à página do link por SSE. A localização de quem compartilha não é usada; o aparelho guarda só o código que encerra a viagem, e a viagem volta a aparecer quando o app é reaberto.
 - **Planejamento**: o cálculo acontece no servidor, que prepara a rede de linhas e paradas. Ônibus usam a programação por dia de serviço; o metrô usa as previsões recentes dos trens e, para outros horários, uma grade estimada pela faixa de operação.

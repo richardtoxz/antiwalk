@@ -395,12 +395,17 @@ test("alight-alert evaluates stages accurately by distance and stops and guards 
 
   const next = evaluateAlightStage(baseRide, 220);
   assert.equal(next.stage, "next");
-  assert.match(next.message!, /Próxima parada é a sua/);
+  assert.match(next.message!, /Sua parada está chegando/);
 
   const arrived = evaluateAlightStage(baseRide, 65);
   assert.equal(arrived.stage, "arrived");
   assert.equal(arrived.stopsRemaining, 0);
   assert.equal(arrived.message, "Você chegou em Rodoviária do Plano Piloto");
+
+  // The position comes late: the time left counts even while the last known one is far
+  assert.equal(evaluateAlightStage(makeRide({ arrivalAt: "2026-12-27T15:03:00.000Z" }), 1500).stage, "approaching");
+  assert.equal(evaluateAlightStage(makeRide({ arrivalAt: "2026-12-27T15:01:30.000Z" }), 1500).stage, "next");
+  assert.equal(evaluateAlightStage(makeRide({ arrivalAt: null }), 1500).stage, "tracking");
 
   // Route stop counting via stopsAhead with route polyline
   const routeCoordinates: [number, number][] = [

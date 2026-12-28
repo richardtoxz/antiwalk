@@ -1,5 +1,9 @@
 import type { BusRouteDetailsResponse, BusVehicle } from "./types";
 
+// The same limits as the API: the operator itself publishes each position 1 to 3 minutes late.
+const FRESH_POSITION_MS = 120_000;
+export const EXPIRED_POSITION_MS = 300_000;
+
 export type PositionQuality = "fresh" | "stale" | "expired" | "unknown";
 
 export interface CachedRouteEntry {
@@ -14,7 +18,7 @@ export function positionQuality<T extends Pick<BusVehicle, "observedAt">>(
   const observed = vehicle.observedAt ? Date.parse(vehicle.observedAt) : NaN;
   if (!Number.isFinite(observed) || observed > now + 60000) return "unknown";
   const age = Math.max(0, now - observed);
-  return age <= 45000 ? "fresh" : age <= 120000 ? "stale" : "expired";
+  return age <= FRESH_POSITION_MS ? "fresh" : age <= EXPIRED_POSITION_MS ? "stale" : "expired";
 }
 
 export function positionAgeLabel<T extends Pick<BusVehicle, "observedAt">>(
