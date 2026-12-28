@@ -26,6 +26,7 @@ import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
 import { ServiceAlertsSection } from "../ServiceAlerts";
+import LineTimetable from "./LineTimetable";
 import RouteReliabilityLine from "./RouteReliabilityLine";
 import { WheelchairBadge } from "./WheelchairBadge";
 import { useTransientStatus } from "./useTransientStatus";
@@ -511,6 +512,16 @@ export default function BusLineDetailView({
 
       {currentRouteData && (
         <RouteReliabilityLine routeId={currentRouteData.route.routeId} tripId={currentDirection?.tripId} />
+      )}
+
+      {currentRouteData && (
+        <LineTimetable
+          key={`${currentRouteData.route.routeId}:${currentDirectionId}`}
+          routeId={currentRouteData.route.routeId}
+          directionId={currentDirectionId}
+          stopId={selectedStopId}
+          now={now}
+        />
       )}
 
       {isBusLoading && <BusLoadingSkeleton />}
