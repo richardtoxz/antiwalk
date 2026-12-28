@@ -202,7 +202,7 @@ export default function JourneyGuide({
           role="group"
           aria-label="Passos da viagem"
           tabIndex={0}
-          className="mt-3 max-h-[38dvh] overflow-y-auto border-t border-foreground/10 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-3 max-h-[38dvh] overflow-y-auto border-t pr-3 border-foreground/10 pt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ol className="flex flex-col gap-3">
             {moments.map((moment, i) => (

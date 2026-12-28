@@ -1,5 +1,8 @@
 import { fetchJson } from "./http.ts";
 
+/** Name of a place taken from the GPS of the device. */
+export const CURRENT_LOCATION = "Minha localização";
+
 export interface Place {
   id?: string;
   name: string;

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bus, Loader2, LocateFixed, MapPin, TrainFront } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import {
+  CURRENT_LOCATION,
   getPlaces,
   placeKindLabel,
   type Place,
@@ -77,7 +78,7 @@ export default function PlacePicker({
   const geo = useGeolocation({
     onSuccess: (coords) => {
       choose({
-        name: "Minha localização",
+        name: CURRENT_LOCATION,
         lat: coords.lat,
         lng: coords.lng,
       });
@@ -124,7 +125,7 @@ export default function PlacePicker({
   const dropdownOpen = open && !value && trimmedInput.length >= 2;
   const hasOptions = dropdownOpen && places.length > 0;
   const activeIndex = hasOptions ? Math.min(highlight, places.length - 1) : -1;
-  const isCurrentLocation = value?.name === "Minha localização";
+  const isCurrentLocation = value?.name === CURRENT_LOCATION;
 
   const handleFieldBlur = (event: React.FocusEvent<HTMLDivElement>) => {
     const nextFocus = event.relatedTarget as Node | null;

@@ -30,7 +30,7 @@ import {
 } from "@/lib/transport/hooks";
 import { saveActiveJourney } from "@/lib/navigation/journey-guide";
 import type { LinkTarget } from "@/lib/navigation/share-link";
-import type { JourneyOption } from "@/lib/transport/journeys";
+import { CURRENT_LOCATION, type JourneyOption } from "@/lib/transport/journeys";
 import { METRO_STATIONS_MAP } from "@/lib/transport/metro-catalog";
 import { readOwnRide, readOwnRideOnServer, subscribeOwnRide } from "@/lib/transport/rides";
 import type { MetroScheduleEntry } from "@/lib/transport/types";
@@ -317,6 +317,14 @@ export default function TransitShell() {
     [selectJourney],
   );
 
+  const openOtherRoutes = () => {
+    if (!state.journey || state.destination) return selection.setPlannerOpen(true);
+    // The journey came back after a reload, without the search that found it.
+    const { from } = state.journey.legs[0];
+    if (from.name !== CURRENT_LOCATION) selection.setOrigin(from);
+    selection.openPlannerTo(state.journey.legs[state.journey.legs.length - 1].to);
+  };
+
   const alertAlighting = useCallback(
     (busKey: string, stopId: number) => {
       if (openRideCandidate(busKey, stopId)) return true;
@@ -427,7 +435,7 @@ export default function TransitShell() {
         ownRide={ownRide}
         onCloseRideCandidate={closeRideCandidate}
         journey={state.journey}
-        onOpenPlanner={() => selection.setPlannerOpen(true)}
+        onOtherRoutes={openOtherRoutes}
         onAlightAlert={alertAlighting}
         onClearJourney={selection.clearJourney}
         plannerMounted={state.plannerMounted}

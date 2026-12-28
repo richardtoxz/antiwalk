@@ -1,5 +1,5 @@
 // What to do now and next on a chosen journey, by the clock and by the GPS of the buses it uses.
-import { localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
+import { CURRENT_LOCATION, localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
 import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
 
 export interface JourneyMoment {
@@ -91,7 +91,7 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
       mode: first.mode,
       step: "go",
       leg: first,
-      title: `Saia de ${first.from.name}`,
+      title: `Saia de ${first.from.name === CURRENT_LOCATION ? "onde você está" : first.from.name}`,
       detail: "",
       until: Date.parse(departure),
       live: false,

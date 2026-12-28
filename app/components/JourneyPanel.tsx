@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import { recordRecentJourney } from "@/lib/navigation/recent-journeys";
 import {
+  CURRENT_LOCATION,
   getJourneys,
   getLocationServices,
   localTime,
@@ -87,6 +88,8 @@ export interface JourneyPanelProps {
   autoPlanKey?: number;
   /** Controls modal visibility and focus lifecycle. Defaults to visible (and observes parent `.hidden` when omitted). */
   open?: boolean;
+  /** Opens at the routes already found instead of the form. */
+  resume: boolean;
   onOrigin: (p: Place | null) => void;
   onDestination: (p: Place | null) => void;
   onPick: (field: "origin" | "destination") => void;
@@ -99,6 +102,7 @@ export default function JourneyPanel({
   destination,
   autoPlanKey = 0,
   open,
+  resume,
   onOrigin,
   onDestination,
   onPick,
@@ -108,11 +112,13 @@ export default function JourneyPanel({
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
+  const resumeRef = useRef(resume);
   const [domVisible, setDomVisible] = useState(true);
 
   useEffect(() => {
     closeRef.current = onClose;
-  }, [onClose]);
+    resumeRef.current = resume;
+  }, [onClose, resume]);
 
   // Support callers that keep JourneyPanel mounted inside a `.hidden` wrapper without passing `open`.
   useEffect(() => {
@@ -449,7 +455,7 @@ export default function JourneyPanel({
       onSuccess: ({ lat, lng }) => {
         const input = document.getElementById("journey-origin") as HTMLInputElement | null;
         if (originRef.current || input?.value) return;
-        onOrigin({ name: "Minha localização", lat, lng });
+        onOrigin({ name: CURRENT_LOCATION, lat, lng });
         if (document.activeElement === input) document.getElementById("journey-destination")?.focus();
       },
     });
@@ -490,7 +496,7 @@ export default function JourneyPanel({
         onSuccess: (coords) => {
           if (originRef.current) return;
           const located: Place = {
-            name: "Minha localização",
+            name: CURRENT_LOCATION,
             lat: coords.lat,
             lng: coords.lng,
           };
@@ -566,8 +572,12 @@ export default function JourneyPanel({
 
     const focusFrame = window.requestAnimationFrame(() => {
       if (!dialog) return;
+      const results = resumeRef.current && dialog.querySelector<HTMLElement>("[data-results]");
       const firstInput = dialog.querySelector<HTMLInputElement>("input");
-      if (firstInput) {
+      if (results) {
+        results.focus({ preventScroll: true });
+        results.scrollIntoView({ block: "start" });
+      } else if (firstInput) {
         firstInput.focus();
       } else {
         dialog.focus();
@@ -816,7 +826,14 @@ export default function JourneyPanel({
         )}
 
         {!isLoading && isCurrentSubmission && journeyData && (
-          <div aria-live="polite" className="mt-4">
+          <div
+            data-results
+            role="region"
+            aria-label="Rotas encontradas"
+            tabIndex={-1}
+            aria-live="polite"
+            className="mt-4 scroll-mt-3 focus:outline-none"
+          >
             {now > 0 && now - Date.parse(journeyData.calculatedAt) > 60_000 && (
               <p
                 className={cn(

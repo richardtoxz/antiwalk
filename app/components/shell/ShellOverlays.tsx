@@ -60,7 +60,7 @@ export interface ShellOverlaysProps {
   ownRide: OwnRide | null;
   onCloseRideCandidate: () => void;
   journey: JourneyOption | null;
-  onOpenPlanner: () => void;
+  onOtherRoutes: () => void;
   onAlightAlert: (busKey: string, stopId: number) => boolean;
   onClearJourney: () => void;
   plannerMounted: boolean;
@@ -92,7 +92,7 @@ export default function ShellOverlays({
   ownRide,
   onCloseRideCandidate,
   journey,
-  onOpenPlanner,
+  onOtherRoutes,
   onAlightAlert,
   onClearJourney,
   plannerMounted,
@@ -199,7 +199,7 @@ export default function ShellOverlays({
           origin={origin}
           destination={destination}
           className={cn(FLOATING_CARD, panelOverMap && "max-md:hidden")}
-          onOtherRoutes={onOpenPlanner}
+          onOtherRoutes={onOtherRoutes}
           onAlightAlert={onAlightAlert}
           onClose={onClearJourney}
         />
@@ -231,6 +231,7 @@ export default function ShellOverlays({
           >
             <JourneyPanel
               open={plannerOpen}
+              resume={journey !== null}
               origin={origin}
               destination={destination}
               autoPlanKey={autoPlanKey}
