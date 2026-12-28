@@ -642,7 +642,6 @@ export default function RideView({ token }: { token: string }) {
           <LineChip
             line={ride.line}
             color={ride.color}
-            textColor={ride.textColor}
           />
           <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground/75">
             {ride.routeName}

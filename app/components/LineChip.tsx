@@ -46,7 +46,8 @@ function parseRgb(color: string): [number, number, number] | null {
   return null;
 }
 
-function contrastingTextColor(backgroundColor: string): string {
+/** Black or white, whichever reads better. The colors the provider pairs often fail the contrast minimum. */
+export function contrastingTextColor(backgroundColor: string): string {
   const rgb = parseRgb(backgroundColor);
   if (rgb) {
     const toLinear = (channel: number) => {
@@ -74,16 +75,13 @@ function contrastingTextColor(backgroundColor: string): string {
 export default function LineChip({
   line,
   color,
-  textColor,
   className,
 }: {
   line: string;
   color: string | null;
-  textColor: string | null;
   className?: string;
 }) {
   const safeBackground = sanitizeColor(color) ?? DEFAULT_BG;
-  const safeText = sanitizeColor(textColor) ?? contrastingTextColor(safeBackground);
 
   return (
     <span
@@ -91,7 +89,7 @@ export default function LineChip({
         "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-bold leading-none tracking-tight tabular-nums ring-1 ring-inset ring-black/15 dark:ring-white/20 shadow-xs",
         className,
       )}
-      style={{ backgroundColor: safeBackground, color: safeText }}
+      style={{ backgroundColor: safeBackground, color: contrastingTextColor(safeBackground) }}
     >
       <Bus className="h-3.5 w-3.5 shrink-0" aria-hidden />
       <span className="sr-only">Linha </span>

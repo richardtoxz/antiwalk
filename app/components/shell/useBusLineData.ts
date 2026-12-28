@@ -223,7 +223,6 @@ export function useBusLineData({
         headsign:
           details.tripName || details.stops.at(-1)?.name || (directionId === 0 ? "Ida" : "Volta"),
         color: routeData.route.color ?? "#F5A300",
-        textColor: routeData.route.textColor ?? "#000000",
         stops: stopsAhead(shape, details.stops, [vehicle.lng, vehicle.lat]),
       };
     },

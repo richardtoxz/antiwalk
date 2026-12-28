@@ -25,6 +25,7 @@ import { crowdingLabel } from "@/lib/transport/crowding";
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import ArrivalPanel from "../ArrivalPanel";
+import { contrastingTextColor } from "../LineChip";
 import { ServiceAlertsSection } from "../ServiceAlerts";
 import LineTimetable from "./LineTimetable";
 import RouteReliabilityLine from "./RouteReliabilityLine";
@@ -32,14 +33,6 @@ import { WheelchairBadge } from "./WheelchairBadge";
 import { useTransientStatus } from "./useTransientStatus";
 
 const HEX_COLOR_RE = /^#?([0-9a-f]{6})$/i;
-
-function readableOn(hex: string): string {
-  const match = HEX_COLOR_RE.exec(hex);
-  if (!match) return "#000000";
-  const value = parseInt(match[1], 16);
-  const luminance = (0.299 * (value >> 16) + 0.587 * ((value >> 8) & 255) + 0.114 * (value & 255)) / 255;
-  return luminance > 0.6 ? "#000000" : "#FFFFFF";
-}
 
 function formatTimeAgo(timestamp: string | null, now: number): string {
   if (!timestamp) return "Sem atualização ainda";
@@ -185,7 +178,7 @@ export default function BusLineDetailView({
   const hasRouteColor = Boolean(rawRouteColor && HEX_COLOR_RE.test(rawRouteColor));
   const lineAccentColor = hasRouteColor ? rawRouteColor! : "var(--muted)";
   const lineBadgeBg = hasRouteColor ? rawRouteColor! : "var(--cta)";
-  const lineBadgeFg = hasRouteColor ? readableOn(rawRouteColor!) : "var(--cta-foreground)";
+  const lineBadgeFg = hasRouteColor ? contrastingTextColor(rawRouteColor!) : "var(--cta-foreground)";
 
   const projectedVehicles = useMemo(
     () =>
@@ -353,7 +346,7 @@ export default function BusLineDetailView({
             "shrink-0 rounded-xl px-3 py-1.5 text-base font-bold tabular-nums shadow-sm",
             !hasRouteColor && "bg-muted text-foreground",
           )}
-          style={hasRouteColor ? { backgroundColor: rawRouteColor!, color: readableOn(rawRouteColor!) } : undefined}
+          style={hasRouteColor ? { backgroundColor: rawRouteColor!, color: contrastingTextColor(rawRouteColor!) } : undefined}
         >
           {focusedLine}
         </span>

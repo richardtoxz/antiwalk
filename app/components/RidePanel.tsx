@@ -48,7 +48,6 @@ export interface RideCandidate {
   vehicleId: string;
   headsign: string;
   color: string;
-  textColor: string;
   /** Stops still ahead of the bus, in trip order. */
   stops: RideStop[];
 }
@@ -225,7 +224,6 @@ function StartRideCard({
         <LineChip
           line={candidate.line}
           color={candidate.color}
-          textColor={candidate.textColor}
         />
         <div className="min-w-0 flex-1">
           <h2
@@ -454,7 +452,6 @@ function OwnRideCard({
         <LineChip
           line={own.line}
           color={ride?.color ?? null}
-          textColor={ride?.textColor ?? null}
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

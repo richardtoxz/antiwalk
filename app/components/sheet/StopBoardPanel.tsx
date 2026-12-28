@@ -417,7 +417,7 @@ export default function StopBoardPanel({
                     >
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5">
-                          <LineChip line={arrival.line} color={null} textColor={null} />
+                          <LineChip line={arrival.line} color={null} />
                           {live ? (
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-cta px-2 py-0.5 text-[11px] font-bold text-cta-foreground">
                               <span className="relative flex h-2 w-2" aria-hidden>
