@@ -352,28 +352,34 @@ export default function SearchBar({
       return;
     }
 
-    if (e.key === "Enter" && activeOption) {
+    // A phone has no arrows: with a line number typed, its search key opens the first line.
+    const chosen = activeOption ?? (foundLines.byNumber ? navigableOptions[0] : null);
+    if (e.key === "Enter" && chosen) {
       e.preventDefault();
-      if (activeOption.kind === "selection") {
-        handleResultClick(activeOption.selection);
+      if (chosen.kind === "selection") {
+        handleResultClick(chosen.selection);
       } else {
-        handlePlace(activeOption.place);
+        handlePlace(chosen.place);
       }
     }
   };
 
+  const linesMissing = !isLoading && lines.length === 0;
+  const searchesPlaces = trimmedQuery.length >= 3;
   const noMatchesYet =
     !isLoading &&
+    !linesMissing &&
     lineResults.length === 0 &&
     stationResults.length === 0 &&
-    placeTerm.length < 3;
+    !searchesPlaces;
   const noResultsAnywhere =
     !isLoading &&
+    !linesMissing &&
     !placesPending &&
     !placesQuery.error &&
     lineResults.length === 0 &&
     stationResults.length === 0 &&
-    placeTerm.length >= 3 &&
+    searchesPlaces &&
     places.length === 0;
 
   const lineSection = lineResults.length > 0 && (
@@ -475,6 +481,7 @@ export default function SearchBar({
                     if (!isExpanded) setIsExpanded(true);
                   }}
                   placeholder={isExpanded ? "Buscar linha, estação ou lugar" : "Buscar linha ou lugar"}
+                  enterKeyHint="search"
                   autoComplete="off"
                   autoCorrect="off"
                   spellCheck={false}
@@ -606,7 +613,7 @@ export default function SearchBar({
                   </div>
                 )}
 
-                {placeTerm.length >= 3 && (
+                {searchesPlaces && (
                   <div role="group" aria-labelledby="search-group-places">
                     <div
                       role="presentation"
@@ -618,7 +625,8 @@ export default function SearchBar({
                     {placesPending && <SearchSkeleton rows={3} label="Buscando lugares…" />}
                     {!placesPending && placesQuery.error && (
                       <p role="status" className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">
-                        A busca de lugares está indisponível agora. Você ainda pode buscar linhas e estações.
+                        A busca de lugares está indisponível agora.
+                        {!linesMissing && " Você ainda pode buscar linhas e estações."}
                       </p>
                     )}
                     {!placesPending && places.length > 0 && (
@@ -655,6 +663,12 @@ export default function SearchBar({
                 )}
 
                 {!foundLines.byNumber && lineSection}
+
+                {linesMissing && (
+                  <p role="status" className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">
+                    As linhas de ônibus não carregaram. Confira a internet e busque de novo.
+                  </p>
+                )}
 
                 {noMatchesYet && (
                   <div className="glass-card rounded-[1.25rem] px-3.5 py-2.5 text-sm text-foreground/80">
