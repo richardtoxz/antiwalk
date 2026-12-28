@@ -17,6 +17,7 @@ import { HttpError } from "@/lib/transport/http";
 import { hasRidePush, pushErrorMessage, requestPushSubscription, setRidePush } from "@/lib/transport/push";
 import { endRide, rideErrorMessage, startRide } from "@/lib/transport/rides-api";
 import {
+  isRideLive,
   minutesUntil,
   rideHeadline,
   rideLink,
@@ -382,6 +383,7 @@ function OwnRideCard({
   const alertOn = alightAlertEnabled || pushOn;
   // Push may not come, and does not say that the bus was lost: any alert speaks up here at the end.
   const alight = useAlightAlert(ride, alightAlertEnabled || (pushOn && done), trip, own.shareToken, now);
+  const live = isRideLive(ride, now);
   const positionNote = ride ? ridePositionNote(ride, now, alertOn) : null;
 
   const togglePush = async () => {
@@ -458,7 +460,7 @@ function OwnRideCard({
       ? `Ônibus ${own.line} · encerrada`
       : minutes !== null
         ? `Ônibus ${own.line} · ${minutes} min`
-        : `Ônibus ${own.line} · ao vivo`;
+        : `Ônibus ${own.line}${live ? " · ao vivo" : ""}`;
     return (
       <button
         type="button"
@@ -502,7 +504,9 @@ function OwnRideCard({
             >
               {done ? "Viagem encerrada" : "Sua viagem"}
             </h2>
-            <RideStatusPill active={!done} />
+            {(ride || done) && (
+              <RideStatusPill active={live} label={done || live ? undefined : "Sem sinal ao vivo"} />
+            )}
           </div>
           <p className="mt-0.5 truncate text-xs text-foreground/75 tabular-nums">
             Veículo {own.vehicleId}

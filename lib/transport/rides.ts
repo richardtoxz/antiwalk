@@ -340,6 +340,10 @@ export function rideHeadline(ride: Ride, now: number): string {
   return `Chega em ${ride.alightStop.name} em ${minutes} min, por volta de ${clock.format(Date.parse(ride.arrivalAt!))}`;
 }
 
+/** Whether the bus is really being seen now, and not only the ride still open. */
+export const isRideLive = (ride: Ride | null, now: number): boolean =>
+  ride?.status === "active" && ride.position !== null && positionQuality(ride.position, now) === "fresh";
+
 /** A warning about the position, or null while it is fresh. */
 export function ridePositionNote(ride: Ride, now: number, alertOn = false): string | null {
   if (ride.status !== "active") return null;

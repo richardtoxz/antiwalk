@@ -6,6 +6,7 @@ import {
   OWN_RIDE_SCHEMA_VERSION,
   OWN_RIDE_TTL_MS,
   endedText,
+  isRideLive,
   minutesUntil,
   parseOwnRide,
   remainingText,
@@ -207,6 +208,9 @@ test("distance and position notes stay short, honest, and reject negative distan
     assert.match(ridePositionNote(blind, now, true)!, /pode não tocar/);
     assert.doesNotMatch(ridePositionNote(blind, now)!, /pode não tocar/);
   }
+  assert.equal(isRideLive(ride({ position: position(60) }), now), true);
+  assert.equal(isRideLive(ride({ position: position(180) }), now), false);
+  assert.equal(isRideLive(ride({ status: "ended", position: position(60) }), now), false);
   assert.equal(
     ridePositionNote(ride({ status: "ended", position: position(900) }), now),
     null

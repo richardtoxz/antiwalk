@@ -29,6 +29,7 @@ import { retryNow } from "@/lib/transport/connection";
 import { positionAgeLabel } from "@/lib/transport/quality";
 import {
   RIDE_TOKEN_PATTERN,
+  isRideLive,
   remainingText,
   rideHeadline,
   ridePositionNote,
@@ -609,6 +610,7 @@ export default function RideView({ token }: { token: string }) {
     );
   } else {
     const note = ridePositionNote(ride, now);
+    const live = isRideLive(ride, now);
     const remaining =
       ride.status === "active" ? remainingText(ride.remainingMeters) : null;
     const stopsRemainingLabel =
@@ -647,8 +649,8 @@ export default function RideView({ token }: { token: string }) {
             {ride.routeName}
           </span>
           <RideStatusPill
-            active={ride.status === "active"}
-            label={ride.status === "active" ? "Ao vivo" : "Encerrada"}
+            active={live}
+            label={live || ride.status !== "active" ? undefined : "Sem sinal ao vivo"}
             size="md"
           />
         </div>
