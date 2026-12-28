@@ -4,6 +4,7 @@ import type { LngLat } from "../lib/geo/route-geometry.ts";
 import {
   analyzeArrivalsHeadway,
   analyzeLineHeadway,
+  canBoard,
   evaluateCatchability,
   getStopBoardArrivals,
   nearestStop,
@@ -55,6 +56,26 @@ test("ranOut tells an old answer whose buses all passed from a stop with no buse
   assert.equal(ranOut(answer(9, -8, 3), now), false, "ainda falta um ônibus");
   assert.equal(ranOut(answer(9), now), false, "a parada já não tinha ônibus");
   assert.equal(ranOut(answer(0.5, -1), now), false, "a consulta é de agora");
+});
+
+test("canBoard leaves out the buses of a line that end at the stop", () => {
+  const at = (minutes: number) => new Date(Date.parse("2026-12-28T11:00:00Z") + minutes * 60_000).toISOString();
+  const timetable = {
+    stopId: 1, date: "2026-12-28", unconfirmed: false,
+    lines: [
+      { routeId: 1, line: "180.1", headsign: "São Sebastião", departures: [at(0), at(20)] },
+      { routeId: 2, line: "928.1", headsign: "Circular", departures: [at(0), at(15)] },
+    ],
+  };
+  const bus = (line: string, headsign: string, startsAt: number, arrivalAt: number) => ({
+    line, headsign, routeId: 1, tripId: 2, source: "realtime" as const, minutes: 0, startsAt: at(startsAt), arrivalAt: at(arrivalAt),
+  });
+  assert.equal(canBoard(bus("180.1", "São Sebastião", 0, 4), timetable), true, "sai atrasado daqui");
+  assert.equal(canBoard(bus("180.1", "Rodoviária", -50, 4), timetable), false, "o outro sentido acaba aqui");
+  assert.equal(canBoard(bus("928.1", "Circular", 0, 90), timetable), false, "acaba a volta");
+  assert.equal(canBoard(bus("928.1", "Circular", -40, 3), timetable), true, "passa no meio da volta");
+  assert.equal(canBoard(bus("0.110", "UnB", 0, 90), timetable), true, "linha fora da tabela de hoje");
+  assert.equal(canBoard(bus("180.1", "Rodoviária", 0, 4), undefined), true, "sem a tabela");
 });
 
 function installMockBrowserStorage({ throwOnSet = false, throwOnGet = false } = {}) {

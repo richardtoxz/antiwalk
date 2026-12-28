@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Accessibility, AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Route, Share2, Star, X } from "lucide-react";
 import {
@@ -10,11 +10,12 @@ import {
   toggleFavoriteStop,
 } from "@/lib/navigation/favorite-stops";
 import { getErrorMessage } from "@/lib/transport/hooks";
-import { localTime, type Place } from "@/lib/transport/journeys";
+import { getArrivals, localTime, type Arrival, type Place } from "@/lib/transport/journeys";
 import { walkingLabel } from "@/lib/transport/nearby";
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import {
   analyzeArrivalsHeadway,
+  canBoard,
   evaluateCatchability,
   getStopBoardArrivals,
   getStopInfrastructure,
@@ -27,12 +28,13 @@ import {
   walkingMinutesFromMeters,
   type CatchabilityResult,
 } from "@/lib/transport/stop-board";
+import { timetableDays } from "@/lib/transport/timetable";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import LineChip from "../LineChip";
 import BoardingAlerts from "./BoardingAlerts";
 import { WheelchairBadge } from "./WheelchairBadge";
-import StopTimetable from "./StopTimetable";
+import StopTimetable, { useStopTimetable } from "./StopTimetable";
 import { useTransientStatus } from "./useTransientStatus";
 
 export interface StopBoardStop {
@@ -125,20 +127,39 @@ export default function StopBoardPanel({
     readFavoriteStopsOnServer,
   );
   const { message: statusMessage, announce: announceStatus } = useTransientStatus();
-  const [lineFilterState, setLineFilterState] = useState<{ stopId: number; line: string | null }>({
-    stopId: stop.stopId,
-    line: null,
-  });
+  const [chosen, setChosen] = useState<{ stopId: number; line: string; routeId: number } | null>(null);
   const [wantsAccessible, setWantsAccessible] = useState(false);
 
-  const query = useQuery({
+  const lineFilter = chosen?.stopId === stop.stopId ? chosen : null;
+  const polling = { staleTime: 15_000, refetchInterval: visible ? 30_000 : false, retry: 1 } as const;
+  const board = useQuery({
     queryKey: stopBoardQueryKey(stop.stopId),
     queryFn: ({ signal }) => getStopBoardArrivals(stop.stopId, signal),
-    enabled: visible,
-    staleTime: 15_000,
-    refetchInterval: visible ? 30_000 : false,
-    retry: 1,
+    ...polling,
+    enabled: visible && lineFilter === null,
   });
+  const ofLine = (board.data?.arrivals ?? []).filter(({ line }) => line === lineFilter?.line);
+  const lineArrivals = useQuery({
+    queryKey: transportQueryKeys.bus.arrivals(lineFilter?.routeId ?? 0, stop.stopId),
+    queryFn: ({ signal }) => getArrivals(stop.stopId, lineFilter!.routeId, signal),
+    // What the board had, until the answer of the line comes.
+    placeholderData: ofLine.length > 0 && board.data ? { ...board.data, arrivals: ofLine } : undefined,
+    ...polling,
+    enabled: visible && lineFilter !== null,
+  });
+  const query = lineFilter ? lineArrivals : board;
+
+  // The board has the next 12 buses, only a few minutes at a busy stop. The timetable, asked for below, has every line.
+  const today = useStopTimetable(stop.stopId, timetableDays(now)[0].date, now > 0);
+  const routeIds = new Map(
+    [...(board.data?.arrivals ?? []), ...(today.data?.lines ?? [])].map(({ line, routeId }) => [line, routeId]),
+  );
+  const boardLines = [...new Set(board.data?.arrivals.map(({ line }) => line))];
+  const otherLines = [...routeIds.keys()]
+    .filter((line) => !boardLines.includes(line))
+    .sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+  const chooseLine = (line: string | null) =>
+    setChosen(line ? { stopId: stop.stopId, line, routeId: routeIds.get(line)! } : null);
 
   const referenceNow =
     now > 0
@@ -147,53 +168,24 @@ export default function StopBoardPanel({
         ? Date.parse(query.data.calculatedAt) || 0
         : 0;
 
-  const arrivals = useMemo(
-    () => upcomingArrivals(query.data?.arrivals ?? [], referenceNow),
-    [query.data, referenceNow],
-  );
-
-  const nextBus = nextBusLabel(query.data?.next, referenceNow, ", ");
+  const isBoardable = (arrival: Arrival) => lineFilter === null || canBoard(arrival, today.data);
+  const arrivals = upcomingArrivals(query.data?.arrivals ?? [], referenceNow).filter(isBoardable);
+  const next = query.data?.next;
+  const nextBus = nextBusLabel(next && isBoardable(next) ? next : null, referenceNow, ", ");
   const outdated = Boolean(query.data && ranOut(query.data, referenceNow));
   const isLoading = query.isLoading || (outdated && query.isFetching);
-
-  const availableLines = useMemo(
-    () => [...new Set(arrivals.map((a) => a.line.trim()).filter(Boolean))],
-    [arrivals],
-  );
-
-  const activeLineFilter =
-    lineFilterState.stopId === stop.stopId &&
-    lineFilterState.line !== null &&
-    availableLines.includes(lineFilterState.line)
-      ? lineFilterState.line
-      : null;
 
   // Without a single vehicle that says so, the filter would only hide everything.
   const hasAccessibilityData = arrivals.some((arrival) => typeof arrival.wheelchairAccessible === "boolean");
   const onlyAccessible = hasAccessibilityData && wantsAccessible;
 
-  const filteredArrivals = useMemo(
-    () =>
-      arrivals.filter(
-        (arrival) =>
-          (!activeLineFilter || arrival.line.trim() === activeLineFilter) &&
-          (!onlyAccessible || arrival.wheelchairAccessible === true),
-      ),
-    [arrivals, activeLineFilter, onlyAccessible],
-  );
+  const filteredArrivals = arrivals.filter((arrival) => !onlyAccessible || arrival.wheelchairAccessible === true);
 
   // Run bunching detection when viewing a single line (explicitly filtered or sole line at this stop).
-  const filteredHeadway = useMemo(() => {
-    if (onlyAccessible || (!activeLineFilter && availableLines.length !== 1)) return null;
-    // Buses to different places, like both directions at a terminal, are not a convoy.
-    if (new Set(filteredArrivals.map((arrival) => arrival.headsign)).size > 1) return null;
-    return analyzeArrivalsHeadway(
-      filteredArrivals.map((arrival) => ({
-        minutes: minutesUntil(arrival, referenceNow),
-        arrivalAt: arrival.arrivalAt,
-      })),
-    );
-  }, [onlyAccessible, activeLineFilter, availableLines.length, filteredArrivals, referenceNow]);
+  const oneLine = !onlyAccessible && new Set(arrivals.map((arrival) => arrival.line)).size === 1;
+  // Buses to different places, like both directions at a terminal, are not a convoy.
+  const oneWay = new Set(arrivals.map((arrival) => arrival.headsign)).size === 1;
+  const headway = oneLine && oneWay ? analyzeArrivalsHeadway(arrivals) : null;
 
   const isFavorite = favoriteStops.some((item) => item.stopId === stop.stopId);
   const walkMinutes = walkingMinutesFromMeters(stop.distanceMeters);
@@ -203,7 +195,7 @@ export default function StopBoardPanel({
     stop.distanceMeters >= 0;
 
   const handleToggleFavorite = () => {
-    const mergedLines = [...new Set([...(stop.lines ?? []), ...availableLines])];
+    const mergedLines = [...new Set([...(stop.lines ?? []), ...boardLines])];
     const result = toggleFavoriteStop({
       stopId: stop.stopId,
       name: stop.name,
@@ -244,15 +236,11 @@ export default function StopBoardPanel({
           <h2 className="mt-0.5 line-clamp-2 text-base font-semibold leading-snug text-foreground" title={stop.name}>
             {stop.name}
           </h2>
-          {(hasDistance || availableLines.length > 0) && (
+          {(hasDistance || routeIds.size > 0) && (
             <p className="mt-0.5 text-xs font-medium text-foreground/75 tabular-nums">
               {hasDistance && <span>{walkingLabel(stop.distanceMeters!)}</span>}
-              {hasDistance && availableLines.length > 0 && <span> · </span>}
-              {availableLines.length > 0 && (
-                <span>
-                  {availableLines.length === 1 ? "1 linha prevista" : `${availableLines.length} linhas previstas`}
-                </span>
-              )}
+              {hasDistance && routeIds.size > 0 && <span> · </span>}
+              {routeIds.size > 0 && <span>{routeIds.size === 1 ? "1 linha hoje" : `${routeIds.size} linhas hoje`}</span>}
             </p>
           )}
         </div>
@@ -329,6 +317,81 @@ export default function StopBoardPanel({
 
       <BoardingAlerts key={stop.stopId} stopId={stop.stopId} stopName={stop.name} arrivals={filteredArrivals} now={now} />
 
+      {board.data && (routeIds.size >= 2 || hasAccessibilityData) && (
+        <div
+          className="scrollbar-none -mx-4 mt-3.5 flex gap-1.5 overflow-x-auto px-4 py-0.5 md:mx-0 md:flex-wrap md:px-0 [&>*]:shrink-0"
+          role="group"
+          aria-label="Filtrar chegadas"
+        >
+          {routeIds.size >= 2 && (
+            <>
+              <button
+                type="button"
+                aria-pressed={lineFilter === null}
+                onClick={() => chooseLine(null)}
+                className={cn(
+                  "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  lineFilter === null ? "bg-foreground text-background shadow-xs" : "glass-pill text-foreground",
+                )}
+              >
+                Todas
+              </button>
+              {otherLines.length > 0 && (
+                <select
+                  aria-label="Escolher outra linha deste ponto"
+                  value={lineFilter && otherLines.includes(lineFilter.line) ? lineFilter.line : ""}
+                  onChange={(event) => chooseLine(event.target.value || null)}
+                  className={cn(
+                    "min-h-11 rounded-full px-3 text-base font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    lineFilter && otherLines.includes(lineFilter.line)
+                      ? "bg-foreground text-background shadow-xs"
+                      : "glass-pill text-foreground",
+                  )}
+                >
+                  <option value="">Outra linha</option>
+                  {otherLines.map((line) => (
+                    <option key={line} value={line}>
+                      {line}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {boardLines.map((line) => {
+                const selected = lineFilter?.line === line;
+                return (
+                  <button
+                    key={line}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => chooseLine(selected ? null : line)}
+                    className={cn(
+                      "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      selected ? "bg-foreground text-background shadow-xs" : "glass-pill text-foreground",
+                    )}
+                  >
+                    {line}
+                  </button>
+                );
+              })}
+            </>
+          )}
+          {hasAccessibilityData && (
+            <button
+              type="button"
+              aria-pressed={onlyAccessible}
+              onClick={() => setWantsAccessible(!onlyAccessible)}
+              className={cn(
+                "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                onlyAccessible ? "bg-foreground text-background shadow-xs" : "glass-pill text-foreground",
+              )}
+            >
+              <Accessibility className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              Só acessíveis
+            </button>
+          )}
+        </div>
+      )}
+
       {isLoading && <StopBoardSkeleton />}
 
       {query.error && (
@@ -364,77 +427,13 @@ export default function StopBoardPanel({
             </p>
           )}
 
-          {(availableLines.length >= 2 || hasAccessibilityData) && (
-            <div
-              className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4 py-0.5 md:mx-0 md:flex-wrap md:px-0 [&>button]:shrink-0"
-              role="group"
-              aria-label="Filtrar chegadas"
-            >
-              {availableLines.length >= 2 && (
-                <>
-                  <button
-                    type="button"
-                    aria-pressed={activeLineFilter === null}
-                    onClick={() => setLineFilterState({ stopId: stop.stopId, line: null })}
-                    className={cn(
-                      "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      activeLineFilter === null
-                        ? "bg-foreground text-background shadow-xs"
-                        : "glass-pill text-foreground",
-                    )}
-                  >
-                    Todas
-                  </button>
-                  {availableLines.map((line) => {
-                    const selected = activeLineFilter === line;
-                    return (
-                      <button
-                        key={line}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() =>
-                          setLineFilterState({
-                            stopId: stop.stopId,
-                            line: selected ? null : line,
-                          })
-                        }
-                        className={cn(
-                          "glass-interactive inline-flex min-h-11 items-center rounded-full px-3.5 text-xs font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                          selected
-                            ? "bg-foreground text-background shadow-xs"
-                            : "glass-pill text-foreground",
-                        )}
-                      >
-                        {line}
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-              {hasAccessibilityData && (
-                <button
-                  type="button"
-                  aria-pressed={onlyAccessible}
-                  onClick={() => setWantsAccessible(!onlyAccessible)}
-                  className={cn(
-                    "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    onlyAccessible ? "bg-foreground text-background shadow-xs" : "glass-pill text-foreground",
-                  )}
-                >
-                  <Accessibility className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  Só acessíveis
-                </button>
-              )}
-            </div>
-          )}
-
-          {filteredHeadway?.bunched && (
+          {headway?.bunched && (
             <div
               role="status"
               className="flex items-start gap-2 rounded-xl border border-amber-700/30 bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-950 dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-200"
             >
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>{filteredHeadway.summary}</span>
+              <span>{headway.summary}</span>
             </div>
           )}
 
@@ -529,9 +528,9 @@ export default function StopBoardPanel({
                   ? "Sem uma resposta nova, veja os horários do dia abaixo."
                   : nextBus
                     ? `O próximo ônibus é o ${nextBus}.`
-                    : "Não encontramos chegadas previstas nas próximas duas horas para este ponto."}
+                    : `Não encontramos chegadas ${lineFilter ? `da linha ${lineFilter.line} ` : ""}nas próximas duas horas neste ponto.`}
               </p>
-              {stop.lines && stop.lines.length > 0 && (
+              {!lineFilter && stop.lines && stop.lines.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Linhas conhecidas neste ponto">
                   {stop.lines.map((line) => (
                     <button
@@ -555,7 +554,7 @@ export default function StopBoardPanel({
       )}
 
       {/* The timetable of today is kept, so it also opens without internet. */}
-      <StopTimetable key={`timetable:${stop.stopId}`} stopId={stop.stopId} line={activeLineFilter} now={now} onSelectLine={onSelectLine} />
+      <StopTimetable key={`timetable:${stop.stopId}`} stopId={stop.stopId} line={lineFilter?.line ?? null} now={now} onSelectLine={onSelectLine} />
     </section>
   );
 }

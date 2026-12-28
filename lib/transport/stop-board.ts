@@ -4,6 +4,7 @@ import { distanceMeters, snapToRoute, type LngLat } from "../geo/route-geometry.
 import { fetchJson } from "./http.ts";
 import { timeWithDay, type Arrival, type ArrivalsResponse } from "./journeys.ts";
 import { EXPIRED_POSITION_MS, positionQuality, type PositionQuality } from "./quality.ts";
+import type { StopTimetable } from "./timetable.ts";
 import type { BusStop, BusVehicle } from "./types";
 
 // What a bus takes on DF streets, measured on recorded positions.
@@ -66,6 +67,20 @@ export function upcomingArrivals(arrivals: readonly Arrival[], now: number): Arr
 /** Every bus of an answer went by since it was asked: it says nothing about the ones to come. */
 export function ranOut({ arrivals, calculatedAt }: ArrivalsResponse, now: number): boolean {
   return arrivals.length > 0 && now - Date.parse(calculatedAt) > 60_000 && upcomingArrivals(arrivals, now).length === 0;
+}
+
+// A bus waits at most minutes at its first stop, and the loops of the DF take more than an hour.
+const LOOP_MS = 30 * 60_000;
+
+/** False for a bus that ends its trip at the stop: the answer of a line has them, the timetable of the stop does not. */
+export function canBoard(arrival: Arrival, timetable: StopTimetable | undefined): boolean {
+  const ofLine = (timetable?.lines ?? []).filter(({ line }) => line === arrival.line);
+  if (ofLine.length === 0) return true;
+  const sameWay = ofLine.filter(({ headsign }) => headsign === arrival.headsign);
+  const start = Date.parse(arrival.startsAt ?? "");
+  // On a loop both ends have the same destination: a bus that started here is back for the end.
+  const startedHere = sameWay.some(({ departures }) => departures.some((at) => Date.parse(at) === start));
+  return sameWay.length > 0 && !(startedHere && Date.parse(arrival.arrivalAt) - start > LOOP_MS);
 }
 
 /** The next departures in one line of text, like "0.110 em 4 min · 0.147 em 12 min". */
