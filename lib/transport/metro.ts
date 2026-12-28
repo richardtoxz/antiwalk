@@ -1,5 +1,6 @@
 import { getOrSetCache } from "./cache.ts";
 import { fetchJson } from "./http.ts";
+import { normalizeMetroStationsResponse } from "./infrastructure.ts";
 import type {
   MetroScheduleEntry,
   MetroStationsResponse,
@@ -24,9 +25,10 @@ const ONE_DAY = 24 * 60 * 60 * 1000;
 export async function getMetroStations(
   signal?: AbortSignal
 ): Promise<MetroStationsResponse> {
-  return getOrSetCache("metro:stations:v1", 7 * ONE_DAY, async () =>
-    fetchJson<MetroStationsResponse>("/api/metro/estacoes", { signal })
-  );
+  return getOrSetCache("metro:stations:v2", 7 * ONE_DAY, async () => {
+    const raw = await fetchJson<unknown>("/api/metro/estacoes", { signal });
+    return normalizeMetroStationsResponse(raw);
+  });
 }
 
 export async function getMetroSchedule(

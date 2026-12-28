@@ -5,8 +5,18 @@ import {
   crowdingLabel,
   getActiveCrowding,
 } from "../transport/crowding.ts";
+import {
+  entranceDisplayName,
+  parseStationEntrances,
+  wheelchairAccessLabel,
+} from "../transport/infrastructure.ts";
 import { positionQuality, positionAgeLabel } from "../transport/quality.ts";
-import type { BusRouteDetailsResponse, BusVehicle } from "@/lib/transport/types";
+import type {
+  BusRouteDetailsResponse,
+  BusVehicle,
+  MetroStation,
+  WheelchairAccess,
+} from "@/lib/transport/types";
 
 export const ROUTE_SOURCE_ID = "bus-route-source";
 export const ROUTE_LAYER_ID = "bus-route-layer";
@@ -14,6 +24,9 @@ export const STOPS_SOURCE_ID = "bus-stops-source";
 export const STOPS_LAYER_ID = "bus-stops-layer";
 export const VEHICLES_SOURCE_ID = "bus-vehicles-source";
 export const VEHICLES_LAYER_ID = "bus-vehicles-layer";
+export const METRO_ENTRANCES_SOURCE_ID = "metro-entrances-source";
+export const METRO_ENTRANCES_LAYER_ID = "metro-entrances-layer";
+export const METRO_ENTRANCES_MIN_ZOOM = 15;
 
 export function escapeHtml(value: unknown) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -177,6 +190,55 @@ export function createVehicleFeatureCollection(
         };
       }),
   };
+}
+
+export function createMetroEntrancesFeatureCollection(
+  station: MetroStation | undefined,
+): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const entrances = parseStationEntrances(station?.entrances);
+  return {
+    type: "FeatureCollection",
+    features: entrances
+      .filter((entrance) => isValidLngLat(entrance.lat, entrance.lng))
+      .map((entrance, index) => ({
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: latLngToLngLat(entrance.lat, entrance.lng),
+        },
+        properties: {
+          osmNodeId: entrance.osmNodeId,
+          label: entranceDisplayName(entrance, index, entrances),
+          name: entrance.name ?? "",
+          wheelchair: entrance.wheelchair ?? "unknown",
+          stationName: station?.nome ?? "",
+        },
+      })),
+  };
+}
+
+export function metroEntrancePopup(properties: {
+  label?: unknown;
+  stationName?: unknown;
+  wheelchair?: unknown;
+}): string {
+  const label = String(properties.label || "Acesso da estação");
+  const stationName = String(properties.stationName || "");
+  const wheelchairRaw = properties.wheelchair;
+  const wheelchair: WheelchairAccess | null =
+    wheelchairRaw === "yes" ||
+    wheelchairRaw === "no" ||
+    wheelchairRaw === "limited"
+      ? wheelchairRaw
+      : null;
+  const wheelchairText = wheelchairAccessLabel(wheelchair);
+  const wheelchairBadge = wheelchairText
+    ? `<div class="mt-1.5 inline-flex items-center rounded-full bg-foreground/[0.08] px-2 py-0.5 text-[11px] font-semibold text-foreground dark:bg-white/12">${escapeHtml(wheelchairText)}</div>`
+    : "";
+  const stationLine = stationName
+    ? `<div class="mt-0.5 text-xs text-foreground/75">Estação ${escapeHtml(stationName)}</div>`
+    : "";
+  return `<div class="min-w-[180px] max-w-[240px] p-1 text-foreground"><div class="text-sm font-bold leading-snug">${escapeHtml(label)}</div>${stationLine}${wheelchairBadge}</div>`;
 }
 
 export function upsertGeoJsonSource(

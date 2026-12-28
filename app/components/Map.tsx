@@ -12,6 +12,7 @@ import bundledWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url
 const maplibreWorkerUrl = import.meta.env.DEV ? "/__maplibre/maplibre-gl-worker.mjs" : bundledWorkerUrl;
 import { PMTiles, Protocol } from "pmtiles";
 import { CachedSource, createIndexedDbByteStore, type ByteStore } from "@/lib/map/cached-source";
+import { setKnownLocation } from "@/lib/hooks/known-location";
 import { buildMapStyle, mapTilesAbsoluteUrl } from "@/lib/map/style";
 import { BUS_ICON_PREFIX, drawBusIcon } from "@/lib/map/bus-icon";
 import { useTheme } from "./ThemeProvider";
@@ -139,15 +140,24 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
     );
 
     // Add geolocation control
-    map.current.addControl(
-      new maplibregl.GeolocateControl({
-        positionOptions: {
-          enableHighAccuracy: true,
-        },
-        trackUserLocation: true,
-      }),
-      "bottom-right",
-    );
+    const geolocateControl = new maplibregl.GeolocateControl({
+      positionOptions: {
+        enableHighAccuracy: true,
+      },
+      trackUserLocation: true,
+    });
+    geolocateControl.on("geolocate", (event: unknown) => {
+      const coords = (
+        event as { coords?: { latitude?: number; longitude?: number } } | null
+      )?.coords;
+      if (
+        typeof coords?.latitude === "number" &&
+        typeof coords?.longitude === "number"
+      ) {
+        setKnownLocation({ lat: coords.latitude, lng: coords.longitude });
+      }
+    });
+    map.current.addControl(geolocateControl, "bottom-right");
 
     // Attribution control in a better position
     map.current.addControl(

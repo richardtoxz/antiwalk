@@ -7,6 +7,10 @@ import type { ExpressionSpecification } from "maplibre-gl";
 import {
   escapeHtml,
   latLngToLngLat,
+  METRO_ENTRANCES_LAYER_ID,
+  METRO_ENTRANCES_MIN_ZOOM,
+  METRO_ENTRANCES_SOURCE_ID,
+  metroEntrancePopup,
   ROUTE_LAYER_ID,
   ROUTE_SOURCE_ID,
   safelyRunMapOperation,
@@ -48,13 +52,14 @@ const JOURNEY_BIKE_LAYER_ID = "journey-bike-layer";
 
 const INTERACTIVE_LAYERS = [
   "metro-stations-layer",
+  METRO_ENTRANCES_LAYER_ID,
   STOPS_LAYER_ID,
   STOPS_EDGE_LAYER_ID,
   VEHICLES_LAYER_ID,
   "metro-trains-layer",
 ] as const;
 
-export type ManagedPopupKind = "bus" | "stop" | "train" | "mobility";
+export type ManagedPopupKind = "bus" | "stop" | "train" | "mobility" | "entrance";
 
 interface ActivePopupState {
   popup: maplibregl.Popup;
@@ -169,6 +174,7 @@ export function useMapLayers({
   visible,
   routeLineFeatures,
   routeStopsFeatures,
+  metroEntrancesFeatures,
   lastVehicleFrameRef,
   allMetroTrains,
   focusedLine,
@@ -192,6 +198,7 @@ export function useMapLayers({
   visible: boolean;
   routeLineFeatures: GeoJSON.FeatureCollection<GeoJSON.LineString>;
   routeStopsFeatures: GeoJSON.FeatureCollection<GeoJSON.Point>;
+  metroEntrancesFeatures: GeoJSON.FeatureCollection<GeoJSON.Point>;
   lastVehicleFrameRef: React.RefObject<GeoJSON.FeatureCollection<GeoJSON.Point>>;
   allMetroTrains: RawTrainArrival[];
   focusedLine: string | null;
@@ -217,6 +224,7 @@ export function useMapLayers({
   const themeRef = useRef(resolvedTheme);
   const routeLineRef = useRef(routeLineFeatures);
   const routeStopsRef = useRef(routeStopsFeatures);
+  const metroEntrancesRef = useRef(metroEntrancesFeatures);
   const allMetroTrainsRef = useRef(allMetroTrains);
   const selectedStopIdRef = useRef(selectedStopId);
   const journeyRef = useRef(journey);
@@ -239,6 +247,9 @@ export function useMapLayers({
   useEffect(() => {
     routeStopsRef.current = routeStopsFeatures;
   }, [routeStopsFeatures]);
+  useEffect(() => {
+    metroEntrancesRef.current = metroEntrancesFeatures;
+  }, [metroEntrancesFeatures]);
   useEffect(() => {
     allMetroTrainsRef.current = allMetroTrains;
   }, [allMetroTrains]);
@@ -401,6 +412,33 @@ export function useMapLayers({
         } else {
           map.setPaintProperty("metro-stations-text-layer", "text-color", isDark ? "#EFE9DC" : "#141414");
           map.setPaintProperty("metro-stations-text-layer", "text-halo-color", isDark ? "#000000" : "#ffffff");
+        }
+
+        // 1b. Selected metro station entrances (zoom >= 15)
+        upsertGeoJsonSource(map, METRO_ENTRANCES_SOURCE_ID, metroEntrancesRef.current);
+        if (!map.getLayer(METRO_ENTRANCES_LAYER_ID)) {
+          map.addLayer({
+            id: METRO_ENTRANCES_LAYER_ID,
+            type: "circle",
+            source: METRO_ENTRANCES_SOURCE_ID,
+            minzoom: METRO_ENTRANCES_MIN_ZOOM,
+            paint: {
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], METRO_ENTRANCES_MIN_ZOOM, 5, 17.5, 7],
+              "circle-color": [
+                "match",
+                ["get", "wheelchair"],
+                "yes",
+                "#059669",
+                "limited",
+                "#d97706",
+                "no",
+                "#6b7280",
+                "#1d4ed8",
+              ],
+              "circle-stroke-width": 2,
+              "circle-stroke-color": "#ffffff",
+            },
+          });
         }
 
         // 2. Bus routes
@@ -586,6 +624,21 @@ export function useMapLayers({
     });
   }, [mapInstance, routeLineFeatures, routeStopsFeatures, syncAllLayers]);
 
+  // Incremental updates for selected metro station entrances.
+  useEffect(() => {
+    if (!mapInstance || !mapInstance.getStyle()) return;
+    safelyRunMapOperation("update-metro-entrances", () => {
+      if (!mapInstance.getLayer(METRO_ENTRANCES_LAYER_ID)) {
+        syncAllLayers(mapInstance);
+        return;
+      }
+      upsertGeoJsonSource(mapInstance, METRO_ENTRANCES_SOURCE_ID, metroEntrancesFeatures);
+    });
+    if (metroEntrancesFeatures.features.length === 0) {
+      closePopupByKind("entrance");
+    }
+  }, [mapInstance, metroEntrancesFeatures, syncAllLayers, closePopupByKind]);
+
   // Incremental theme update for metro station labels (in case style diff didn't trigger style.load).
   useEffect(() => {
     if (!mapInstance || !mapInstance.getStyle() || !mapInstance.getLayer("metro-stations-text-layer")) return;
@@ -721,6 +774,16 @@ export function useMapLayers({
       }
     };
 
+    const handleEntranceClick = (e: maplibregl.MapLayerMouseEvent) => {
+      if (pickingRef.current) return;
+      const feature = e.features?.[0];
+      if (!feature?.properties) return;
+      const popup = new maplibregl.Popup({ closeButton: false })
+        .setLngLat(e.lngLat)
+        .setHTML(metroEntrancePopup(feature.properties));
+      openManagedPopup(mapInstance, popup, "entrance");
+    };
+
     const handleStopClick = (e: maplibregl.MapLayerMouseEvent) => {
       if (pickingRef.current) return;
       const feature = e.features?.[0];
@@ -804,6 +867,7 @@ export function useMapLayers({
     };
 
     mapInstance.on("click", "metro-stations-layer", handleStationClick);
+    mapInstance.on("click", METRO_ENTRANCES_LAYER_ID, handleEntranceClick);
     mapInstance.on("click", STOPS_LAYER_ID, handleStopClick);
     mapInstance.on("click", STOPS_EDGE_LAYER_ID, handleStopClick);
     mapInstance.on("click", VEHICLES_LAYER_ID, handleBusVehicleClick);
@@ -819,6 +883,7 @@ export function useMapLayers({
       activePopupRef.current = null;
 
       mapInstance.off("click", "metro-stations-layer", handleStationClick);
+      mapInstance.off("click", METRO_ENTRANCES_LAYER_ID, handleEntranceClick);
       mapInstance.off("click", STOPS_LAYER_ID, handleStopClick);
       mapInstance.off("click", STOPS_EDGE_LAYER_ID, handleStopClick);
       mapInstance.off("click", VEHICLES_LAYER_ID, handleBusVehicleClick);

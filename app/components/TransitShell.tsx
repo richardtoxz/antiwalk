@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type * as GeoJSON from "geojson";
 import type * as maplibregl from "maplibre-gl";
 import type { LngLat } from "@/lib/geo/route-geometry";
+import { createMetroEntrancesFeatureCollection } from "@/lib/map/features";
 import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
@@ -117,6 +118,10 @@ export default function TransitShell() {
   });
 
   const selectedStation = state.selectedStationCode ? stationsQuery.data?.[state.selectedStationCode] : undefined;
+  const metroEntrancesFeatures = useMemo(
+    () => createMetroEntrancesFeatureCollection(selectedStation),
+    [selectedStation],
+  );
   const effectivePlatform = useMemo(
     () => resolveEffectivePlatform(selectedStation, state.selectedPlatform),
     [selectedStation, state.selectedPlatform],
@@ -179,17 +184,22 @@ export default function TransitShell() {
   ]);
 
   const focusMapLocation = useCallback(
-    (lat: number, lng: number) => {
+    (lat: number, lng: number, minZoom = 15.5) => {
       if (!mapInstance || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
       const pad = visibleMapPadding(true, shellRef.current);
       mapInstance.easeTo({
         center: [lng, lat],
-        zoom: Math.max(mapInstance.getZoom(), 15.5),
+        zoom: Math.max(mapInstance.getZoom(), minZoom),
         offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2],
         duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
       });
     },
     [mapInstance],
+  );
+
+  const focusMetroEntrance = useCallback(
+    (lat: number, lng: number) => focusMapLocation(lat, lng, 16.5),
+    [focusMapLocation],
   );
 
   const handleOpenStopBoard = useCallback(
@@ -223,6 +233,7 @@ export default function TransitShell() {
     visible,
     routeLineFeatures: bus.routeLineFeatures,
     routeStopsFeatures: bus.routeStopsFeatures,
+    metroEntrancesFeatures,
     lastVehicleFrameRef,
     allMetroTrains,
     focusedLine: state.focusedLine,
@@ -423,6 +434,7 @@ export default function TransitShell() {
           onOpenStopBoard={handleOpenStopBoard}
           onCloseStopBoard={selection.closeStopBoard}
           onFocusStopLocation={focusMapLocation}
+          onFocusMetroEntrance={focusMetroEntrance}
           onSelectResult={selection.selectResult}
           isRealtimeFallback={bus.isSseFallback}
           hasCachedRoutes={bus.hasFocusedCachedRoute}

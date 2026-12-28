@@ -66,6 +66,7 @@ export interface BottomSheetProps {
   onOpenStopBoard?: (stop: FavoriteStop) => void;
   onCloseStopBoard?: () => void;
   onFocusStopLocation?: (lat: number, lng: number) => void;
+  onFocusMetroEntrance?: (lat: number, lng: number) => void;
   onSelectResult: (result: SearchSelection) => void;
   isRealtimeFallback?: boolean;
   hasCachedRoutes?: boolean;
@@ -96,7 +97,7 @@ export default function BottomSheet(props: BottomSheetProps) {
     onSelectFocusedLine, onRemoveLine, selectedStationCode, onSelectStationCode,
     lineDirections, onChangeLineDirection, activeBusRoutesData, busVehicles,
     routeLine, selectedStopBoard = null, onOpenStopBoard, onCloseStopBoard, onFocusStopLocation,
-    onSelectResult, isRealtimeFallback = false, hasCachedRoutes = false,
+    onFocusMetroEntrance, onSelectResult, isRealtimeFallback = false, hasCachedRoutes = false,
     busMode = "auto", onBusModeChange, uses3D = false, slow3DActive, onResetSlow3D,
     favorites = [], onToggleFavorite, onShare, onOpenNearbyLine, onOpenNearbyStation,
     onPlanToPlace, onPickSavedPlace, activeTab = "explore", onChangeTab,
@@ -390,6 +391,7 @@ export default function BottomSheet(props: BottomSheetProps) {
                     onToggleFavorite={onToggleFavorite}
                     onShare={onShare}
                     onCloseStation={closeStation}
+                    onFocusEntrance={onFocusMetroEntrance ?? onFocusStopLocation}
                     now={now}
                   />
                 )}

@@ -13,6 +13,7 @@ import type {
 import { useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import { formatMetroOperation } from "../SettingsPanel";
+import MetroStationAccess from "./MetroStationAccess";
 import { useTransientStatus } from "./useTransientStatus";
 
 function getRealtimeModeLabel(mode: MetroRealtimeMode): string {
@@ -54,6 +55,7 @@ export interface MetroStationDetailViewProps {
   onToggleFavorite?: (item: SearchSelection) => ToggleFavoriteResult | void;
   onShare?: () => Promise<"shared" | "copied" | "failed">;
   onCloseStation: () => void;
+  onFocusEntrance?: (lat: number, lng: number) => void;
   now?: number;
 }
 
@@ -73,6 +75,7 @@ export default function MetroStationDetailView({
   onToggleFavorite,
   onShare,
   onCloseStation,
+  onFocusEntrance,
   now: nowProp,
 }: MetroStationDetailViewProps) {
   const clockNow = useVisibleClock();
@@ -327,6 +330,14 @@ export default function MetroStationDetailView({
             </ul>
           )}
         </section>
+      )}
+
+      {selectedStation && (
+        <MetroStationAccess
+          stationCode={selectedStationCode}
+          station={selectedStation}
+          onFocusEntrance={onFocusEntrance}
+        />
       )}
     </div>
   );

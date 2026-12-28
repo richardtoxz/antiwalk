@@ -1,9 +1,30 @@
 import type { VehicleCrowding } from "./crowding.ts";
 
+export type WheelchairAccess = "yes" | "no" | "limited";
+
+export interface MetroStationEntrance {
+  osmNodeId: number;
+  lat: number;
+  lng: number;
+  name: string | null;
+  wheelchair: WheelchairAccess | null;
+}
+
+export interface InfrastructureSource {
+  provider?: string;
+  attribution: string;
+  url: string;
+  license?: string;
+  updatedAt?: string;
+}
+
 export interface MetroStation {
   nome: string;
   linha: string;
   plataformas: Record<string, string>;
+  services?: string[];
+  entrances?: MetroStationEntrance[];
+  source?: InfrastructureSource | null;
 }
 
 export type MetroStationsResponse = Record<string, MetroStation>;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setKnownLocation } from "./known-location";
 
 export type GeolocationStatus =
   | "idle"
@@ -159,6 +160,7 @@ export function useGeolocation(
             lat: result.coords.latitude,
             lng: result.coords.longitude,
           };
+          setKnownLocation(coords);
           positionRef.current = coords;
           statusRef.current = "ready";
           setPosition(coords);
