@@ -876,16 +876,22 @@ export default function JourneyPanel({
             className="mt-4 scroll-mt-3 focus:outline-none"
           >
             {now > 0 && now - Date.parse(journeyData.calculatedAt) > 60_000 && (
-              <p
+              <div
                 className={cn(
                   CARD_SURFACE,
-                  "mb-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground",
+                  "mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground",
                 )}
               >
-                Estas opções foram calculadas às{" "}
-                {localTime(journeyData.calculatedAt)}. Busque novamente antes de
-                sair.
-              </p>
+                <p className="min-w-0 flex-[1_1_10rem]">
+                  Estas opções foram calculadas às{" "}
+                  {localTime(journeyData.calculatedAt)}. Busque novamente antes
+                  de sair.
+                </p>
+                <button type="button" disabled={!canSearch} onClick={handleSearchAgain} className={HINT_BUTTON}>
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                  <span>Buscar de novo</span>
+                </button>
+              </div>
             )}
             {journeyData.coverage.state !== "ready" && (
               <p
