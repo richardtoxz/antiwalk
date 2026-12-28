@@ -1,7 +1,17 @@
+import type { Crowding } from "./crowding.ts";
+
+export interface MetroEntrance {
+  lat: number;
+  lng: number;
+  wheelchair: "yes" | "limited" | "no" | null;
+}
+
 export interface MetroStation {
   nome: string;
   linha: string;
   plataformas: Record<string, string>;
+  services?: string[];
+  entrances?: MetroEntrance[];
 }
 
 export type MetroStationsResponse = Record<string, MetroStation>;
@@ -43,7 +53,8 @@ export interface MetroTrainsResponse {
   trens: MetroTrain[];
   status_operacional: "Operando" | "Perto de fechar" | "Fechado";
   status_api: "operacional" | "indisponivel" | "problemas" | "sem_dados";
-  mensagem_api?: string;
+  /** What the operator says when it has no trains to show. */
+  mensagem_api?: string | null;
 }
 
 export interface BusRouteSummary {
@@ -93,29 +104,21 @@ export interface BusTripDetails {
 export interface BusDirection {
   directionId: number;
   tripId: string | number;
-  tripDetails: BusTripDetails;
+  /** Null when the operator did not answer for this trip. */
+  tripDetails: BusTripDetails | null;
 }
 
 export interface BusTrip {
   tripId: string | number;
   directionId: number;
   seq: number;
-  tripDetails: BusTripDetails;
+  tripDetails: BusTripDetails | null;
 }
 
 export interface BusRouteDetailsResponse {
   route: BusRouteSummary & { description: string | null };
   trips: BusTrip[];
   directions: BusDirection[];
-}
-
-export interface MonitorRouteResponse {
-  success: boolean;
-  message: string;
-  data?: {
-    routeId: number;
-    routeInfo?: BusRouteSummary;
-  };
 }
 
 export interface BusVehicle {
@@ -134,6 +137,8 @@ export interface BusVehicle {
   tripId?: string | number;
   stopId?: string | null;
   tripHeadsign?: string | null;
+  wheelchairAccessible?: boolean | null;
+  crowding?: Crowding | null;
 }
 
 export interface BusRealtimePayload {

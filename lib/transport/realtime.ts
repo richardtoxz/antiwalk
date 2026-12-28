@@ -1,95 +1,323 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
-import { sseTransportClient } from './sse';
-import { getRouteVehicles } from './bus';
-import { usePageVisible } from './visibility';
-import type { BusRouteDetailsResponse, BusVehicle, BusRealtimeMessage } from './types';
 
-type Vehicle = BusVehicle & { lineShortName: string; tripId: string | number };
-export type BusDataStatus = 'waiting' | 'available' | 'unavailable';
-export function useBusRealtimeData(selectedLines: string[], routeData: Record<string, BusRouteDetailsResponse>) {
-  const [busVehiclesByTrip, setVehicles] = useState<Record<string, Vehicle[]>>({});
+import { useEffect, useMemo, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { sseTransportClient } from "./sse.ts";
+import { getRouteVehicles } from "./bus.ts";
+import { transportQueryKeys } from "./query-keys.ts";
+import { usePageVisible } from "./visibility.ts";
+import type { BusRouteDetailsResponse, BusVehicle } from "./types";
+
+export type RealtimeBusVehicle = BusVehicle & {
+  lineShortName: string;
+  tripId: string;
+};
+
+export type BusDataStatus = "waiting" | "available" | "unavailable";
+
+interface RouteRealtimeSnapshot {
+  trips: Record<string, (BusVehicle & { tripId: string })[]>;
+  status: BusDataStatus;
+  updatedAt: string | null;
+  receivedAt: number;
+}
+
+interface FallbackRouteState {
+  data?: { routeId: number; total: number; vehicles: BusVehicle[] };
+  hasError: boolean;
+  dataUpdatedAt: number;
+}
+
+export type ParsedBusRealtimeEvent =
+  | { kind: "status"; routeId: number; status: "available" | "unavailable" }
+  | {
+      kind: "vehicles";
+      routeId: number;
+      trips: Record<string, (BusVehicle & { tripId: string })[]>;
+      updatedAt: string;
+    };
+
+function isValidVehiclePosition(value: unknown): value is BusVehicle {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const vehicle = value as { lat?: unknown; lng?: unknown };
+  return (
+    typeof vehicle.lat === "number" &&
+    Number.isFinite(vehicle.lat) &&
+    typeof vehicle.lng === "number" &&
+    Number.isFinite(vehicle.lng)
+  );
+}
+
+export function parseBusRealtimeMessage(
+  raw: unknown
+): ParsedBusRealtimeEvent | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+
+  const payload = raw as {
+    topic?: unknown;
+    data?: unknown;
+    identifier?: unknown;
+    error?: unknown;
+  };
+  const topic = typeof payload.topic === "string" ? payload.topic : "";
+  const routeId = topic.startsWith("mobilibus:")
+    ? Number(topic.split(":")[2])
+    : Number(payload.identifier);
+
+  if (!Number.isSafeInteger(routeId) || routeId <= 0) {
+    return null;
+  }
+
+  const data =
+    payload.data && typeof payload.data === "object" && !Array.isArray(payload.data)
+      ? (payload.data as Record<string, unknown>)
+      : null;
+
+  if (topic.startsWith("mobilibus:status:") || Boolean(payload.error)) {
+    const status = data?.status === "available" ? "available" : "unavailable";
+    return { kind: "status", routeId, status };
+  }
+
+  if (!data || !Array.isArray(data.vehicles)) {
+    return null;
+  }
+
+  const trips: Record<string, (BusVehicle & { tripId: string })[]> = {};
+
+  if (Array.isArray(data.trips)) {
+    for (const rawGroup of data.trips) {
+      if (!rawGroup || typeof rawGroup !== "object" || Array.isArray(rawGroup)) {
+        continue;
+      }
+      const group = rawGroup as { tripId?: unknown; vehicles?: unknown };
+      if (group.tripId == null || !Array.isArray(group.vehicles)) {
+        continue;
+      }
+      const tripId = String(group.tripId);
+      trips[tripId] = group.vehicles
+        .filter(isValidVehiclePosition)
+        .map((vehicle) => ({ ...vehicle, tripId }));
+    }
+  } else if (data.tripId != null) {
+    const tripId = String(data.tripId);
+    trips[tripId] = data.vehicles
+      .filter(isValidVehiclePosition)
+      .map((vehicle) => ({ ...vehicle, tripId }));
+  } else {
+    for (const rawVehicle of data.vehicles) {
+      if (!isValidVehiclePosition(rawVehicle) || rawVehicle.tripId == null) {
+        continue;
+      }
+      const tripId = String(rawVehicle.tripId);
+      trips[tripId] ??= [];
+      trips[tripId].push({ ...rawVehicle, tripId });
+    }
+  }
+
+  const updatedAt =
+    typeof data.timestamp === "string" && data.timestamp
+      ? data.timestamp
+      : new Date().toISOString();
+
+  return { kind: "vehicles", routeId, trips, updatedAt };
+}
+
+export function useBusRealtimeData(
+  selectedLines: string[],
+  routeData: Record<string, BusRouteDetailsResponse>
+) {
+  const [sseByRoute, setSseByRoute] = useState<
+    Record<number, RouteRealtimeSnapshot>
+  >({});
   const [isFallback, setIsFallback] = useState(false);
-  const [statusByLine, setStatus] = useState<Record<string, BusDataStatus>>({});
-  const [updatesByLine, setUpdates] = useState<Record<string, string>>({});
   const visible = usePageVisible();
-  const current = useRef(routeData);
-  useEffect(() => { current.current = routeData; }, [routeData]);
-  const ids = useMemo(() => selectedLines.flatMap(line => routeData[line] ? [routeData[line].route.routeId] : []), [selectedLines, routeData]);
-  const idsKey = ids.join(',');
+
+  const activeLineRoutes = useMemo(() => {
+    const pairs: { line: string; routeId: number }[] = [];
+    for (const line of selectedLines) {
+      const routeId = routeData[line]?.route?.routeId;
+      if (typeof routeId === "number" && Number.isSafeInteger(routeId) && routeId > 0) {
+        pairs.push({ line, routeId });
+      }
+    }
+    return pairs;
+  }, [selectedLines, routeData]);
+
+  const routeIdsKey = useMemo(() => {
+    const unique = Array.from(new Set(activeLineRoutes.map((p) => p.routeId))).sort(
+      (a, b) => a - b
+    );
+    return unique.join(",");
+  }, [activeLineRoutes]);
+
+  const uniqueRouteIds = useMemo(
+    () => (routeIdsKey ? routeIdsKey.split(",").map(Number) : []),
+    [routeIdsKey]
+  );
+
+  // Drop stale SSE snapshots for routes that are no longer selected or were overridden.
+  const [prevRouteIdsKey, setPrevRouteIdsKey] = useState(routeIdsKey);
+  if (prevRouteIdsKey !== routeIdsKey) {
+    setPrevRouteIdsKey(routeIdsKey);
+    const activeSet = new Set(uniqueRouteIds);
+    setSseByRoute((prev) => {
+      const entries = Object.entries(prev).filter(([id]) =>
+        activeSet.has(Number(id))
+      );
+      return entries.length === Object.keys(prev).length
+        ? prev
+        : Object.fromEntries(entries);
+    });
+  }
+
   useEffect(() => sseTransportClient.onFallbackChange(setIsFallback), []);
-  useEffect(() => {
-    sseTransportClient.setMonitoredRoutes(visible ? ids : []);
-    return () => sseTransportClient.setMonitoredRoutes([]);
-    // idsKey keeps the subscription stable between GPS messages.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsKey, visible]);
 
   useEffect(() => {
-    if (!visible) return;
+    sseTransportClient.setMonitoredRoutes(visible ? uniqueRouteIds : []);
+    return () => sseTransportClient.setMonitoredRoutes([]);
+  }, [uniqueRouteIds, visible]);
+
+  useEffect(() => {
+    if (!visible || uniqueRouteIds.length === 0) return;
+
+    const monitoredSet = new Set(uniqueRouteIds);
     return sseTransportClient.subscribe((raw) => {
-      const payload = raw as BusRealtimeMessage | { topic?: string; data?: { routeId?: number; status?: string }; identifier?: string; error?: string } | null;
-      if (!payload || typeof payload !== 'object') return;
-      const topic = payload.topic || '';
-      const data = payload.data;
-      const routeId = topic.startsWith('mobilibus:') ? Number(topic.split(':')[2]) : Number('identifier' in payload ? payload.identifier : NaN);
-      const line = Object.keys(current.current).find(key => current.current[key].route.routeId === routeId);
-      if (!line) return;
-      if (topic.startsWith('mobilibus:status:') || ('error' in payload && payload.error)) {
-        const status = data && 'status' in data ? data.status : 'unavailable';
-        setStatus(prev => ({ ...prev, [line]: status === 'available' ? 'available' : 'unavailable' }));
+      const parsed = parseBusRealtimeMessage(raw);
+      if (!parsed || !monitoredSet.has(parsed.routeId)) return;
+
+      if (parsed.kind === "status") {
+        setSseByRoute((prev) => {
+          const existing = prev[parsed.routeId];
+          return {
+            ...prev,
+            [parsed.routeId]: {
+              trips: existing?.trips ?? {},
+              status: parsed.status,
+              updatedAt: existing?.updatedAt ?? null,
+              receivedAt: Date.now(),
+            },
+          };
+        });
         return;
       }
-      if (!data || !('vehicles' in data) || !Array.isArray(data.vehicles)) return;
-      const groups = Array.isArray(data.trips) ? data.trips : [{ tripId: data.tripId, vehicles: data.vehicles }];
-      setVehicles(prev => {
-        const next = { ...prev };
-        for (const key of Object.keys(next)) if (key.startsWith(`${line}:`)) delete next[key];
-        for (const group of groups) {
-          if (group.tripId == null) continue;
-          next[`${line}:${group.tripId}`] = group.vehicles.map(v => ({ ...v, tripId: String(group.tripId), lineShortName: line }));
-        }
-        return next;
-      });
-      setStatus(prev => ({ ...prev, [line]: 'available' }));
-      setUpdates(prev => ({ ...prev, [line]: data.timestamp || new Date().toISOString() }));
-    });
-  }, [visible]);
 
-  const queries = useQueries({ queries: ids.map(routeId => ({
-    queryKey: ['bus', 'fallback-vehicles', routeId], queryFn: () => getRouteVehicles(routeId),
-    enabled: visible && isFallback, refetchInterval: visible && isFallback ? 15000 : false,
-    staleTime: 10000, retry: 1,
-  })) });
-  const signature = queries.map(q => `${q.dataUpdatedAt}:${q.errorUpdatedAt}`).join(',');
-  useEffect(() => {
-    if (!isFallback || !visible) return;
-    queries.forEach((query, index) => {
-      const line = Object.keys(current.current).find(key => current.current[key].route.routeId === ids[index]);
-      if (!line) return;
-      if (query.error) { setStatus(prev => ({ ...prev, [line]: 'unavailable' })); return; }
-      if (!query.data) return;
-      setVehicles(prev => {
-        const next = { ...prev };
-        for (const key of Object.keys(next)) if (key.startsWith(`${line}:`)) delete next[key];
-        for (const vehicle of query.data!.vehicles) {
-          if (vehicle.tripId == null) continue;
-          const key = `${line}:${vehicle.tripId}`;
-          next[key] ??= [];
-          next[key].push({ ...vehicle, tripId: vehicle.tripId, lineShortName: line });
-        }
-        return next;
-      });
-      setStatus(prev => ({ ...prev, [line]: 'available' }));
-      setUpdates(prev => ({ ...prev, [line]: new Date(query.dataUpdatedAt).toISOString() }));
+      setSseByRoute((prev) => ({
+        ...prev,
+        [parsed.routeId]: {
+          trips: parsed.trips,
+          status: "available",
+          updatedAt: parsed.updatedAt,
+          receivedAt: Date.now(),
+        },
+      }));
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, isFallback, visible]);
-  useEffect(() => {
-    setVehicles(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => selectedLines.includes(key.slice(0, key.lastIndexOf(':'))))));
-    setStatus(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => selectedLines.includes(key))));
-    setUpdates(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => selectedLines.includes(key))));
-  }, [selectedLines]);
-  return { busVehiclesByTrip, isFallback, statusByLine, updatesByLine };
+  }, [visible, uniqueRouteIds]);
+
+  const fallbackByRoute = useQueries({
+    queries: uniqueRouteIds.map((routeId) => ({
+      queryKey: transportQueryKeys.bus.fallbackVehicles(routeId),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        getRouteVehicles(routeId, signal),
+      enabled: visible && isFallback,
+      refetchInterval: visible && isFallback ? 15000 : false,
+      staleTime: 10000,
+      gcTime: 30_000, // a line opened again later must not start from old positions
+      retry: 1,
+    })),
+    combine: (results) => {
+      const map: Record<number, FallbackRouteState> = {};
+      uniqueRouteIds.forEach((routeId, index) => {
+        const query = results[index];
+        if (!query) return;
+        map[routeId] = {
+          data: query.data,
+          hasError: Boolean(query.error),
+          dataUpdatedAt: query.dataUpdatedAt,
+        };
+      });
+      return map;
+    },
+  });
+
+  const derived = useMemo(() => {
+    const busVehiclesByTrip: Record<string, RealtimeBusVehicle[]> = {};
+    const statusByLine: Record<string, BusDataStatus> = {};
+    const updatesByLine: Record<string, string> = {};
+
+    for (const { line, routeId } of activeLineRoutes) {
+      const sseSnapshot = sseByRoute[routeId];
+      const fallback = fallbackByRoute[routeId];
+
+      if (isFallback && fallback?.hasError) {
+        statusByLine[line] = "unavailable";
+        if (sseSnapshot) {
+          for (const [tripId, vehicles] of Object.entries(sseSnapshot.trips)) {
+            busVehiclesByTrip[`${line}:${tripId}`] = vehicles.map((v) => ({
+              ...v,
+              tripId,
+              lineShortName: line,
+            }));
+          }
+          if (sseSnapshot.updatedAt) {
+            updatesByLine[line] = sseSnapshot.updatedAt;
+          }
+        }
+        continue;
+      }
+
+      const useFallbackData =
+        Boolean(fallback?.data && Array.isArray(fallback.data.vehicles)) &&
+        (isFallback ||
+          !sseSnapshot ||
+          (fallback?.dataUpdatedAt ?? 0) > sseSnapshot.receivedAt);
+
+      if (useFallbackData && fallback?.data) {
+        for (const rawVehicle of fallback.data.vehicles) {
+          if (!isValidVehiclePosition(rawVehicle) || rawVehicle.tripId == null) {
+            continue;
+          }
+          const tripId = String(rawVehicle.tripId);
+          const key = `${line}:${tripId}`;
+          busVehiclesByTrip[key] ??= [];
+          busVehiclesByTrip[key].push({
+            ...rawVehicle,
+            tripId,
+            lineShortName: line,
+          });
+        }
+        statusByLine[line] = "available";
+        if (fallback.dataUpdatedAt > 0) {
+          updatesByLine[line] = new Date(fallback.dataUpdatedAt).toISOString();
+        }
+        continue;
+      }
+
+      if (sseSnapshot) {
+        for (const [tripId, vehicles] of Object.entries(sseSnapshot.trips)) {
+          busVehiclesByTrip[`${line}:${tripId}`] = vehicles.map((v) => ({
+            ...v,
+            tripId,
+            lineShortName: line,
+          }));
+        }
+        statusByLine[line] = sseSnapshot.status;
+        if (sseSnapshot.updatedAt) {
+          updatesByLine[line] = sseSnapshot.updatedAt;
+        }
+      }
+    }
+
+    return { busVehiclesByTrip, statusByLine, updatesByLine };
+  }, [activeLineRoutes, sseByRoute, isFallback, fallbackByRoute]);
+
+  return {
+    busVehiclesByTrip: derived.busVehiclesByTrip,
+    isFallback,
+    statusByLine: derived.statusByLine,
+    updatesByLine: derived.updatesByLine,
+  };
 }

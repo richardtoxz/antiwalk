@@ -8,45 +8,81 @@ const barlow = Barlow({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
   display: "swap",
+  variable: "--font-barlow",
 });
 
 const themeScript = `
 (function() {
   try {
-    var theme = localStorage.getItem('transporte-df-theme') || 'system';
-    var resolved = theme;
-    if (theme === 'system') {
-      resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
+    var stored = localStorage.getItem('transporte-df-theme');
+    var resolved = (stored === 'light' || stored === 'dark')
+      ? stored
+      : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.classList.add(resolved);
-  } catch(e) {}
+  } catch (e) {}
 })();
 `;
 
-const swScript = `
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function() {
-      if (${process.env.NODE_ENV !== 'production'}) {
-        navigator.serviceWorker.getRegistrations().then(function(registrations) {
-          registrations.forEach(function(registration) {
-            if (registration.active && registration.active.scriptURL === location.origin + '/sw.js') registration.unregister();
-          });
-        });
-        return;
-      }
-      navigator.serviceWorker.register('/sw.js').then(
-        function(registration) {
-          console.log('ServiceWorker registration successful');
-        },
-        function(err) {
-          console.log('ServiceWorker registration failed: ', err);
-        }
-      );
-    });
+// During a deploy a file can be missing for a moment, before any code of the app runs. error.tsx covers the rest,
+// with the same key against a loop. Without internet a reload only loses what is on the screen.
+const missingFileScript = `
+addEventListener('error', function(event) {
+  if (!navigator.onLine || String(event.target.src || event.target.href).indexOf('/_next/static/') < 0) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('antiwalk-chunk-reload')) < 60000) return;
+    sessionStorage.setItem('antiwalk-chunk-reload', String(Date.now()));
+    location.reload();
+  } catch (e) {}
+}, true);
+`;
+
+// Every screen of the shell is the same page, and useUrlSync goes back between them by itself. The router would ask
+// the server for the page again, or reload it when offline, so this listener has to come before its own.
+const backScript = `
+addEventListener('popstate', function(event) {
+  var entry = event.state && event.state.antiwalk;
+  if (entry && !dispatchEvent(new CustomEvent('antiwalk-back', { detail: entry, cancelable: true }))) {
+    event.stopImmediatePropagation();
   }
+});
+`;
+
+const swScript = `
+(function() {
+  if (!('serviceWorker' in navigator)) return;
+  var setup = function() {
+    if (${process.env.NODE_ENV !== "production"}) {
+      navigator.serviceWorker.getRegistrations().then(function(registrations) {
+        registrations.forEach(function(registration) {
+          var worker = registration.active || registration.waiting || registration.installing;
+          if (!worker || worker.scriptURL === location.origin + '/sw.js') {
+            registration.unregister().catch(function() {});
+          }
+        });
+      }).catch(function() {});
+      return;
+    }
+    // On the first visit files load before the worker takes over: ask again once the page settles, so it saves them.
+    navigator.serviceWorker.addEventListener('controllerchange', function() {
+      setTimeout(function() {
+        performance.getEntriesByType('resource').forEach(function(entry) {
+          if (entry.name.indexOf(location.origin + '/_next/static/') === 0) fetch(entry.name).catch(function() {});
+        });
+      }, 5000);
+    });
+    navigator.serviceWorker.register('/sw.js').catch(function() {});
+  };
+  if (document.readyState !== 'loading') {
+    setup();
+  } else {
+    document.addEventListener('DOMContentLoaded', setup, { once: true });
+  }
+})();
 `;
 
 export const metadata: Metadata = {
+  // Link previews need the full address of the image.
+  metadataBase: new URL("https://app.antiwalk.workers.dev"),
   title: {
     default: "Antiwalk - Ônibus e metrô do DF em tempo real",
     template: "%s | Antiwalk",
@@ -88,7 +124,9 @@ export const metadata: Metadata = {
     locale: "pt_BR",
     type: "website",
     siteName: "Antiwalk",
+    images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "Telas do Antiwalk com os ônibus de uma linha no mapa e os próximos ônibus de uma parada" }],
   },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {
@@ -107,9 +145,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" suppressHydrationWarning>
+    <html lang="pt-BR" className={barlow.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: missingFileScript }} />
+        <script dangerouslySetInnerHTML={{ __html: backScript }} />
         <script dangerouslySetInnerHTML={{ __html: swScript }} />
       </head>
       <body className={`${barlow.className} antialiased overscroll-none bg-background text-foreground`}>

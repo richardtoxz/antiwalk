@@ -1,189 +1,1134 @@
 "use client";
-import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowDownUp, ArrowLeft, Bus, ChevronRight, Footprints, Loader2, MapPin, TrainFront } from 'lucide-react';
-import { getJourneys, getPlaces, getLocationServices, localTime, placeKindLabel, type Place, type JourneyOption } from '@/lib/transport/journeys';
-import { getErrorMessage } from '@/lib/transport/hooks';
-import { usePageVisible, useVisibleClock } from '@/lib/transport/visibility';
-import { useConnection } from './ConnectionBanner';
-import TurnstileWidget, { TURNSTILE_ENABLED } from './TurnstileWidget';
 
-function PlacePicker({ label, value, onChange, onMap, addressesEnabled }: { label: string; value: Place | null; onChange: (place: Place | null) => void; onMap: () => void; addressesEnabled: boolean }) {
-  const [text, setText] = useState(value?.name || '');
-  const [search, setSearch] = useState(text);
-  const [open, setOpen] = useState(false);
-  const [highlight, setHighlight] = useState(0);
-  const field = useRef<HTMLDivElement>(null);
-  const visible = usePageVisible();
-  useEffect(() => {
-    const close = (e: PointerEvent) => { if (!field.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, []);
-  const inputText = value?.name ?? text;
-  useEffect(() => { const timer = window.setTimeout(() => setSearch(inputText.trim()), 500); return () => window.clearTimeout(timer); }, [inputText]);
-  const query = useQuery({ queryKey: ['journey', 'places', search], queryFn: ({ signal }) => getPlaces(search, signal),
-    enabled: open && !value && visible && search.length >= 2 && search.length <= 100 && search === inputText.trim(), staleTime: 300000, retry: false, refetchOnWindowFocus: false });
-  const matching = search === inputText.trim();
-  const places = matching ? query.data?.places || [] : [];
-  const addressStatus = matching ? query.data?.addressSearch?.status : undefined;
-  const choose = (place: Place) => { onChange(place); setText(place.name); setOpen(false); setHighlight(0); };
-  const id = label === 'Origem' ? 'journey-origin' : 'journey-destination';
-  return <div ref={field} className="relative">
-    <label htmlFor={id} className="block text-xs text-muted-foreground">{label}</label>
-    <div className="flex items-center gap-1">
-      <input id={id} autoComplete="off" maxLength={100} value={inputText} placeholder={addressesEnabled ? 'Endereço, parada ou estação' : 'Parada ou estação'} role="combobox" aria-autocomplete="list" aria-expanded={open && !value}
-        aria-controls={`${id}-results`} aria-activedescendant={open && places[highlight] ? `${id}-${highlight}` : undefined}
-        onFocus={() => setOpen(true)} onChange={e => { setText(e.target.value); onChange(null); setOpen(true); setHighlight(0); }}
-        onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } if (e.key === 'ArrowDown') { e.preventDefault(); setHighlight(i => Math.max(0, Math.min(i + 1, places.length - 1))); }
-          if (e.key === 'ArrowUp') { e.preventDefault(); setHighlight(i => Math.max(0, i - 1)); } if (e.key === 'Enter' && open && places[highlight]) { e.preventDefault(); choose(places[highlight]); } }}
-        className="min-h-10 min-w-0 flex-1 truncate bg-transparent text-base font-medium placeholder:font-normal placeholder:text-muted-foreground focus:outline-none" />
-      <button type="button" onClick={onMap} aria-label={`Escolher ${label.toLowerCase()} no mapa`} title="Escolher no mapa"
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
-        <MapPin className="h-4 w-4" aria-hidden />
-      </button>
-    </div>
-    {open && !value && inputText.length >= 2 && <ul id={`${id}-results`} role="listbox" className="absolute left-0 right-0 z-10 mt-1 max-h-56 overflow-auto rounded-lg border border-border bg-card shadow-lg">
-      {places.map((p, i) => <li key={p.id} id={`${id}-${i}`} role="option" aria-selected={i === highlight}>
-        <button type="button" onClick={() => choose(p)} className={`min-h-11 w-full break-words px-3 py-2 text-left text-sm ${i === highlight ? 'bg-muted' : ''}`}>
-          <span className="block font-medium">{p.name}</span>
-          <span className="block text-xs text-muted-foreground">{placeKindLabel(p)}</span>
-        </button>
-      </li>)}
-      {(query.isFetching || !matching) && <li className="p-3 text-sm text-muted-foreground" role="status">Buscando…</li>}
-      {matching && !query.isFetching && !places.length && <li className="p-3 text-sm text-muted-foreground">{query.error ? 'Busca indisponível. Escolha o ponto no mapa.' : 'Nenhum resultado. Escolha o ponto no mapa.'}</li>}
-    </ul>}
-    {open && (addressStatus === 'limited' || addressStatus === 'unavailable') && <p role="status" className="pb-1 text-xs text-muted-foreground">Endereços indisponíveis nesta consulta. Busque uma parada ou escolha no mapa.</p>}
-  </div>;
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
+import { useGeolocation } from "@/lib/hooks/useGeolocation";
+import { recordRecentJourney, type RecentJourney } from "@/lib/navigation/recent-journeys";
+import {
+  CURRENT_LOCATION,
+  clockWithDay,
+  getJourneys,
+  getLocationServices,
+  journeyErrorMessage,
+  localTime,
+  pageFrom,
+  timeWithDay,
+  type JourneyOption,
+  type JourneyPageCursor,
+  type JourneyResponse,
+  type Place,
+} from "@/lib/transport/journeys";
+import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
+import { cn } from "@/lib/utils";
+import { useConnection } from "./ConnectionBanner";
+import { TURNSTILE_ENABLED } from "./TurnstileWidget";
+import { isJourneyTimeWithinBackendWindow, type JourneyTimeMode } from "./journey/DepartureTimePicker";
+import JourneyForm from "./journey/JourneyForm";
+import JourneyOptionCard from "./journey/JourneyOptionCard";
+import {
+  computeJourneyBadges,
+  sortJourneyOptions,
+  type JourneySortMode,
+} from "./journey/journey-metrics";
+
+const SORT_OPTIONS: readonly { value: JourneySortMode; label: string }[] = [
+  { value: "recommended", label: "Recomendada" },
+  { value: "fastest", label: "Mais rápida" },
+  { value: "least-walk", label: "Menos a pé" },
+  { value: "fewest-transfers", label: "Menos trocas" },
+];
+
+const CARD_SURFACE =
+  "glass-card border-foreground/15 shadow-sm [@media(prefers-reduced-transparency:reduce)]:bg-card";
+
+const HINT_BUTTON =
+  "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/20 bg-background/75 px-3.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
 }
 
-export default function JourneyPanel({ origin, destination, onOrigin, onDestination, onPick, onClose, onSelect }: {
-  origin: Place | null; destination: Place | null; onOrigin: (p: Place | null) => void; onDestination: (p: Place | null) => void;
-  onPick: (field: 'origin' | 'destination') => void; onClose: () => void; onSelect: (option: JourneyOption) => void;
-}) {
-  const dialog = useRef<HTMLDivElement>(null);
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  ).filter(
+    (element) =>
+      element.getClientRects().length > 0 &&
+      element.getAttribute("aria-hidden") !== "true",
+  );
+}
+
+interface JourneyRequestVars {
+  origin: Place;
+  destination: Place;
+  walk: number;
+  departureAt?: string;
+  arriveBy?: string;
+  page?: JourneyPageCursor;
+  includeBike?: boolean;
+  turnstileToken?: string;
+  signal: AbortSignal;
+  sequence: number;
+}
+
+interface SubmittedQuery {
+  origin: Place;
+  destination: Place;
+  walk: number;
+  timeMode: JourneyTimeMode;
+  targetTime: string | null;
+  includeBike: boolean;
+  page: JourneyPageCursor | null;
+}
+
+export interface JourneyPanelProps {
+  origin: Place | null;
+  destination: Place | null;
+  autoPlanKey?: number;
+  /** Controls modal visibility and focus lifecycle. Defaults to visible (and observes parent `.hidden` when omitted). */
+  open?: boolean;
+  /** Opens at the routes already found instead of the form. */
+  resume: boolean;
+  onOrigin: (p: Place | null) => void;
+  onDestination: (p: Place | null) => void;
+  onPick: (field: "origin" | "destination") => void;
+  onClose: () => void;
+  onSelect: (option: JourneyOption) => void;
+}
+
+export default function JourneyPanel({
+  origin,
+  destination,
+  autoPlanKey = 0,
+  open,
+  resume,
+  onOrigin,
+  onDestination,
+  onPick,
+  onClose,
+  onSelect,
+}: JourneyPanelProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
-  useEffect(() => { closeRef.current = onClose; }, [onClose]);
-  const [maxWalk, setMaxWalk] = useState(800);
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
-  const [request, setRequest] = useState<{ origin: Place; destination: Place; walk: number; sequence: number; turnstileToken?: string } | null>(null);
-  const [sort, setSort] = useState('duration');
+  const resumeRef = useRef(resume);
+  const [domVisible, setDomVisible] = useState(true);
+
+  useEffect(() => {
+    closeRef.current = onClose;
+    resumeRef.current = resume;
+  }, [onClose, resume]);
+
+  // Support callers that keep JourneyPanel mounted inside a `.hidden` wrapper without passing `open`.
+  useEffect(() => {
+    if (open !== undefined) return;
+    const node = dialogRef.current;
+    const parent = node?.parentElement;
+    if (!node || !parent || typeof MutationObserver === "undefined") return;
+
+    const syncVisibility = () => {
+      setDomVisible(!node.closest(".hidden"));
+    };
+
+    const observer = new MutationObserver(syncVisibility);
+    observer.observe(parent, {
+      attributes: true,
+      attributeFilter: ["class", "hidden", "aria-hidden"],
+    });
+    const frame = window.requestAnimationFrame(syncVisibility);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [open]);
+
+  const isOpen = open ?? domVisible;
+
   const now = useVisibleClock();
   const visible = usePageVisible();
-  const services = useQuery({ queryKey: ['journey', 'location-services'], queryFn: ({ signal }) => getLocationServices(signal),
-    enabled: visible, staleTime: 30000, retry: false });
+
+  const services = useQuery({
+    queryKey: ["journey", "location-services"],
+    queryFn: ({ signal }) => getLocationServices(signal),
+    enabled: visible && isOpen,
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const temporalPlanning = services.data?.temporalPlanning === true;
+
+  const [maxWalk, setMaxWalk] = useState(800);
+  const [timeMode, setTimeMode] = useState<JourneyTimeMode>("now");
+  const [targetTime, setTargetTime] = useState<string | null>(null);
+  const [includeBike, setIncludeBike] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [autoLocateError, setAutoLocateError] = useState<string | null>(null);
+  const [lastSubmitted, setLastSubmitted] = useState<SubmittedQuery | null>(
+    null,
+  );
+  const [journeyData, setJourneyData] = useState<JourneyResponse | null>(null);
+  const [journeyError, setJourneyError] = useState<unknown>(null);
+  const [sort, setSort] = useState<JourneySortMode>("recommended");
+
+  const abortRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const handledAutoKeyRef = useRef(0);
+  const pendingTurnstilePlanRef = useRef(false);
+  const originRef = useRef(origin);
+  const destinationRef = useRef(destination);
+  const maxWalkRef = useRef(maxWalk);
+  const timeModeRef = useRef(timeMode);
+  const targetTimeRef = useRef(targetTime);
+  const includeBikeRef = useRef(includeBike);
+  const temporalPlanningRef = useRef(temporalPlanning);
+  const turnstileTokenRef = useRef(turnstileToken);
+
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    dialog.current?.querySelector<HTMLInputElement>('input')?.focus();
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current();
-    };
-    document.addEventListener('keydown', handler);
-    return () => { document.removeEventListener('keydown', handler); previous?.focus(); };
-  }, []);
-  const query = useQuery({
-    queryKey: ['journey', 'options', request],
-    queryFn: async ({ signal }) => {
-      try {
-        return await getJourneys(request!.origin, request!.destination, request!.walk, signal, request!.turnstileToken);
-      } finally {
-        if (TURNSTILE_ENABLED) {
-          setTurnstileToken('');
-          setTurnstileResetKey(k => k + 1);
-        }
+    originRef.current = origin;
+  }, [origin]);
+
+  useEffect(() => {
+    destinationRef.current = destination;
+  }, [destination]);
+
+  useEffect(() => {
+    maxWalkRef.current = maxWalk;
+  }, [maxWalk]);
+
+  useEffect(() => {
+    timeModeRef.current = timeMode;
+  }, [timeMode]);
+
+  useEffect(() => {
+    targetTimeRef.current = targetTime;
+  }, [targetTime]);
+
+  useEffect(() => {
+    includeBikeRef.current = includeBike;
+  }, [includeBike]);
+
+  useEffect(() => {
+    temporalPlanningRef.current = temporalPlanning;
+  }, [temporalPlanning]);
+
+  useEffect(() => {
+    turnstileTokenRef.current = turnstileToken;
+  }, [turnstileToken]);
+
+  const {
+    isLocating: autoLocating,
+    permission: locationPermission,
+    locate: locateAutoOrigin,
+    cancel: cancelAutoGeo,
+    clearError: clearAutoGeoError,
+  } = useGeolocation();
+
+  // POST /journeys uses useMutation so BACKEND_BACK_EVENT query invalidations never replay consumed Turnstile tokens.
+  const journeyMutation = useMutation({
+    mutationFn: (vars: JourneyRequestVars) => {
+      const hasExtendedOptions =
+        Boolean(vars.arriveBy) || Boolean(vars.page) || vars.includeBike === true;
+      return getJourneys(
+        vars.origin,
+        vars.destination,
+        vars.walk,
+        vars.signal,
+        vars.turnstileToken,
+        vars.departureAt,
+        hasExtendedOptions
+          ? {
+              arriveBy: vars.arriveBy,
+              page: vars.page,
+              includeBike: vars.includeBike,
+            }
+          : undefined,
+      );
+    },
+    onSuccess: (data, vars) => {
+      if (requestSeqRef.current !== vars.sequence) return;
+      recordRecentJourney(vars.origin, vars.destination);
+      setJourneyData(data);
+      setJourneyError(null);
+    },
+    onError: (error, vars) => {
+      if (requestSeqRef.current !== vars.sequence) return;
+      if (isAbortError(error)) return;
+      setJourneyError(error);
+    },
+    onSettled: (_data, _error, vars) => {
+      if (abortRef.current?.signal === vars.signal) {
+        abortRef.current = null;
       }
     },
-    enabled: Boolean(request) && visible, retry: false, staleTime: Infinity, refetchOnMount: false, refetchOnReconnect: false, refetchOnWindowFocus: false
   });
-  const options = [...(query.data?.options || [])].sort((a, b) => sort === 'walking' ? a.walkMeters - b.walkMeters : sort === 'transfers' ? a.transfers - b.transfers : a.durationMinutes - b.durationMinutes);
-  const current = request && origin && destination && request.origin.lat === origin.lat && request.origin.lng === origin.lng && request.destination.lat === destination.lat && request.destination.lng === destination.lng && request.walk === maxWalk;
+
+  // The form fills a phone screen: without this, nobody sees that the routes arrived below it.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const { isPending } = journeyMutation;
+  useEffect(() => {
+    if (!isPending && !journeyData && !journeyError) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    resultsRef.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  }, [isPending, journeyData, journeyError]);
+
+  const mutateJourneysRef = useRef(journeyMutation.mutate);
+  useEffect(() => {
+    mutateJourneysRef.current = journeyMutation.mutate;
+  }, [journeyMutation.mutate]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+
+  // Any change to the search makes its pending automatic plan and its error obsolete.
+  const cancelInFlightRequest = useCallback(() => {
+    pendingTurnstilePlanRef.current = false;
+    setJourneyError(null);
+    if (abortRef.current) {
+      requestSeqRef.current += 1;
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+  }, []);
+
+  const submitJourneys = useCallback(
+    (params: {
+      origin: Place;
+      destination: Place;
+      walk: number;
+      token?: string;
+      timeMode: JourneyTimeMode;
+      targetTime: string | null;
+      includeBike: boolean;
+      temporalPlanning: boolean;
+      page?: JourneyPageCursor | null;
+    }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const sequence = ++requestSeqRef.current;
+
+      const effectiveTemporal = params.temporalPlanning;
+      const effectiveTimeMode: JourneyTimeMode =
+        !effectiveTemporal && params.timeMode === "arrive"
+          ? "depart"
+          : params.timeMode;
+      const normalizedTargetTime =
+        effectiveTimeMode === "now" ? null : (params.targetTime ?? null);
+      const effectiveIncludeBike = effectiveTemporal && params.includeBike;
+      const effectivePage = effectiveTemporal ? (params.page ?? null) : null;
+
+      setLastSubmitted({
+        origin: params.origin,
+        destination: params.destination,
+        walk: params.walk,
+        timeMode: effectiveTimeMode,
+        targetTime: normalizedTargetTime,
+        includeBike: effectiveIncludeBike,
+        page: effectivePage,
+      });
+      setJourneyData(null);
+      setJourneyError(null);
+      // Each token is good for one request: ask for the next one as this one leaves.
+      if (TURNSTILE_ENABLED) {
+        turnstileTokenRef.current = "";
+        setTurnstileToken("");
+        setTurnstileResetKey((k) => k + 1);
+      }
+
+      mutateJourneysRef.current({
+        origin: params.origin,
+        destination: params.destination,
+        walk: params.walk,
+        departureAt:
+          !effectivePage && effectiveTimeMode === "depart"
+            ? (normalizedTargetTime ?? undefined)
+            : undefined,
+        arriveBy:
+          !effectivePage && effectiveTimeMode === "arrive"
+            ? (normalizedTargetTime ?? undefined)
+            : undefined,
+        page: effectivePage ?? undefined,
+        includeBike: effectiveIncludeBike ? true : undefined,
+        turnstileToken: params.token || undefined,
+        signal: controller.signal,
+        sequence,
+      });
+    },
+    [],
+  );
+
+  const handleOriginChange = useCallback(
+    (place: Place | null) => {
+      cancelAutoGeo();
+      clearAutoGeoError();
+      cancelInFlightRequest();
+      setAutoLocateError(null);
+      onOrigin(place);
+    },
+    [cancelAutoGeo, clearAutoGeoError, cancelInFlightRequest, onOrigin],
+  );
+
+  const handleDestinationChange = useCallback(
+    (place: Place | null) => {
+      cancelInFlightRequest();
+      onDestination(place);
+    },
+    [cancelInFlightRequest, onDestination],
+  );
+
+  const handleRecent = ({ origin: from, destination: to }: RecentJourney) => {
+    // Kept only as a name: the passenger may be somewhere else by now.
+    const isHere = (place: Place) => place.name === CURRENT_LOCATION;
+    handleOriginChange(isHere(from) ? null : from);
+    handleDestinationChange(isHere(to) ? null : to);
+    if (!isHere(from) && !isHere(to)) return;
+    locateAutoOrigin({
+      onSuccess: ({ lat, lng }) => {
+        if ((isHere(from) ? originRef : destinationRef).current) return;
+        (isHere(from) ? onOrigin : onDestination)({ name: CURRENT_LOCATION, lat, lng });
+      },
+      onError: () => setAutoLocateError("Não foi possível obter sua localização. Digite o lugar ou marque no mapa."),
+    });
+  };
+
+  const handleSwap = useCallback(() => {
+    cancelAutoGeo();
+    clearAutoGeoError();
+    cancelInFlightRequest();
+    setAutoLocateError(null);
+    onOrigin(destination);
+    onDestination(origin);
+  }, [
+    cancelAutoGeo,
+    clearAutoGeoError,
+    cancelInFlightRequest,
+    destination,
+    onDestination,
+    onOrigin,
+    origin,
+  ]);
+
+  const handleMaxWalkChange = useCallback(
+    (walk: number) => {
+      cancelInFlightRequest();
+      setMaxWalk(walk);
+    },
+    [cancelInFlightRequest],
+  );
+
+  const handleTimeChange = useCallback(
+    (nextMode: JourneyTimeMode, nextIso: string | null) => {
+      cancelInFlightRequest();
+      setTimeMode(nextMode);
+      setTargetTime(nextMode === "now" ? null : nextIso);
+    },
+    [cancelInFlightRequest],
+  );
+
+  const handleIncludeBikeChange = useCallback(
+    (nextIncludeBike: boolean) => {
+      cancelInFlightRequest();
+      setIncludeBike(nextIncludeBike);
+    },
+    [cancelInFlightRequest],
+  );
+
+  useEffect(() => {
+    if (isOpen) return;
+    cancelAutoGeo();
+    pendingTurnstilePlanRef.current = false;
+  }, [isOpen, cancelAutoGeo]);
+
+  // Whoever already shared their location most often leaves from there. Decided once per opening,
+  // so clearing the field does not bring it back.
+  const originFilledRef = useRef(false);
+  useEffect(() => {
+    if (!isOpen) originFilledRef.current = false;
+    else if (origin || destination) originFilledRef.current = true;
+    if (!isOpen || originFilledRef.current || locationPermission !== "granted") return;
+    originFilledRef.current = true;
+    locateAutoOrigin({
+      onSuccess: ({ lat, lng }) => {
+        const input = document.getElementById("journey-origin") as HTMLInputElement | null;
+        if (originRef.current || input?.value) return;
+        onOrigin({ name: CURRENT_LOCATION, lat, lng });
+        if (document.activeElement === input) document.getElementById("journey-destination")?.focus();
+      },
+    });
+  }, [isOpen, origin, destination, locationPermission, locateAutoOrigin, onOrigin]);
+
+  // Auto-plan when opened from SearchBar "Ir até..."
+  useEffect(() => {
+    if (!autoPlanKey || handledAutoKeyRef.current === autoPlanKey || !destination) {
+      return;
+    }
+
+    if (origin) {
+      if (TURNSTILE_ENABLED && !turnstileToken) return;
+      const frame = window.requestAnimationFrame(() => {
+        if (handledAutoKeyRef.current === autoPlanKey) return;
+        handledAutoKeyRef.current = autoPlanKey;
+        pendingTurnstilePlanRef.current = false;
+        setAutoLocateError(null);
+        submitJourneys({
+          origin,
+          destination,
+          walk: maxWalkRef.current,
+          token: turnstileToken || undefined,
+          timeMode: timeModeRef.current,
+          targetTime: targetTimeRef.current,
+          includeBike: includeBikeRef.current,
+          temporalPlanning: temporalPlanningRef.current,
+        });
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      if (handledAutoKeyRef.current === autoPlanKey) return;
+      handledAutoKeyRef.current = autoPlanKey;
+      setAutoLocateError(null);
+      locateAutoOrigin({
+        onSuccess: (coords) => {
+          if (originRef.current) return;
+          const located: Place = {
+            name: CURRENT_LOCATION,
+            lat: coords.lat,
+            lng: coords.lng,
+          };
+          onOrigin(located);
+          const target = destinationRef.current;
+          if (!target) return;
+          if (!TURNSTILE_ENABLED || turnstileTokenRef.current) {
+            submitJourneys({
+              origin: located,
+              destination: target,
+              walk: maxWalkRef.current,
+              token: turnstileTokenRef.current || undefined,
+              timeMode: timeModeRef.current,
+              targetTime: targetTimeRef.current,
+              includeBike: includeBikeRef.current,
+              temporalPlanning: temporalPlanningRef.current,
+            });
+          } else {
+            pendingTurnstilePlanRef.current = true;
+          }
+        },
+        onError: () => {
+          if (originRef.current) return;
+          setAutoLocateError(
+            "Não foi possível obter sua localização automaticamente. Digite de onde você sai ou marque no mapa.",
+          );
+        },
+      });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    autoPlanKey,
+    origin,
+    destination,
+    turnstileToken,
+    onOrigin,
+    locateAutoOrigin,
+    submitJourneys,
+  ]);
+
+  useEffect(() => {
+    if (
+      !pendingTurnstilePlanRef.current ||
+      !turnstileToken ||
+      !origin ||
+      !destination
+    ) {
+      return;
+    }
+    pendingTurnstilePlanRef.current = false;
+    const frame = window.requestAnimationFrame(() => {
+      submitJourneys({
+        origin,
+        destination,
+        walk: maxWalkRef.current,
+        token: turnstileToken,
+        timeMode: timeModeRef.current,
+        targetTime: targetTimeRef.current,
+        includeBike: includeBikeRef.current,
+        temporalPlanning: temporalPlanningRef.current,
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [turnstileToken, origin, destination, submitJourneys]);
+
+  // Modal focus management, focus restoration, Escape close, and Tab focus-trap driven by `isOpen`.
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const dialog = dialogRef.current;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (!dialog) return;
+      const results = resumeRef.current && dialog.querySelector<HTMLElement>("[data-results]");
+      // The current location can fill the origin before this runs.
+      const inputs = [...dialog.querySelectorAll<HTMLInputElement>("#journey-origin, #journey-destination")];
+      const firstInput = inputs.find((input) => !input.value) ?? inputs[0];
+      if (results) {
+        results.focus({ preventScroll: true });
+        results.scrollIntoView({ block: "start" });
+      } else if (firstInput) {
+        firstInput.focus();
+      } else {
+        dialog.focus();
+      }
+    });
+
+    let tab: KeyboardEvent | null = null;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!dialog) return;
+
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        closeRef.current();
+        return;
+      }
+
+      tab = event.key === "Tab" ? event : null;
+    };
+
+    // Bring the focus back only after it leaves: the security check lives in a closed
+    // shadow root, so no list of focusable elements could include it.
+    const handleFocusIn = (event: FocusEvent) => {
+      const backwards = tab?.shiftKey;
+      tab = null;
+      if (backwards === undefined || !dialog || dialog.contains(event.target as Node)) return;
+      const focusables = getFocusableElements(dialog);
+      (backwards ? focusables.at(-1) : focusables[0])?.focus();
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
+      const restoreTarget = previousFocusRef.current;
+      if (restoreTarget && restoreTarget.isConnected) {
+        restoreTarget.focus();
+      }
+      previousFocusRef.current = null;
+    };
+  }, [isOpen]);
+
+  const rawOptions = useMemo(
+    () => journeyData?.options ?? [],
+    [journeyData],
+  );
+  const badgesByOptionId = useMemo(
+    () => computeJourneyBadges(rawOptions),
+    [rawOptions],
+  );
+  const sortedOptions = useMemo(
+    () => sortJourneyOptions(rawOptions, sort),
+    [rawOptions, sort],
+  );
+
+  const effectiveTimeMode: JourneyTimeMode =
+    !temporalPlanning && timeMode === "arrive" ? "depart" : timeMode;
+  const effectiveTargetTime =
+    effectiveTimeMode === "now" ? null : targetTime;
+  const effectiveIncludeBike = temporalPlanning && includeBike;
+
+  const isCurrentSubmission =
+    lastSubmitted !== null &&
+    origin !== null &&
+    destination !== null &&
+    lastSubmitted.origin.lat === origin.lat &&
+    lastSubmitted.origin.lng === origin.lng &&
+    lastSubmitted.destination.lat === destination.lat &&
+    lastSubmitted.destination.lng === destination.lng &&
+    lastSubmitted.walk === maxWalk &&
+    lastSubmitted.timeMode === effectiveTimeMode &&
+    lastSubmitted.targetTime === effectiveTargetTime &&
+    lastSubmitted.includeBike === effectiveIncludeBike;
+
+  // Looking onwards, the server also counts the wait before leaving: that order is of arrival.
+  const byArrival = lastSubmitted?.page ? lastSubmitted.page.direction === "later" : lastSubmitted?.timeMode !== "arrive";
+
+  const isLoading = journeyMutation.isPending || autoLocating;
+  const canSearch =
+    Boolean(origin && destination) &&
+    !isLoading &&
+    (!TURNSTILE_ENABLED || Boolean(turnstileToken));
+  const canPaginate = temporalPlanning && canSearch;
+  const earlierCursor = temporalPlanning
+    ? pageFrom(journeyData?.pagination?.earlier, now)
+    : null;
+  const laterCursor = temporalPlanning
+    ? pageFrom(journeyData?.pagination?.later, now)
+    : null;
+  const hasPagination = Boolean(earlierCursor || laterCursor);
+
   const addressesEnabled = Boolean(services.data?.addresses);
   const disconnected = useConnection().status !== "online";
-  const transferLabel = (count: number) => count === 0 ? 'Sem troca' : count === 1 ? '1 troca' : `${count} trocas`;
-  const usesGeoapify = addressesEnabled || options.some(option => option.legs.some(leg => leg.walkingRoute === 'geoapify'));
-  return <div ref={dialog} role="dialog" aria-labelledby="journey-title"
-    className="fixed inset-0 z-40 flex flex-col bg-card text-foreground md:inset-auto md:bottom-4 md:left-4 md:top-4 md:w-[380px] md:rounded-xl md:border md:border-border md:shadow-xl">
-    <header className="flex shrink-0 items-center gap-1 px-2 pt-2 safe-top">
-      <button type="button" onClick={onClose} aria-label="Voltar" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-accent"><ArrowLeft className="h-5 w-5" aria-hidden /></button>
-      <h2 id="journey-title" className="text-base font-semibold">Traçar rota</h2>
-    </header>
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
-      <div className="flex items-stretch rounded-lg border border-border pl-3 focus-within:border-foreground">
-        <div className="min-w-0 flex-1 divide-y divide-border">
-          <div className="py-1.5"><PlacePicker label="Origem" value={origin} onChange={onOrigin} onMap={() => onPick('origin')} addressesEnabled={addressesEnabled} /></div>
-          <div className="py-1.5"><PlacePicker label="Destino" value={destination} onChange={onDestination} onMap={() => onPick('destination')} addressesEnabled={addressesEnabled} /></div>
+  const usesGeoapify =
+    addressesEnabled ||
+    sortedOptions.some((option) =>
+      option.legs.some((leg) => leg.walkingRoute === "geoapify"),
+    );
+
+  const handleRequestPage = (cursor: JourneyPageCursor | null) => {
+    if (!origin || !destination || !canSearch) return;
+    // The chosen time went by with the routes open: whoever is still here leaves now.
+    const late = !cursor && !isJourneyTimeWithinBackendWindow(effectiveTimeMode, effectiveTargetTime, now);
+    if (late) handleTimeChange("now", null);
+    submitJourneys({
+      origin,
+      destination,
+      walk: maxWalk,
+      token: turnstileToken || undefined,
+      timeMode: late ? "now" : effectiveTimeMode,
+      targetTime: late ? null : effectiveTargetTime,
+      includeBike: effectiveIncludeBike,
+      temporalPlanning,
+      page: cursor,
+    });
+  };
+
+  const handleSearchAgain = () => handleRequestPage(pageFrom(lastSubmitted?.page, now));
+
+  // Follows the hint of a search with no routes. Leaves some minutes to spare in case the measured walk is longer.
+  const hint = journeyData?.hint;
+  const handleFollowHint = (walk: number, leaveAt: string | null) => {
+    if (!origin || !destination || !canSearch) return;
+    const nextMode = leaveAt ? "depart" : effectiveTimeMode;
+    const nextTime = leaveAt
+      ? new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString()
+      : effectiveTargetTime;
+    handleMaxWalkChange(walk);
+    handleTimeChange(nextMode, nextTime);
+    submitJourneys({
+      origin,
+      destination,
+      walk,
+      token: turnstileToken || undefined,
+      timeMode: nextMode,
+      targetTime: nextTime,
+      includeBike: effectiveIncludeBike,
+      temporalPlanning,
+    });
+  };
+
+  return (
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal={isOpen ? "true" : undefined}
+      aria-hidden={!isOpen ? "true" : undefined}
+      aria-labelledby="journey-title"
+      tabIndex={-1}
+      className={cn(
+        "fixed inset-0 z-40 flex flex-col glass-panel-dense text-foreground focus:outline-none md:inset-auto md:bottom-4 md:left-[96px] md:top-4 md:w-[360px] lg:w-[400px] md:rounded-[1.75rem]",
+        !isOpen && "hidden",
+      )}
+    >
+      <header className="shrink-0 border-b border-foreground/12 safe-top">
+        <div className="flex items-center gap-2 px-3 py-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Voltar"
+            className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <ArrowLeft className="h-5 w-5" aria-hidden />
+          </button>
+          <h2
+            id="journey-title"
+            className="min-w-0 flex-1 truncate text-lg font-semibold tracking-[-0.02em]"
+          >
+            Traçar rota
+          </h2>
         </div>
-        <button type="button" aria-label="Inverter origem e destino" disabled={!origin || !destination} onClick={() => { onOrigin(destination); onDestination(origin); }}
-          className="flex w-11 shrink-0 items-center justify-center rounded-r-lg border-l border-border text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40">
-          <ArrowDownUp className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
-      {disconnected && <p role="status" className="mt-3 rounded-lg bg-muted p-3 text-sm">O cálculo de rotas depende do servidor, que está sem conexão agora. Você pode escolher a origem e o destino no mapa; as opções aparecem quando a conexão voltar.</p>}
-      {services.data?.addresses === false && <p className="mt-2 text-xs text-muted-foreground">A busca de endereços está indisponível. Paradas, estações e a escolha no mapa continuam funcionando.</p>}
+      </header>
 
-      <fieldset className="mt-4">
-        <legend className="text-xs text-muted-foreground">Caminhada máxima por trecho</legend>
-        <div className="mt-1 grid grid-cols-3 gap-1.5">
-          {([[400, '400 m'], [800, '800 m'], [1500, '1,5 km']] as const).map(([value, label]) =>
-            <button key={value} type="button" aria-pressed={maxWalk === value} onClick={() => setMaxWalk(value)}
-              className={`min-h-11 rounded-lg border text-sm font-medium tabular-nums ${maxWalk === value ? 'border-foreground bg-foreground text-background' : 'border-border hover:bg-accent'}`}>{label}</button>)}
-        </div>
-      </fieldset>
+      <div className="scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+        <JourneyForm
+          origin={origin}
+          destination={destination}
+          maxWalk={maxWalk}
+          temporalPlanning={temporalPlanning}
+          timeMode={effectiveTimeMode}
+          targetTime={effectiveTargetTime}
+          includeBike={effectiveIncludeBike}
+          now={now}
+          addressesEnabled={addressesEnabled}
+          addressesExplicitlyDisabled={services.data?.addresses === false}
+          disconnected={disconnected}
+          autoLocating={autoLocating}
+          autoLocateError={autoLocateError}
+          isSubmitting={journeyMutation.isPending}
+          turnstileToken={turnstileToken}
+          turnstileResetKey={turnstileResetKey}
+          onOriginChange={handleOriginChange}
+          onDestinationChange={handleDestinationChange}
+          onRecent={handleRecent}
+          onSwap={handleSwap}
+          onPickOrigin={() => {
+            cancelAutoGeo();
+            clearAutoGeoError();
+            cancelInFlightRequest();
+            setAutoLocateError(null);
+            onPick("origin");
+          }}
+          onPickDestination={() => {
+            cancelInFlightRequest();
+            onPick("destination");
+          }}
+          onMaxWalkChange={handleMaxWalkChange}
+          onTimeChange={handleTimeChange}
+          onIncludeBikeChange={handleIncludeBikeChange}
+          onTurnstileToken={setTurnstileToken}
+          onSubmit={() => {
+            if (origin && destination) {
+              submitJourneys({
+                origin,
+                destination,
+                walk: maxWalk,
+                token: turnstileToken || undefined,
+                timeMode: effectiveTimeMode,
+                targetTime: effectiveTargetTime,
+                includeBike: effectiveIncludeBike,
+                temporalPlanning,
+              });
+            }
+          }}
+        />
 
-      <TurnstileWidget action="journeys" onToken={setTurnstileToken} resetKey={turnstileResetKey} />
-      {TURNSTILE_ENABLED && !turnstileToken && <p className="mt-2 text-xs text-muted-foreground">Verificando segurança…</p>}
-
-      <button type="button" disabled={!origin || !destination || query.isFetching || (TURNSTILE_ENABLED && !turnstileToken)} onClick={() => origin && destination && setRequest({ origin, destination, walk: maxWalk, sequence: Date.now(), turnstileToken: turnstileToken || undefined })}
-        className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 font-semibold text-primary-foreground disabled:opacity-50">
-        {query.isFetching && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{query.isFetching ? 'Calculando opções…' : 'Ver opções'}</button>
-      {(!origin || !destination) && <p className="mt-2 text-xs text-muted-foreground">Escolha a origem e o destino para comparar as opções.</p>}
-      {query.error && <p role="status" className="mt-3 text-sm text-amber-700 dark:text-amber-400">{getErrorMessage(query.error)}</p>}
-
-      {current && query.data && <div aria-live="polite" className="mt-4">
-        {now - Date.parse(query.data.calculatedAt) > 60000 && <p className="mb-3 rounded-lg bg-muted p-3 text-sm">Estas opções foram calculadas às {localTime(query.data.calculatedAt)}. Veja as opções de novo antes de sair.</p>}
-        {query.data.coverage.state !== 'ready' && <p className="mb-3 rounded-lg bg-muted p-3 text-sm">A cobertura de ônibus ainda está sendo preparada ({query.data.coverage.indexed} de {query.data.coverage.total} linhas). Podem existir outras opções; consulte de novo em instantes.</p>}
-        {!options.length && <p className="text-sm">Nenhuma opção encontrada com esse limite de caminhada. Tente outra parada ou aumente o limite.</p>}
-        {options.length > 0 && <div className="flex flex-wrap gap-1.5" role="group" aria-label="Ordenar opções">
-          {([['duration', 'Mais rápida'], ['walking', 'Menos caminhada'], ['transfers', 'Menos trocas']] as const).map(([value, label]) =>
-            <button key={value} type="button" aria-pressed={sort === value} onClick={() => setSort(value)}
-              className={`min-h-9 rounded-full border px-3 text-xs font-medium ${sort === value ? 'border-foreground bg-foreground text-background' : 'border-border text-muted-foreground hover:bg-accent'}`}>{label}</button>)}
-        </div>}
-        <ol className="mt-1 divide-y divide-border">{options.map(option => <li key={option.id} className="py-4">
-          <p className="flex items-baseline gap-2"><span className="text-xl font-bold tabular-nums">{option.durationMinutes} min</span><span className="text-sm text-muted-foreground">chega às {localTime(option.arrivalAt)}</span></p>
-          <p className="mt-2 flex flex-wrap items-center gap-1 text-xs">
-            {option.legs.map((leg, i) => <span key={i} className="flex items-center gap-1">
-              {i > 0 && <ChevronRight className="h-3 w-3 text-muted-foreground" aria-hidden />}
-              {leg.mode === 'walk'
-                ? <span className="flex items-center gap-1 text-muted-foreground"><Footprints className="h-3.5 w-3.5" aria-hidden />{leg.distanceMeters} m</span>
-                : leg.mode === 'metro'
-                  ? <span className="flex items-center gap-1 rounded-md bg-foreground px-1.5 py-0.5 font-semibold text-background"><TrainFront className="h-3.5 w-3.5" aria-hidden />Metrô</span>
-                  : <span className="flex items-center gap-1 rounded-md border border-foreground px-1.5 py-0.5 font-semibold tabular-nums"><Bus className="h-3.5 w-3.5" aria-hidden />{leg.line}</span>}
-            </span>)}
-          </p>
-          <p className="mt-2 text-xs text-muted-foreground">{transferLabel(option.transfers)}, cerca de {option.walkMeters} m a pé{option.baseFare !== null ? `, tarifas somadas R$ ${option.baseFare.toFixed(2).replace('.', ',')}` : ''}</p>
-          {option.tightConnection && <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Conexão apertada: um atraso pode comprometer a troca.</p>}
-          <details className="mt-1">
-            <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Passo a passo</summary>
-            <ol className="space-y-3 pb-2">{option.legs.map((leg, i) => <li key={i} className="flex gap-2 text-sm">
-              {leg.mode === 'walk' ? <Footprints className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : leg.mode === 'metro' ? <TrainFront className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> : <Bus className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
-              <div className="min-w-0">
-                <p className="font-medium">{leg.mode === 'walk' ? `Caminhar cerca de ${leg.distanceMeters} m` : `${leg.mode === 'metro' ? 'Metrô' : `Linha ${leg.line}`} às ${localTime(leg.departureAt)}`}</p>
-                <p className="text-xs text-muted-foreground">De {leg.from.name} até {leg.to.name}</p>
-                {leg.mode !== 'walk' && <p className="text-xs text-muted-foreground">{leg.source === 'realtime' ? 'Previsão do metrô' : 'Horário programado'}{leg.headsign ? `, sentido ${leg.headsign}` : ''}</p>}
-                {leg.mode === 'walk' && <p className="text-xs text-muted-foreground">{leg.walkingRoute === 'geoapify' ? 'Caminho pelas ruas, tempo estimado' : 'Caminhada aproximada, confira os acessos'}</p>}
-                {leg.mode === 'walk' && Boolean(leg.steps?.length) && <details>
-                  <summary className="min-h-11 cursor-pointer py-3 text-xs font-medium">Orientações a pé</summary>
-                  <ol className="space-y-1.5 text-xs">{leg.steps?.map((step, index) => <li key={index}>{step.instruction}{step.distanceMeters > 0 ? ` (${step.distanceMeters} m)` : ''}</li>)}</ol>
-                </details>}
+        <div ref={resultsRef} className="scroll-mt-1" />
+        {/* Always here, because screen readers miss a status that arrives with its text. */}
+        <p role="status" className="sr-only">
+          {isLoading
+            ? autoLocating
+              ? "Localizando sua origem…"
+              : "Buscando rotas…"
+            : isCurrentSubmission && journeyData
+              ? rawOptions.length === 0
+                ? "Nenhuma rota encontrada"
+                : rawOptions.length === 1
+                  ? "1 rota encontrada"
+                  : `${rawOptions.length} rotas encontradas`
+              : ""}
+        </p>
+        {isLoading && (
+          <div className="mt-4 space-y-3" aria-hidden="true">
+            {[0, 1].map((idx) => (
+              <div
+                key={idx}
+                className={cn(CARD_SURFACE, "space-y-3 rounded-[1.25rem] p-4")}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="skeleton-shimmer h-6 w-24 rounded-lg" />
+                  <div className="skeleton-shimmer h-5 w-20 rounded-full" />
+                </div>
+                <div className="skeleton-shimmer h-2.5 w-full rounded-full" />
+                <div className="flex items-center gap-2">
+                  <div className="skeleton-shimmer h-6 w-14 rounded-full" />
+                  <div className="skeleton-shimmer h-6 w-16 rounded-full" />
+                  <div className="skeleton-shimmer h-6 w-12 rounded-full" />
+                </div>
+                <div className="skeleton-shimmer h-3.5 w-3/4 rounded-md" />
+                <div className="skeleton-shimmer h-11 w-full rounded-xl" />
               </div>
-            </li>)}</ol>
-          </details>
-          <button type="button" onClick={() => onSelect(option)} className="mt-1 min-h-11 w-full rounded-lg border border-foreground px-3 text-sm font-semibold hover:bg-accent">Ver no mapa</button>
-        </li>)}</ol>
-        <div className="mt-2 space-y-2 text-xs text-muted-foreground">{query.data.notices.map(notice => <p key={notice}>{notice}</p>)}</div>
-      </div>}
-      {usesGeoapify && <p className="mt-4 text-xs text-muted-foreground">Endereços e caminhos a pé: <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer" className="underline">Geoapify</a> e <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">OpenStreetMap</a></p>}
+            ))}
+          </div>
+        )}
+
+        {!isLoading && Boolean(journeyError) && (
+          <div
+            role="alert"
+            className="glass-card mt-4 rounded-[1.25rem] border border-amber-700/30 bg-card/75 p-3.5 text-sm shadow-sm dark:border-amber-300/30 [@media(prefers-reduced-transparency:reduce)]:bg-card"
+          >
+            <p className="font-semibold text-amber-950 dark:text-amber-200">
+              {journeyErrorMessage(journeyError)}
+            </p>
+            <button type="button" disabled={!canSearch} onClick={handleSearchAgain} className={cn(HINT_BUTTON, "mt-3")}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+              <span>Tentar de novo</span>
+            </button>
+          </div>
+        )}
+
+        {!isLoading && isCurrentSubmission && journeyData && (
+          <div
+            data-results
+            role="region"
+            aria-label="Rotas encontradas"
+            tabIndex={-1}
+            className="mt-4 scroll-mt-3 focus:outline-none"
+          >
+            {now > 0 && now - Date.parse(journeyData.calculatedAt) > 60_000 && (
+              <div
+                className={cn(
+                  CARD_SURFACE,
+                  "mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground",
+                )}
+              >
+                <p className="min-w-0 flex-[1_1_10rem]">
+                  Estas opções foram calculadas às{" "}
+                  {localTime(journeyData.calculatedAt)}. Busque novamente antes
+                  de sair.
+                </p>
+                <button type="button" disabled={!canSearch} onClick={handleSearchAgain} className={HINT_BUTTON}>
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                  <span>Buscar de novo</span>
+                </button>
+              </div>
+            )}
+            {journeyData.coverage.state !== "ready" && (
+              <p
+                className={cn(
+                  CARD_SURFACE,
+                  "mb-3 rounded-[1.25rem] p-3 text-xs leading-relaxed text-foreground",
+                )}
+              >
+                A cobertura de ônibus ainda está sendo preparada (
+                {journeyData.coverage.indexed} de {journeyData.coverage.total}{" "}
+                linhas). Podem existir outras opções; consulte novamente em
+                instantes.
+              </p>
+            )}
+
+            {temporalPlanning &&
+              (journeyData.arriveBy || lastSubmitted?.page) && (
+                <div
+                  className={cn(
+                    CARD_SURFACE,
+                    "mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[1.25rem] px-3 py-2 text-xs",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground/85 tabular-nums">
+                    {journeyData.arriveBy && (
+                      <span>
+                        Chegar até {clockWithDay(journeyData.arriveBy, now)}
+                      </span>
+                    )}
+                    {journeyData.arriveBy && lastSubmitted?.page && (
+                      <span aria-hidden>·</span>
+                    )}
+                    {lastSubmitted?.page && (
+                      <span>
+                        {lastSubmitted.page.direction === "earlier"
+                          ? "Mostrando saídas anteriores"
+                          : "Mostrando saídas posteriores"}
+                      </span>
+                    )}
+                  </div>
+                  {lastSubmitted?.page && (
+                    <button
+                      type="button"
+                      disabled={!canPaginate}
+                      onClick={() => handleRequestPage(null)}
+                      className="glass-pill glass-interactive inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-foreground disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                      <span>Voltar</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+            {sortedOptions.length === 0 && (
+              <div
+                className={cn(
+                  CARD_SURFACE,
+                  "rounded-[1.25rem] p-4 text-sm leading-relaxed text-foreground",
+                )}
+              >
+                {temporalPlanning && lastSubmitted?.page ? (
+                  <>
+                    <p>
+                      {lastSubmitted.page.direction === "earlier"
+                        ? "Não há saídas anteriores disponíveis para este trajeto."
+                        : "Não há saídas posteriores disponíveis nesta janela."}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={!canPaginate}
+                      onClick={() => handleRequestPage(null)}
+                      className={cn(HINT_BUTTON, "mt-3")}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                      <span>Voltar ao horário escolhido</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Nenhuma rota{" "}
+                      {effectiveTimeMode === "arrive"
+                        ? "chega até esse horário"
+                        : hint === null
+                          ? "sai nas 24 horas seguintes"
+                          : "sai nesse horário"}{" "}
+                      com até {maxWalk.toLocaleString("pt-BR")} m de caminhada.{" "}
+                      {hint?.departureAt
+                        ? `A próxima sai ${timeWithDay(hint.departureAt, Date.parse(journeyData.calculatedAt))}.`
+                        : !hint &&
+                          (effectiveTimeMode === "arrive"
+                            ? "Tente outro horário ou outra parada."
+                            : "Escolha um ponto mais perto de uma parada ou estação.")}
+                    </p>
+                    {hint && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {hint.departureAt && (
+                          <button
+                            type="button"
+                            disabled={!canSearch}
+                            onClick={() => handleFollowHint(maxWalk, hint.departureAt!)}
+                            className={HINT_BUTTON}
+                          >
+                            Ver rotas das {localTime(hint.departureAt)}
+                          </button>
+                        )}
+                        {hint.maxWalkMeters && (
+                          <button
+                            type="button"
+                            disabled={!canSearch}
+                            onClick={() => handleFollowHint(hint.maxWalkMeters!, null)}
+                            className={HINT_BUTTON}
+                          >
+                            Andar até {(hint.maxWalkMeters / 1000).toLocaleString("pt-BR")} km
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {rawOptions.length >= 2 && (
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="Ordenar opções"
+              >
+                {SORT_OPTIONS.map(({ value, label }) => {
+                  const active = sort === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSort(value)}
+                      className={cn(
+                        "glass-interactive min-h-11 rounded-full px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                        active
+                          ? "border border-primary bg-primary text-primary-foreground shadow-sm"
+                          : "glass-pill text-foreground/90 hover:text-foreground",
+                      )}
+                    >
+                      {value === "fastest" && byArrival ? "Chega antes" : label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <ol className="mt-3 space-y-3">
+              {sortedOptions.map((option) => (
+                <JourneyOptionCard
+                  key={option.id}
+                  option={option}
+                  now={now}
+                  badges={badgesByOptionId[option.id] ?? []}
+                  originName={lastSubmitted?.origin.name ?? origin?.name}
+                  destinationName={
+                    lastSubmitted?.destination.name ?? destination?.name
+                  }
+                  onSelect={onSelect}
+                />
+              ))}
+            </ol>
+
+            {temporalPlanning && hasPagination && (
+              <div
+                className="mt-3 grid grid-cols-2 gap-2"
+                role="group"
+                aria-label="Outras faixas de saída"
+              >
+                <button
+                  type="button"
+                  disabled={!earlierCursor || !canPaginate}
+                  onClick={() => handleRequestPage(earlierCursor)}
+                  className={cn(
+                    CARD_SURFACE,
+                    "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-foreground hover:bg-card/85 disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  )}
+                >
+                  <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden />
+                  <span>Saídas anteriores</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!laterCursor || !canPaginate}
+                  onClick={() => handleRequestPage(laterCursor)}
+                  className={cn(
+                    CARD_SURFACE,
+                    "glass-interactive flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-foreground hover:bg-card/85 disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  )}
+                >
+                  <span>Saídas posteriores</span>
+                  <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                </button>
+              </div>
+            )}
+
+            {journeyData.notices.length > 0 && (
+              <div className="mt-3 space-y-1.5 text-xs leading-relaxed text-foreground/80">
+                {journeyData.notices.map((notice, index) => (
+                  <p key={`${index}:${notice}`}>{notice}</p>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {usesGeoapify && (
+          <p className="mt-4 text-xs leading-relaxed text-foreground/75">
+            Endereços e caminhos a pé:{" "}
+            <a
+              href="https://www.geoapify.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-xs font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Geoapify
+            </a>{" "}
+            e{" "}
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-xs font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              OpenStreetMap
+            </a>
+          </p>
+        )}
+      </div>
     </div>
-  </div>;
+  );
 }
