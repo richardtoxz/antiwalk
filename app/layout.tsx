@@ -57,6 +57,8 @@ const swScript = `
 `;
 
 export const metadata: Metadata = {
+  // Link previews need the full address of the image.
+  metadataBase: new URL("https://app.antiwalk.workers.dev"),
   title: {
     default: "Antiwalk - Ônibus e metrô do DF em tempo real",
     template: "%s | Antiwalk",
@@ -98,7 +100,9 @@ export const metadata: Metadata = {
     locale: "pt_BR",
     type: "website",
     siteName: "Antiwalk",
+    images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "Telas do Antiwalk com os ônibus de uma linha no mapa e os próximos ônibus de uma parada" }],
   },
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {

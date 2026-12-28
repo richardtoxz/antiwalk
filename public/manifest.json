@@ -43,6 +43,29 @@
       "type": "image/svg+xml"
     }
   ],
+  "screenshots": [
+    {
+      "src": "/screenshots/linha.webp",
+      "sizes": "780x1688",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Os ônibus de uma linha no mapa, ao vivo"
+    },
+    {
+      "src": "/screenshots/parada.webp",
+      "sizes": "780x1688",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Os próximos ônibus de uma parada"
+    },
+    {
+      "src": "/screenshots/rota.webp",
+      "sizes": "780x1688",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "As melhores rotas de um lugar a outro"
+    }
+  ],
   "shortcuts": [
     {
       "name": "Ir para casa",
