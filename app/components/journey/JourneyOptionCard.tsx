@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { nextBusNote, otherLinesNote } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
-import { localTime, type JourneyOption } from "@/lib/transport/journeys";
+import { clockWithDay, localTime, type JourneyOption } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
 import { contrastingTextColor } from "../LineChip";
 import { useTransientStatus } from "../sheet/useTransientStatus";
@@ -41,6 +41,7 @@ const WALK_STRIPE_STYLE = {
 
 export interface JourneyOptionCardProps {
   option: JourneyOption;
+  now: number;
   badges: JourneyBadge[];
   originName?: string;
   destinationName?: string;
@@ -76,6 +77,7 @@ function busSourceLabel(source: JourneyOption["legs"][number]["source"]): string
 
 export default function JourneyOptionCard({
   option,
+  now,
   badges,
   originName,
   destinationName,
@@ -85,7 +87,7 @@ export default function JourneyOptionCard({
     useTransientStatus();
   const proportions = computeLegProportions(option);
   const firstDeparture = getOptionDepartureAt(option);
-  const departureClock = firstDeparture ? localTime(firstDeparture) : null;
+  const departureClock = firstDeparture ? clockWithDay(firstDeparture, now) : null;
   const arrivalClock = localTime(option.arrivalAt);
   const bikeMeters = getOptionBikeMeters(option);
   const fareSummary = summarizeJourneyFare(option);
@@ -123,7 +125,7 @@ export default function JourneyOptionCard({
               {formatDurationMinutes(getOptionTravelMinutes(option))}
             </span>
             <span className="text-sm font-medium tabular-nums text-foreground/80">
-              {departureClock && departureClock !== "--:--"
+              {departureClock
                 ? `${departureClock} → ${arrivalClock}`
                 : `Chega às ${arrivalClock}`}
             </span>

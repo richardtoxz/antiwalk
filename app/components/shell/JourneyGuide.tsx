@@ -22,7 +22,7 @@ import {
   type WatchedStop,
 } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
-import { getTripArrivals, localTime, type Arrival, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import { clockWithDay, getTripArrivals, localTime, type Arrival, type JourneyOption, type Place } from "@/lib/transport/journeys";
 import { getStopBoardArrivals, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -106,7 +106,7 @@ function MomentRow({ moment, now, current, board }: { moment: JourneyMoment; now
           </p>
         )}
       </div>
-      {current && (
+      {current && minutes < 24 * 60 && (
         <span className="shrink-0 text-right text-base font-bold tabular-nums">{formatDurationMinutes(minutes)}</span>
       )}
     </>
@@ -182,7 +182,7 @@ export default function JourneyGuide({
     <section aria-label="Guia da viagem" data-map-inset="guide" className={cn(className, "p-4 text-sm")}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-semibold tabular-nums text-foreground/80">
-          {departure && `${localTime(departure)} → `}
+          {departure && `${clockWithDay(departure, now)} → `}
           {clock(arrival)}
           {departure && ` · ${formatDurationMinutes(minutesBetween(Date.parse(departure), arrival))}`}
           {fare.formattedFare && ` · ${fare.formattedFare}`}

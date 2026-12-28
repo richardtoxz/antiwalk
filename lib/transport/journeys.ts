@@ -318,3 +318,7 @@ export function timeWithDay(timestamp: string, nowMs: number): string {
         : `${date.slice(8)}/${date.slice(5, 7)} `;
   return `${day}às ${moment.slice(11, 16)}`;
 }
+
+/** A time by itself, with its day only when that is still to come: "04:27" or "amanhã às 04:27". */
+export const clockWithDay = (timestamp: string, nowMs: number) =>
+  timeWithDay(timestamp, Math.min(nowMs, Date.parse(timestamp))).replace(/^às /, "");

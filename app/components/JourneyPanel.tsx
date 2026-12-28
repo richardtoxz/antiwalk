@@ -7,6 +7,7 @@ import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import { recordRecentJourney } from "@/lib/navigation/recent-journeys";
 import {
   CURRENT_LOCATION,
+  clockWithDay,
   getJourneys,
   getLocationServices,
   localTime,
@@ -888,7 +889,7 @@ export default function JourneyPanel({
                   <div className="flex flex-wrap items-center gap-1.5 font-semibold text-foreground/85 tabular-nums">
                     {journeyData.arriveBy && (
                       <span>
-                        Chegar até {localTime(journeyData.arriveBy)}
+                        Chegar até {clockWithDay(journeyData.arriveBy, now)}
                       </span>
                     )}
                     {journeyData.arriveBy && lastSubmitted?.page && (
@@ -1014,6 +1015,7 @@ export default function JourneyPanel({
                 <JourneyOptionCard
                   key={option.id}
                   option={option}
+                  now={now}
                   badges={badgesByOptionId[option.id] ?? []}
                   originName={lastSubmitted?.origin.name ?? origin?.name}
                   destinationName={
