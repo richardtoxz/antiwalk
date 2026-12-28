@@ -106,6 +106,8 @@ export interface JourneyLeg {
   bikeRoute?: "approximate" | (string & {});
   fare?: number | null;
   wheelchairAccessible?: boolean | null;
+  /** When the line of a bus leg passes again between the same stops; null when it does not for a day. */
+  nextDepartureAt?: string | null;
 }
 
 export interface JourneyOption {

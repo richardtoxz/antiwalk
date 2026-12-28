@@ -14,6 +14,7 @@ import {
   busToLeaveFor,
   journeyMoments,
   journeyStopsToWatch,
+  nextBusNote,
   watchedStop,
   type JourneyMoment,
   type WatchedStop,
@@ -62,6 +63,7 @@ function useLiveArrivals(journey: JourneyOption, now: number) {
 function MomentRow({ moment, now, current }: { moment: JourneyMoment; now: number; current?: boolean }) {
   const Icon = MODE_ICONS[moment.mode];
   const minutes = Math.ceil((moment.until - now) / 60_000);
+  const nextBus = moment.step === "board" ? nextBusNote(moment.leg) : null;
   return (
     <>
       <span
@@ -79,6 +81,11 @@ function MomentRow({ moment, now, current }: { moment: JourneyMoment; now: numbe
         <p className="mt-0.5 break-words text-xs text-foreground/80 tabular-nums">
           {[moment.detail, `${clock(moment.until)}${moment.live ? " ao vivo" : ""}`].filter(Boolean).join(" · ")}
         </p>
+        {nextBus && (current || nextBus.last) && (
+          <p className={cn("mt-0.5 break-words text-xs text-foreground/80 tabular-nums", nextBus.last && "font-semibold")}>
+            {nextBus.text}
+          </p>
+        )}
         {moment.missed && (
           <p className="mt-1 text-xs font-semibold text-red-800 dark:text-red-300">
             Você deve chegar depois dele. Veja outras rotas.

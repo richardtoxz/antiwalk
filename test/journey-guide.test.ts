@@ -7,7 +7,7 @@ import {
 } from "../app/components/shell/useTransitSelection.ts";
 import type { LinkTarget } from "../lib/navigation/share-link.ts";
 import { getOptionTravelMinutes } from "../lib/navigation/journey-fare.ts";
-import { busToLeaveFor, journeyMoments, journeyStopsToWatch } from "../lib/navigation/journey-guide.ts";
+import { busToLeaveFor, journeyMoments, journeyStopsToWatch, nextBusNote } from "../lib/navigation/journey-guide.ts";
 import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
 const at = (time: string) => `2026-12-28T${time}:00.000-03:00`;
@@ -88,6 +88,18 @@ test("o aviso da hora de sair conta a caminhada até o primeiro ônibus", () => 
   assert.equal(busToLeaveFor(journey, ms("07:55")), null, "já é hora de sair");
   assert.equal(busToLeaveFor(journey, ms("07:00") - 24 * 60 * 60_000), null, "longe demais para o servidor");
   assert.equal(busToLeaveFor({ ...journey, legs: journey.legs.slice(2) }, ms("07:00")), null, "o metrô não tem aviso");
+});
+
+test("quem perde o ônibus sabe quando passa o próximo, ou que aquele é o último", () => {
+  const bus = (nextDepartureAt?: string | null) =>
+    nextBusNote(leg("bus", "Parada", "Central", "22:10", "22:40", { line: "0.110", nextDepartureAt }));
+  assert.equal(bus(), null, "o servidor antigo não diz");
+  assert.deepEqual(bus(at("22:35")), { last: false, text: "Se perder, o próximo da linha passa às 22:35." });
+  assert.deepEqual(bus("2026-12-29T05:10:00.000-03:00"), {
+    last: true, text: "Último ônibus da linha 0.110 por enquanto: o próximo só às 05:10.",
+  });
+  assert.equal(bus(null)?.last, true);
+  assert.equal(nextBusNote(journey.legs[0]), null);
 });
 
 test("o guia separa a espera do ônibus da hora de descer dele", () => {

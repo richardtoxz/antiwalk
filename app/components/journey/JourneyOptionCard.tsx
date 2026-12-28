@@ -12,6 +12,7 @@ import {
   Ticket,
   TrainFront,
 } from "lucide-react";
+import { nextBusNote } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { localTime, type JourneyOption } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
@@ -323,6 +324,18 @@ export default function JourneyOptionCard({
         </p>
       )}
 
+      {option.legs.map((leg, index) => {
+        const nextBus = nextBusNote(leg);
+        return nextBus?.last ? (
+          <p
+            key={index}
+            className="mt-2 inline-flex rounded-xl border border-amber-700/25 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold tabular-nums text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200"
+          >
+            {nextBus.text}
+          </p>
+        ) : null;
+      })}
+
       <details className="group mt-3">
         <summary className="glass-interactive flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl border border-foreground/12 bg-background/45 px-3 py-2 text-sm font-semibold text-foreground hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <span>Ver passo a passo</span>
@@ -338,6 +351,7 @@ export default function JourneyOptionCard({
             const proportion = proportions[index];
             const stopsCount = proportion?.stopsCount ?? null;
             const transfer = getTransferForLegIndex(option, index);
+            const nextBus = nextBusNote(leg);
             const stepKey = `${leg.mode}:${leg.line ?? ""}:${leg.departureAt}:${index}`;
             return (
               <li key={stepKey} className="flex gap-2.5 text-sm">
@@ -479,6 +493,9 @@ export default function JourneyOptionCard({
                           : ""}
                         {leg.headsign ? ` · sentido ${leg.headsign}` : ""}
                       </p>
+                      {nextBus && !nextBus.last && (
+                        <p className="mt-0.5 text-xs text-foreground/80 tabular-nums">{nextBus.text}</p>
+                      )}
                     </>
                   )}
                 </div>

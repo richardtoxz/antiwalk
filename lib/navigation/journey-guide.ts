@@ -1,5 +1,5 @@
 // What to do now and next on a chosen journey, by the clock and by the GPS of the buses it uses.
-import type { JourneyLeg, JourneyOption } from "../transport/journeys.ts";
+import { localTime, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
 import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
 
 export interface JourneyMoment {
@@ -56,6 +56,18 @@ export function busToLeaveFor(option: JourneyOption, now: number) {
   const warnIn = stop.scheduledAt - leadMinutes * 60_000 - now;
   if (warnIn <= 0 || stop.scheduledAt - now > PLANNED_ALERT_MS) return null;
   return { leg, stop, planned: { tripId: Number(stop.tripId), expectedAt: stop.scheduledAt, leadMinutes } };
+}
+
+const LAST_BUS_GAP_MS = 3 * 60 * 60_000;
+
+/** What happens to whoever misses the bus of a leg, or null when the server did not say. */
+export function nextBusNote(leg: JourneyLeg): { last: boolean; text: string } | null {
+  if (leg.mode !== "bus" || leg.nextDepartureAt === undefined) return null;
+  if (leg.nextDepartureAt === null) return { last: true, text: `Último ônibus da linha ${leg.line} nas próximas 24 horas.` };
+  const time = localTime(leg.nextDepartureAt);
+  return Date.parse(leg.nextDepartureAt) - Date.parse(leg.departureAt) > LAST_BUS_GAP_MS
+    ? { last: true, text: `Último ônibus da linha ${leg.line} por enquanto: o próximo só às ${time}.` }
+    : { last: false, text: `Se perder, o próximo da linha passa às ${time}.` };
 }
 
 /** Bus stops of the journey whose live times matter around now. */
