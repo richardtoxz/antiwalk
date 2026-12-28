@@ -93,29 +93,21 @@ export interface BusTripDetails {
 export interface BusDirection {
   directionId: number;
   tripId: string | number;
-  tripDetails: BusTripDetails;
+  /** Null when the operator did not answer for this trip. */
+  tripDetails: BusTripDetails | null;
 }
 
 export interface BusTrip {
   tripId: string | number;
   directionId: number;
   seq: number;
-  tripDetails: BusTripDetails;
+  tripDetails: BusTripDetails | null;
 }
 
 export interface BusRouteDetailsResponse {
   route: BusRouteSummary & { description: string | null };
   trips: BusTrip[];
   directions: BusDirection[];
-}
-
-export interface MonitorRouteResponse {
-  success: boolean;
-  message: string;
-  data?: {
-    routeId: number;
-    routeInfo?: BusRouteSummary;
-  };
 }
 
 export interface BusVehicle {

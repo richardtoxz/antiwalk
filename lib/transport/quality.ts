@@ -51,7 +51,8 @@ export function isUsableRouteDetails(
     typeof candidate.route?.routeId === "number" &&
     Number.isSafeInteger(candidate.route.routeId) &&
     Array.isArray(candidate.trips) &&
-    Array.isArray(candidate.directions)
+    Array.isArray(candidate.directions) &&
+    (candidate.directions.length === 0 || candidate.directions.some((direction) => direction?.tripDetails))
   );
 }
 
@@ -65,6 +66,8 @@ export function isUsableRouteCache(
     typeof cached.expiresAt === "number" &&
     Number.isFinite(cached.expiresAt) &&
     cached.expiresAt > now &&
-    isUsableRouteDetails(cached.data)
+    isUsableRouteDetails(cached.data) &&
+    // The provider sometimes fails for one direction: show the other, but do not keep the gap for days.
+    cached.data.directions.every((direction) => direction?.tripDetails)
   );
 }

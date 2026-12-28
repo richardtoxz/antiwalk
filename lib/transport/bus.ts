@@ -1,11 +1,8 @@
 import { getOrSetCache } from "./cache.ts";
 import { fetchJson } from "./http.ts";
-import { isUsableRouteDetails } from "./quality.ts";
 import type {
   BusLineRoutesResponse,
   BusLinesResponse,
-  BusRouteDetailsResponse,
-  MonitorRouteResponse,
   BusVehicle,
 } from "./types";
 
@@ -17,50 +14,19 @@ export function routeDetailsCacheKey(routeId: number): string {
   return `bus:route-details:${routeId}:v2`;
 }
 
-export async function getBusLines(
-  signal?: AbortSignal
-): Promise<BusLinesResponse> {
+// Cached loads are shared by every caller, so one caller's AbortSignal must not reach them.
+export async function getBusLines(): Promise<BusLinesResponse> {
   return getOrSetCache("bus:lines:v1", ONE_DAY, async () =>
-    fetchJson<BusLinesResponse>("/lines", { signal })
+    fetchJson<BusLinesResponse>("/lines")
   );
 }
 
-export async function getLineRoutes(
-  line: string,
-  signal?: AbortSignal
-): Promise<BusLineRoutesResponse> {
+export async function getLineRoutes(line: string): Promise<BusLineRoutesResponse> {
   return getOrSetCache(`bus:line-routes:${line}:v1`, ONE_DAY, async () =>
     fetchJson<BusLineRoutesResponse>(
-      `/lines/${encodeURIComponent(line)}/routes`,
-      { signal }
+      `/lines/${encodeURIComponent(line)}/routes`
     )
   );
-}
-
-export async function getRouteDetails(
-  routeId: number,
-  signal?: AbortSignal
-): Promise<BusRouteDetailsResponse> {
-  return getOrSetCache(
-    routeDetailsCacheKey(routeId),
-    ROUTE_DETAILS_TTL_MS,
-    async () =>
-      fetchJson<BusRouteDetailsResponse>(`/routes/${routeId}`, {
-        timeoutMs: 20000,
-        signal,
-      }),
-    { validate: isUsableRouteDetails }
-  );
-}
-
-export async function startRouteMonitoring(
-  routeId: number,
-  signal?: AbortSignal
-): Promise<MonitorRouteResponse> {
-  return fetchJson<MonitorRouteResponse>(`/monitor/${routeId}`, {
-    method: "POST",
-    signal,
-  });
 }
 
 export async function getRouteVehicles(

@@ -207,7 +207,7 @@ export function useMobilityMapLayers({
 
   const integrationAreasQuery = useQuery({
     queryKey: transportQueryKeys.mobility.integrationAreas(),
-    queryFn: ({ signal }) => getIntegrationAreas(signal),
+    queryFn: getIntegrationAreas,
     enabled: activeLayers.integrationAreas && visible,
     staleTime: STATIC_STALE_TIME_MS,
     retry: 1,

@@ -33,7 +33,7 @@ export function useBusLineData({
   const lineRoutesQueries = useQueries({
     queries: selectedLines.map((line) => ({
       queryKey: transportQueryKeys.bus.lineRoutes(line),
-      queryFn: ({ signal }: { signal: AbortSignal }) => getLineRoutes(line, signal),
+      queryFn: () => getLineRoutes(line),
       staleTime: 24 * 60 * 60 * 1000,
     })),
   });
@@ -104,11 +104,11 @@ export function useBusLineData({
       for (const trip of routeData.trips) tripToDir[`${line}:${trip.tripId}`] = trip.directionId;
       for (const dir of routeData.directions) tripToDir[`${line}:${dir.tripId}`] = dir.directionId;
       dirLines[line] = routeData.directions
-        .filter((d) => (d.tripDetails?.coordinates.length ?? 0) >= 2)
         .map((d) => ({
           directionId: d.directionId,
-          line: d.tripDetails.coordinates.map(([lat, lng]) => [lng, lat] as LngLat),
-        }));
+          line: (d.tripDetails?.coordinates ?? []).map(([lat, lng]) => [lng, lat] as LngLat),
+        }))
+        .filter((d) => d.line.length >= 2);
     }
 
     const list: DirectionalBusVehicle[] = [];
@@ -188,7 +188,7 @@ export function useBusLineData({
           heading: Number(feature.properties?.heading ?? 0),
           color: String(feature.properties?.color ?? "#F5A300"),
           line,
-          destination: direction?.tripDetails.tripName ?? routeData?.route.longName ?? "",
+          destination: direction?.tripDetails?.tripName ?? routeData?.route.longName ?? "",
         };
       }),
     [activeBusRoutesData, effectiveLineDirections],
@@ -211,8 +211,9 @@ export function useBusLineData({
         routeData?.trips.find(
           (t) => String(t.tripId) === String(vehicle.tripId) && t.directionId === directionId && t.tripDetails,
         ) ?? (direction?.tripDetails ? direction : null);
-      if (!routeData || !trip) return null;
-      const shape = trip.tripDetails.coordinates.map(([lat, lng]) => [lng, lat] as LngLat);
+      const details = trip?.tripDetails;
+      if (!routeData || !trip || !details) return null;
+      const shape = details.coordinates.map(([lat, lng]) => [lng, lat] as LngLat);
       return {
         line,
         routeId: routeData.route.routeId,
@@ -220,10 +221,10 @@ export function useBusLineData({
         directionId,
         vehicleId: String(vehicle.vehicleId),
         headsign:
-          trip.tripDetails.tripName || trip.tripDetails.stops.at(-1)?.name || (directionId === 0 ? "Ida" : "Volta"),
+          details.tripName || details.stops.at(-1)?.name || (directionId === 0 ? "Ida" : "Volta"),
         color: routeData.route.color ?? "#F5A300",
         textColor: routeData.route.textColor ?? "#000000",
-        stops: stopsAhead(shape, trip.tripDetails.stops, [vehicle.lng, vehicle.lat]),
+        stops: stopsAhead(shape, details.stops, [vehicle.lng, vehicle.lat]),
       };
     },
     [directionMatchedVehicles, activeBusRoutesData, effectiveLineDirections],

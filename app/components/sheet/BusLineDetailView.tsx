@@ -169,12 +169,12 @@ export default function BusLineDetailView({
 
   const currentDirection = currentRouteData?.directions.find((d) => d.directionId === currentDirectionId);
   const routeStops = useMemo(
-    () => currentDirection?.tripDetails.stops ?? [],
+    () => currentDirection?.tripDetails?.stops ?? [],
     [currentDirection],
   );
   const effectiveRouteLine = useMemo<LngLat[]>(() => {
     if (routeLine && routeLine.length >= 2) return routeLine;
-    const coords = currentDirection?.tripDetails.coordinates;
+    const coords = currentDirection?.tripDetails?.coordinates;
     if (!coords || coords.length < 2) return [];
     return coords.map(([lat, lng]) => [lng, lat] as LngLat);
   }, [routeLine, currentDirection]);
@@ -412,7 +412,7 @@ export default function BusLineDetailView({
           <div className="grid grid-cols-2 gap-1.5 rounded-[1rem] bg-foreground/[0.06] p-1 dark:bg-white/[0.07]">
             {currentRouteData.directions.map((dir) => {
               const selected = dir.directionId === currentDirectionId;
-              const label = dir.tripDetails.tripName || (dir.directionId === 0 ? "Ida" : "Volta");
+              const label = dir.tripDetails?.tripName || (dir.directionId === 0 ? "Ida" : "Volta");
               return (
                 <button
                   key={dir.directionId}

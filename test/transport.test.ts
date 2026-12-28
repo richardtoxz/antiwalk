@@ -6,6 +6,7 @@ import {
   positionQuality,
   positionAgeLabel,
   isUsableRouteCache,
+  isUsableRouteDetails,
 } from "../lib/transport/quality.ts";
 import {
   METRO_STATIONS_MAP,
@@ -49,6 +50,14 @@ test("cache expirado ou corrompido não fornece um itinerário válido", () => {
   ]) {
     assert.equal(isUsableRouteCache(entry, now), false);
   }
+});
+
+test("um sentido sem detalhes aparece, mas não fica guardado por dias", () => {
+  const route = { route: { routeId: 1 }, trips: [] };
+  const partial = { ...route, directions: [{ tripDetails: {} }, { tripDetails: null }] };
+  assert.equal(isUsableRouteDetails(partial), true);
+  assert.equal(isUsableRouteCache({ data: partial, expiresAt: now + 1000 }, now), false);
+  assert.equal(isUsableRouteDetails({ ...route, directions: [{ tripDetails: null }] }), false);
 });
 
 test("mensagens reais de plataformas do metrô são normalizadas antes de desenhar trens", () => {

@@ -271,7 +271,7 @@ export async function getBikeRacks(
   return getOrSetCache<BikeRacksResponse>(
     "mobility:bike-racks:v1",
     STATIC_LAYER_TTL_MS,
-    () => fetchJson<BikeRacksResponse>(path, { signal, timeoutMs: 20000 }),
+    () => fetchJson<BikeRacksResponse>(path, { timeoutMs: 20000 }),
     { validate: (d): d is BikeRacksResponse => isObjectWithArrayField(d, "racks") }
   );
 }
@@ -302,7 +302,6 @@ export async function getBikeLanes(
     STATIC_LAYER_TTL_MS,
     () =>
       fetchJson<BikeLanesResponse>("/bikes/lanes", {
-        signal,
         timeoutMs: 25000,
       }),
     {
@@ -333,7 +332,7 @@ export async function getSbaPoints(
   return getOrSetCache<SbaPointsResponse>(
     cacheKey,
     STATIC_LAYER_TTL_MS,
-    () => fetchJson<SbaPointsResponse>(path, { signal, timeoutMs: 20000 }),
+    () => fetchJson<SbaPointsResponse>(path, { timeoutMs: 20000 }),
     { validate: (d): d is SbaPointsResponse => isObjectWithArrayField(d, "points") }
   );
 }
@@ -367,7 +366,7 @@ export async function getTransitTerminals(
   return getOrSetCache<TransitTerminalsResponse>(
     cacheKey,
     STATIC_LAYER_TTL_MS,
-    () => fetchJson<TransitTerminalsResponse>(path, { signal, timeoutMs: 20000 }),
+    () => fetchJson<TransitTerminalsResponse>(path, { timeoutMs: 20000 }),
     {
       validate: (d): d is TransitTerminalsResponse =>
         isObjectWithArrayField(d, "terminals"),
@@ -376,15 +375,12 @@ export async function getTransitTerminals(
 }
 
 /** DF integration area polygons (long-cached). */
-export async function getIntegrationAreas(
-  signal?: AbortSignal
-): Promise<IntegrationAreasResponse> {
+export async function getIntegrationAreas(): Promise<IntegrationAreasResponse> {
   return getOrSetCache<IntegrationAreasResponse>(
     "mobility:integration-areas:v1",
     STATIC_LAYER_TTL_MS,
     () =>
       fetchJson<IntegrationAreasResponse>("/transit/integration-areas", {
-        signal,
         timeoutMs: 20000,
       }),
     {

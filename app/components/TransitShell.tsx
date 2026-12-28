@@ -167,7 +167,7 @@ export default function TransitShell() {
     if (!routeData) return [];
     const directionId = bus.effectiveLineDirections[effectiveLine] ?? 0;
     const direction = routeData.directions.find((d) => d.directionId === directionId);
-    const coords = direction?.tripDetails.coordinates;
+    const coords = direction?.tripDetails?.coordinates;
     if (!coords || coords.length < 2) return [];
     return coords.map(([lat, lng]) => [lng, lat] as LngLat);
   }, [

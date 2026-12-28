@@ -1,21 +1,18 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ROUTE_DETAILS_TTL_MS,
   getBusLines,
-  getLineRoutes,
-  getRouteDetails,
   routeDetailsCacheKey,
-  startRouteMonitoring,
 } from "./bus.ts";
 import { getServiceAlerts, parseServiceAlerts } from "./alerts.ts";
 import { readCacheEntry, writeCacheEntry } from "./cache.ts";
 import { HttpError, fetchJson } from "./http.ts";
 import { getWebPush } from "./push.ts";
 import { BACKEND_BACK_EVENT } from "./connection.ts";
-import { isUsableRouteCache } from "./quality.ts";
+import { isUsableRouteCache, isUsableRouteDetails } from "./quality.ts";
 import { transportQueryKeys } from "./query-keys.ts";
 import { usePageVisible } from "./visibility.ts";
 import { transportSocketClient } from "./websocket.ts";
@@ -40,7 +37,7 @@ export function useWebPush(enabled = true) {
 export function useMetroStationsQuery() {
   return useQuery({
     queryKey: transportQueryKeys.metro.stations(),
-    queryFn: ({ signal }) => getMetroStations(signal),
+    queryFn: getMetroStations,
     staleTime: 24 * 60 * 60 * 1000,
     gcTime: 7 * 24 * 60 * 60 * 1000,
   });
@@ -97,33 +94,9 @@ export function useServiceAlertsQuery() {
 export function useBusLinesQuery() {
   return useQuery({
     queryKey: transportQueryKeys.bus.lines(),
-    queryFn: ({ signal }) => getBusLines(signal),
+    queryFn: getBusLines,
     staleTime: 24 * 60 * 60 * 1000,
     gcTime: 7 * 24 * 60 * 60 * 1000,
-  });
-}
-
-export function useLineRoutesQuery(line?: string) {
-  return useQuery({
-    queryKey: transportQueryKeys.bus.lineRoutes(line),
-    queryFn: ({ signal }) => getLineRoutes(line!, signal),
-    enabled: Boolean(line),
-    staleTime: 24 * 60 * 60 * 1000,
-  });
-}
-
-export function useRouteDetailsQuery(routeId?: number) {
-  return useQuery({
-    queryKey: transportQueryKeys.bus.route(routeId),
-    queryFn: ({ signal }) => getRouteDetails(routeId!, signal),
-    enabled: typeof routeId === "number",
-    staleTime: 24 * 60 * 60 * 1000,
-  });
-}
-
-export function useStartRouteMonitorMutation() {
-  return useMutation({
-    mutationFn: (routeId: number) => startRouteMonitoring(routeId),
   });
 }
 
@@ -320,11 +293,7 @@ export function useActiveRoutesDetailsSWR(activeRouteIds: number[]) {
         );
         if (isStaleRun()) return;
 
-        const candidateEntry = {
-          data: freshData,
-          expiresAt: Date.now() + ROUTE_DETAILS_TTL_MS,
-        };
-        if (!isUsableRouteCache(candidateEntry)) {
+        if (!isUsableRouteDetails(freshData)) {
           throw new HttpError(
             "Invalid route details payload",
             502,
@@ -342,7 +311,8 @@ export function useActiveRoutesDetailsSWR(activeRouteIds: number[]) {
         setStaleRoutes((prev) => ({ ...prev, [routeId]: false }));
         setLoadingRoutes((prev) => ({ ...prev, [routeId]: false }));
 
-        await writeCacheEntry(cacheKey, freshData, ROUTE_DETAILS_TTL_MS);
+        const entry = { data: freshData, expiresAt: Date.now() + ROUTE_DETAILS_TTL_MS };
+        if (isUsableRouteCache(entry)) await writeCacheEntry(cacheKey, freshData, ROUTE_DETAILS_TTL_MS);
       } catch (err: unknown) {
         if (isStaleRun()) {
           if (fetchedRevisionRef.current.get(routeId) === targetRevision) {
