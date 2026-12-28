@@ -58,8 +58,7 @@ export function useMetroTrainsQuery(
 ) {
   return useQuery({
     queryKey: transportQueryKeys.metro.trains(stationCode, platform),
-    queryFn: ({ signal }) =>
-      getMetroTrainsByPlatform(stationCode!, platform!, signal),
+    queryFn: () => getMetroTrainsByPlatform(stationCode!, platform!),
     enabled: Boolean(stationCode && platform),
     staleTime: 5000,
     refetchInterval,

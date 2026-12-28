@@ -1,4 +1,4 @@
-import { getOrSetCache } from "./cache.ts";
+import { createCache, getOrSetCache } from "./cache.ts";
 import { fetchJson } from "./http.ts";
 import type {
   MetroScheduleEntry,
@@ -33,14 +33,21 @@ export async function getMetroSchedule(
   return fetchJson<MetroScheduleEntry[]>("/api/metro/schedule", { signal });
 }
 
+/** Less than the 15 s between two rounds of the server. */
+const TRAINS_TTL_MS = 12_000;
+const trainsCache = createCache({ store: null });
+
+/**
+ * Asked for again at each message of the socket, which repeats the same trains to everybody whenever somebody
+ * opens the app: one request for each round is enough.
+ */
 export async function getMetroTrainsByPlatform(
   stationCode: string,
-  platform: string,
-  signal?: AbortSignal
+  platform: string
 ): Promise<MetroTrainsResponse> {
-  return fetchJson<MetroTrainsResponse>(
-    `/api/metro/trens/${encodeURIComponent(stationCode)}/${encodeURIComponent(platform)}`,
-    { timeoutMs: 12000, signal }
+  const path = `/api/metro/trens/${encodeURIComponent(stationCode)}/${encodeURIComponent(platform)}`;
+  return trainsCache.getOrSetCache(path, TRAINS_TTL_MS, () =>
+    fetchJson<MetroTrainsResponse>(path, { timeoutMs: 12000 })
   );
 }
 

@@ -67,7 +67,7 @@ export function createCache(options: CacheOptions = {}) {
   const memoryCache = new Map<string, CacheEntry<unknown>>();
   const inFlight = new Map<string, Promise<unknown>>();
   const maxMemoryEntries = options.maxMemoryEntries ?? DEFAULT_MAX_MEMORY_ENTRIES;
-  const getNow = options.now ?? Date.now;
+  const getNow = options.now ?? (() => Date.now());
 
   const getStore = (): CacheStore | null => {
     if (options.store !== undefined) {

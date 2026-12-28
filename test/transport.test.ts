@@ -15,6 +15,7 @@ import {
   parseActiveTrains,
 } from "../lib/transport/metro-data.ts";
 import { parseBusRealtimeMessage } from "../lib/transport/realtime.ts";
+import { getMetroTrainsByPlatform } from "../lib/transport/metro.ts";
 import { localTime } from "../lib/transport/journeys.ts";
 import { getNearbyPlaces, walkingLabel } from "../lib/transport/nearby.ts";
 
@@ -169,6 +170,23 @@ test("mensagens SSE de ônibus validam grupos e coordenadas finitas", () => {
   assert.equal(parsed.trips["202"].length, 1);
   assert.equal(parsed.trips["202"][0].vehicleId, "A");
   assert.equal(parsed.trips["202"][0].tripId, "202");
+});
+
+test("a estação aberta não pede os trens de novo a cada mensagem do socket", async (t) => {
+  // The server repeats the trains to everybody each time somebody opens the app.
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    asked.push(new URL(url).pathname);
+    return Response.json({ trens: [] });
+  });
+  for (let second = 0; second < 60; second += 3) {
+    await getMetroTrainsByPlatform("CTL", "1");
+    t.mock.timers.tick(3000);
+  }
+  assert.equal(asked.length, 5);
+  await getMetroTrainsByPlatform("CTL", "2");
+  assert.deepEqual(asked.slice(-2), ["/api/metro/trens/CTL/1", "/api/metro/trens/CTL/2"]);
 });
 
 test("helpers de horário e proximidade rejeitam entradas inválidas", async () => {
