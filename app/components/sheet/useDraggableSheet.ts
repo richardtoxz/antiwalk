@@ -318,11 +318,14 @@ export function useDraggableSheet({
   }, [selectionKey, isDesktop, snapTo]);
 
   // The journey guide and the ride card open over the map. This runs after the effect above.
+  const lastCardRef = useRef<typeof floatingCard>(null);
   useEffect(() => {
-    if (!floatingCard || isDesktop) return;
+    if (floatingCard === lastCardRef.current) return;
+    lastCardRef.current = floatingCard;
+    if (!floatingCard || isDesktop || !isMobileDraggable) return;
     const frame = requestAnimationFrame(() => snapTo("peek"));
     return () => cancelAnimationFrame(frame);
-  }, [floatingCard, isDesktop, snapTo]);
+  }, [floatingCard, isDesktop, isMobileDraggable, snapTo]);
 
   useEffect(() => {
     if (currentSnap === "full" && isMobileDraggable) {

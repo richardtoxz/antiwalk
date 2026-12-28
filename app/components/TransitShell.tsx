@@ -185,12 +185,15 @@ export default function TransitShell() {
   const focusMapLocation = useCallback(
     (lat: number, lng: number) => {
       if (!mapInstance || !Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
-      const pad = visibleMapPadding(true, shellRef.current);
-      mapInstance.easeTo({
-        center: [lng, lat],
-        zoom: Math.max(mapInstance.getZoom(), 15.5),
-        offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2],
-        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
+      // On the next frame, when the panel that asked for it may already have given way to the guide.
+      requestAnimationFrame(() => {
+        const pad = visibleMapPadding(true, shellRef.current);
+        mapInstance.easeTo({
+          center: [lng, lat],
+          zoom: Math.max(mapInstance.getZoom(), 15.5),
+          offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2],
+          duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
+        });
       });
     },
     [mapInstance],

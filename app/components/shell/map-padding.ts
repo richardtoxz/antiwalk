@@ -38,7 +38,8 @@ export function visibleMapPadding(
                 : (sidebar?.right ?? 80)) + 32,
         }
       : {
-          top: (guide?.bottom ?? search?.bottom ?? 80) + 24,
+          // A hidden card still answers, with an empty box.
+          top: ([guide, search].find((box) => box?.height)?.bottom ?? 80) + 24,
           right: 40,
           bottom:
             !focusedSheet && (!sheet || sheet.height === 0)
