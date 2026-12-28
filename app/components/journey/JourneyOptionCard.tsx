@@ -16,6 +16,7 @@ import { nextBusNote, otherLinesNote } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { localTime, type JourneyOption } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
+import { contrastingTextColor } from "../LineChip";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 import {
   computeLegProportions,
@@ -208,8 +209,8 @@ export default function JourneyOptionCard({
                 </span>
               ) : leg.mode === "metro" ? (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-white shadow-2xs"
-                  style={{ backgroundColor: proportion?.color }}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold shadow-2xs"
+                  style={{ backgroundColor: proportion?.color, color: contrastingTextColor(proportion?.color ?? "") }}
                   title={
                     leg.source === "estimated"
                       ? "Grade estimada do Metrô-DF"
@@ -219,12 +220,10 @@ export default function JourneyOptionCard({
                   <TrainFront className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   <span>Metrô</span>
                   {stopsCount !== null && (
-                    <span className="opacity-90">
-                      · {stopsLabel(stopsCount, leg.mode)}
-                    </span>
+                    <span>· {stopsLabel(stopsCount, leg.mode)}</span>
                   )}
                   {leg.source === "estimated" && (
-                    <span className="opacity-90">· est.</span>
+                    <span>· est.</span>
                   )}
                 </span>
               ) : (

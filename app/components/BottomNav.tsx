@@ -41,7 +41,6 @@ export default function BottomNav({
             key={id}
             type="button"
             aria-current={selected ? "page" : undefined}
-            aria-label={showBadge ? `${label} (${favoritesCount})` : undefined}
             onClick={() => onChangeTab(id)}
             className={cn(
               "glass-interactive relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-[1.35rem] px-1.5 py-1.5 text-[11px] leading-tight md:min-h-16 md:w-full md:gap-1.5 md:rounded-2xl md:px-0 md:py-2.5",
@@ -66,7 +65,10 @@ export default function BottomNav({
                 </span>
               )}
             </span>
-            <span className="max-w-full truncate">{label}</span>
+            <span className="max-w-full truncate">
+              {label}
+              {showBadge && <span className="sr-only"> ({favoritesCount})</span>}
+            </span>
           </button>
         );
       })}
