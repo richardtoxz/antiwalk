@@ -68,6 +68,10 @@ export default function PlacePicker({
     setText("");
     setOpen(false);
     setHighlight(0);
+    // The virtual keyboard would stay over the rest of the form.
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      fieldRef.current?.querySelector("input")?.blur();
+    }
   };
 
   const geo = useGeolocation({
