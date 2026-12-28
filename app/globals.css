@@ -664,6 +664,13 @@
   left: var(--map-ctrl-left);
 }
 
+/* A lowered sheet leaves the map in use: keep the controls and the attribution above it. */
+@media (max-width: 767.98px) {
+  main:has([data-map-inset="sheet"][data-snap="peek"]) {
+    --map-ctrl-bottom: calc(max(18dvh, 104px) + max(0.75rem, var(--safe-bottom)) + 5.5rem);
+  }
+}
+
 @media (min-width: 768px) {
   .maplibregl-map .maplibregl-ctrl-bottom-left {
     transform: translate3d(var(--map-ctrl-left-shift), 0, 0);

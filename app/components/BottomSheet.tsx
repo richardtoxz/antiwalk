@@ -126,6 +126,7 @@ export default function BottomSheet(props: BottomSheetProps) {
   const {
     sheetRef,
     sliderRef,
+    currentSnap,
     snapHeight,
     isDragging,
     sheetStyle,
@@ -220,6 +221,7 @@ export default function BottomSheet(props: BottomSheetProps) {
     <aside
       ref={sheetRef}
       data-map-inset="sheet"
+      data-snap={isMobileDraggable ? currentSnap : undefined}
       role="region"
       aria-label={panelLabel}
       tabIndex={-1}
