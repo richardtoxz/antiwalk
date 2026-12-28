@@ -77,6 +77,8 @@ function OptionRow({
       </span>
       {trailing && (
         <span
+          // The row opens the stop, and its board plans a route too: that is the way for a keyboard.
+          aria-hidden={Boolean(onTrailing)}
           onClick={onTrailing && ((e) => {
             e.stopPropagation();
             onTrailing();
@@ -135,7 +137,7 @@ export default function SearchBar({
   const [query, setQuery] = useState("");
   const [placeTerm, setPlaceTerm] = useState("");
   const [isFocused, setIsFocused] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
+  const [activeId, setActiveId] = useState<string | null>(null);
 
   const recentSearches = useSyncExternalStore(
     recentsStore.subscribe,
@@ -198,7 +200,7 @@ export default function SearchBar({
     setQuery("");
     setPlaceTerm("");
     setIsFocused(false);
-    setActiveIndex(-1);
+    setActiveId(null);
     inputRef.current?.blur();
   }, []);
 
@@ -257,7 +259,7 @@ export default function SearchBar({
 
   const handleSearch = useCallback((searchQuery: string) => {
     setQuery(searchQuery);
-    setActiveIndex(-1);
+    setActiveId(null);
   }, []);
 
   // Attach global listeners only while expanded, using pointerdown for unified touch/mouse handling.
@@ -313,9 +315,9 @@ export default function SearchBar({
     return list;
   }, [showDropdown, trimmedQuery.length, recentSearches, foundLines.byNumber, lineResults, stationResults, placeTerm.length, placesPending, places]);
 
-  const boundedActiveIndex =
-    activeIndex >= 0 && activeIndex < navigableOptions.length ? activeIndex : -1;
-  const activeOption = boundedActiveIndex >= 0 ? navigableOptions[boundedActiveIndex] : null;
+  // By id, not position: places arrive later and go above the lines.
+  const activeIndex = navigableOptions.findIndex((option) => option.optionId === activeId);
+  const activeOption = navigableOptions[activeIndex] ?? null;
 
   useEffect(() => {
     if (!activeOption) return;
@@ -339,15 +341,13 @@ export default function SearchBar({
 
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIndex((prev) => (prev < 0 ? 0 : (prev + 1) % navigableOptions.length));
+      setActiveId(navigableOptions[(activeIndex + 1) % navigableOptions.length].optionId);
       return;
     }
 
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIndex((prev) =>
-        prev <= 0 ? navigableOptions.length - 1 : prev - 1,
-      );
+      setActiveId(navigableOptions.at(activeIndex <= 0 ? -1 : activeIndex - 1)!.optionId);
       return;
     }
 
@@ -360,12 +360,6 @@ export default function SearchBar({
       }
     }
   };
-
-  const optionIndexById = useMemo(() => {
-    const map = new Map<string, number>();
-    navigableOptions.forEach((opt, index) => map.set(opt.optionId, index));
-    return map;
-  }, [navigableOptions]);
 
   const noMatchesYet =
     !isLoading &&
@@ -393,16 +387,15 @@ export default function SearchBar({
       <div className="space-y-0.5">
         {lineResults.map((result, idx) => {
           const optionId = `search-opt-line-${idx}`;
-          const flatIndex = optionIndexById.get(optionId) ?? -1;
           return (
             <OptionRow
               key={result.id}
               id={optionId}
-              active={flatIndex === boundedActiveIndex}
+              active={optionId === activeId}
               icon={<Bus className="h-4 w-4" aria-hidden />}
               title={result.title}
               subtitle={result.subtitle}
-              onHover={() => setActiveIndex(flatIndex)}
+              onHover={() => setActiveId(optionId)}
               onSelect={() => handleResultClick(result)}
             />
           );
@@ -551,12 +544,11 @@ export default function SearchBar({
                   <div className="space-y-0.5">
                     {recentSearches.map((result, idx) => {
                       const optionId = `search-opt-recent-${idx}`;
-                      const flatIndex = optionIndexById.get(optionId) ?? -1;
                       return (
                         <OptionRow
                           key={result.id}
                           id={optionId}
-                          active={flatIndex === boundedActiveIndex}
+                          active={optionId === activeId}
                           icon={
                             result.type === "line" ? (
                               <Bus className="h-4 w-4" aria-hidden />
@@ -566,7 +558,7 @@ export default function SearchBar({
                           }
                           title={result.title}
                           subtitle={result.subtitle}
-                          onHover={() => setActiveIndex(flatIndex)}
+                          onHover={() => setActiveId(optionId)}
                           onSelect={() => handleResultClick(result)}
                         />
                       );
@@ -592,16 +584,15 @@ export default function SearchBar({
                     <div className="space-y-0.5">
                       {stationResults.map((result, idx) => {
                         const optionId = `search-opt-station-${idx}`;
-                        const flatIndex = optionIndexById.get(optionId) ?? -1;
                         return (
                           <OptionRow
                             key={result.id}
                             id={optionId}
-                            active={flatIndex === boundedActiveIndex}
+                            active={optionId === activeId}
                             icon={<TrainFront className="h-4 w-4" aria-hidden />}
                             title={result.title}
                             subtitle={result.subtitle}
-                            onHover={() => setActiveIndex(flatIndex)}
+                            onHover={() => setActiveId(optionId)}
                             onSelect={() => handleResultClick(result)}
                           />
                         );
@@ -629,12 +620,11 @@ export default function SearchBar({
                       <div className="space-y-0.5">
                         {places.map((place, idx) => {
                           const optionId = `search-opt-place-${idx}`;
-                          const flatIndex = optionIndexById.get(optionId) ?? -1;
                           return (
                             <OptionRow
                               key={place.id ?? `${place.lat}:${place.lng}:${idx}`}
                               id={optionId}
-                              active={flatIndex === boundedActiveIndex}
+                              active={optionId === activeId}
                               icon={
                                 place.kind === "metro" ? (
                                   <TrainFront className="h-4 w-4" aria-hidden />
@@ -645,8 +635,8 @@ export default function SearchBar({
                               title={place.name}
                               subtitle={place.kind === "bus" && place.stopId ? "Parada: ver próximos ônibus" : placeKindLabel(place)}
                               trailing="Traçar rota"
-                              onTrailing={() => handleGoTo(place)}
-                              onHover={() => setActiveIndex(flatIndex)}
+                              onTrailing={place.kind === "bus" && place.stopId && onOpenStop ? () => handleGoTo(place) : undefined}
+                              onHover={() => setActiveId(optionId)}
                               onSelect={() => handlePlace(place)}
                             />
                           );
