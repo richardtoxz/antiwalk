@@ -29,6 +29,7 @@ import {
   useMetroTrainsQuery,
 } from "@/lib/transport/hooks";
 import { saveActiveJourney } from "@/lib/navigation/journey-guide";
+import { journeyVehicles, tripOfLeg, type JourneyStage } from "@/lib/navigation/journey-map";
 import type { LinkTarget } from "@/lib/navigation/share-link";
 import { CURRENT_LOCATION, type JourneyOption } from "@/lib/transport/journeys";
 import { METRO_STATIONS_MAP } from "@/lib/transport/metro-catalog";
@@ -42,6 +43,7 @@ import SearchBar from "./SearchBar";
 import { useTheme } from "./ThemeProvider";
 import ShellOverlays from "./shell/ShellOverlays";
 import { visibleMapPadding } from "./shell/map-padding";
+import { useMapControls } from "./shell/useMapControls";
 import { useBusLineData } from "./shell/useBusLineData";
 import { useMapLayers } from "./shell/useMapLayers";
 import { useMetroRealtime } from "./shell/useMetroRealtime";
@@ -52,8 +54,10 @@ import {
   type MobilityLayerKey,
   type MobilityLayersState,
 } from "./shell/useMobilityMapLayers";
+import RouteOnMap from "./shell/RouteOnMap";
+import { useIsDesktop, type SnapPoint } from "./sheet/useDraggableSheet";
 import { useTransit3DLayer } from "./shell/useTransit3DLayer";
-import { resolveEffectivePlatform, useTransitSelection } from "./shell/useTransitSelection";
+import { resolveEffectivePlatform, selectionOnMap, useTransitSelection } from "./shell/useTransitSelection";
 import { useUrlSync } from "./shell/useUrlSync";
 import { useVehicleAnimation } from "./shell/useVehicleAnimation";
 
@@ -71,6 +75,9 @@ const mapModule =
   typeof window === "undefined"
     ? Promise.resolve({ default: MapMissing })
     : import("./Map").catch(() => ({ default: MapMissing }));
+const NO_LINES: GeoJSON.FeatureCollection<GeoJSON.LineString> = { type: "FeatureCollection", features: [] };
+const NO_STOPS: GeoJSON.FeatureCollection<GeoJSON.Point> = { type: "FeatureCollection", features: [] };
+
 const MapView = dynamic(() => mapModule, { ssr: false });
 
 function resolveTodayMetroStatus(schedule: MetroScheduleEntry[] | undefined): MetroScheduleEntry | undefined {
@@ -104,12 +111,30 @@ export default function TransitShell() {
 
   const selection = useTransitSelection();
   const { state } = selection;
+  const phone = !useIsDesktop();
+  const shown = useMemo(() => selectionOnMap(state), [state]);
+  const shownJourney = shown.journey;
 
   const [mapInstance, setMapInstance] = useState<maplibregl.Map | null>(null);
   const [rideCandidate, setRideCandidate] = useState<RideCandidate | null>(null);
   const [mobilityLayers, setMobilityLayers] = useState<MobilityLayersState>(DEFAULT_MOBILITY_LAYERS);
   const [bikeFilter, setBikeFilter] = useState<BikeStationFilter>("all");
   const ownRide = useSyncExternalStore(subscribeOwnRide, readOwnRide, readOwnRideOnServer);
+  const [cardSnap, setCardSnap] = useState<SnapPoint>("half");
+  const [guideStage, setGuideStage] = useState<JourneyStage | null>(null);
+  const panelOverMap = state.activeTab !== "explore" || state.nearbyOpen;
+  /** The journey has the map to itself: nothing else was opened over it. */
+  const following =
+    Boolean(state.journey) &&
+    !state.plannerOpen &&
+    !state.guideAside &&
+    !panelOverMap &&
+    !state.picking &&
+    !rideCandidate &&
+    !ownRide;
+  /** On phones, following a journey leaves only its card over the map. */
+  const guideAlone = phone && following;
+  const stage = following && guideStage && state.journey?.legs.includes(guideStage.leg) ? guideStage : null;
   const favorites = useSyncExternalStore(subscribeFavorites, readFavorites, readFavoritesOnServer);
   const favoriteStops = useSyncExternalStore(
     subscribeFavoriteStops,
@@ -129,11 +154,11 @@ export default function TransitShell() {
   const linesQuery = useBusLinesQuery();
 
   const bus = useBusLineData({
-    selectedLines: state.selectedLines,
-    focusedLine: state.focusedLine,
-    lineDirections: state.lineDirections,
-    boardings: state.boardings,
-    routeOverrides: state.routeOverrides,
+    selectedLines: shown.selectedLines,
+    focusedLine: shown.focusedLine,
+    lineDirections: shown.lineDirections,
+    boardings: shown.boardings,
+    routeOverrides: shown.routeOverrides,
   });
 
   const selectedStation = state.selectedStationCode ? stationsQuery.data?.[state.selectedStationCode] : undefined;
@@ -157,6 +182,7 @@ export default function TransitShell() {
   useUrlSync({
     state,
     focusedDirection: state.focusedLine ? (bus.effectiveLineDirections[state.focusedLine] ?? 0) : 0,
+    phone,
     onHydrate: selection.hydrateFromUrl,
     onRestoreView: selection.restoreView,
     onOpenLink: openLink,
@@ -176,11 +202,41 @@ export default function TransitShell() {
   const metroError = state.selectedStationCode && metroTrainsQuery.error ? getErrorMessage(metroTrainsQuery.error) : null;
   const metroStatus = useMemo(() => resolveTodayMetroStatus(scheduleQuery.data), [scheduleQuery.data]);
 
+  // Of a route only what the passenger does is drawn: their stretch of each line and their buses. Beside the
+  // panel of a line, on wide screens, the rest of it stays faint.
+  const routeOnly = Boolean(shownJourney) && (state.plannerOpen || guideAlone);
+  const { activeBusRoutesData, effectiveLineDirections, directionMatchedVehicles, routeLineFeatures, routeStopsFeatures } = bus;
+  const mapLines = useMemo(() => {
+    if (routeOnly) return NO_LINES;
+    if (!following) return routeLineFeatures;
+    return {
+      ...routeLineFeatures,
+      features: routeLineFeatures.features.map((line) => ({ ...line, properties: { ...line.properties, isFaint: true } })),
+    };
+  }, [routeOnly, following, routeLineFeatures]);
+  const mapStops = routeOnly ? NO_STOPS : routeStopsFeatures;
+  const takenVehicles = useMemo(
+    () =>
+      shownJourney
+        ? journeyVehicles(shownJourney, stage, directionMatchedVehicles, (leg) => {
+            const line = leg.line?.trim() ?? "";
+            const trip = tripOfLeg(activeBusRoutesData[line], leg, effectiveLineDirections[line]);
+            return trip ? { stops: trip.stops, line: trip.coordinates.map(([lat, lng]) => [lng, lat] as LngLat) } : null;
+          })
+        : [],
+    [shownJourney, stage, directionMatchedVehicles, activeBusRoutesData, effectiveLineDirections],
+  );
+  const mapVehicles = routeOnly ? takenVehicles : directionMatchedVehicles;
+  const stageBus = useMemo<LngLat | null>(() => {
+    const own = stage?.vehicleId && takenVehicles.find(({ vehicleId }) => String(vehicleId) === stage.vehicleId);
+    return own ? [own.lng, own.lat] : null;
+  }, [stage, takenVehicles]);
+
   const transit3D = useTransit3DLayer({
     mapInstance,
-    lineOpen: state.selectedLines.length > 0,
-    routeLineFeatures: bus.routeLineFeatures,
-    routeStopsFeatures: bus.routeStopsFeatures,
+    lineOpen: shown.selectedLines.length > 0,
+    routeLineFeatures: mapLines,
+    routeStopsFeatures: mapStops,
     lastVehicleFrameRef,
     toVehicles3DRef: bus.toVehicles3DRef,
   });
@@ -209,6 +265,8 @@ export default function TransitShell() {
     bus.activeBusRoutesData,
     bus.effectiveLineDirections,
   ]);
+
+  useMapControls(mapInstance, shellRef);
 
   const focusMapLocation = useCallback(
     (lat: number, lng: number) => {
@@ -262,18 +320,18 @@ export default function TransitShell() {
     shellRef,
     resolvedTheme,
     visible,
-    routeLineFeatures: bus.routeLineFeatures,
-    routeStopsFeatures: bus.routeStopsFeatures,
+    routeLineFeatures: mapLines,
+    routeStopsFeatures: mapStops,
     metroEntrances,
     lastVehicleFrameRef,
     allMetroTrains,
-    focusedLine: state.focusedLine,
+    focusedLine: shown.focusedLine,
     effectiveLineDirections: bus.effectiveLineDirections,
     activeBusRoutesData: bus.activeBusRoutesData,
-    selectedStopId: state.selectedStopId,
-    journey: state.journey,
+    selectedStopId: shown.selectedStopId,
+    journey: shown.journey,
     picking: state.picking,
-    directionMatchedVehicles: bus.directionMatchedVehicles,
+    directionMatchedVehicles: mapVehicles,
     ownRide,
     ensure3DLayerOnTop: transit3D.ensureLayerOnTop,
     onSelectStationCode: selection.selectStationCode,
@@ -308,7 +366,7 @@ export default function TransitShell() {
 
   useVehicleAnimation({
     mapInstance,
-    directionMatchedVehicles: bus.directionMatchedVehicles,
+    directionMatchedVehicles: mapVehicles,
     activeBusRoutesData: bus.activeBusRoutesData,
     routeLineFeatures: bus.routeLineFeatures,
     visible,
@@ -330,7 +388,7 @@ export default function TransitShell() {
   );
 
   const openOtherRoutes = () => {
-    if (!state.journey || state.destination) return selection.setPlannerOpen(true);
+    if (!state.journey || state.destination) return selection.setPlannerOpen(true, "results");
     // The journey came back after a reload, without the search that found it.
     const { from } = state.journey.legs[0];
     if (from.name !== CURRENT_LOCATION) selection.setOrigin(from);
@@ -346,15 +404,6 @@ export default function TransitShell() {
     },
     [openRideCandidate, handleSelectJourney, state.journey],
   );
-
-  // After the effect that centers a station: a journey by metro must show whole.
-  useEffect(() => {
-    const journey = state.journey;
-    if (!journey) return;
-    // Once the bottom sheet has finished moving out of the way.
-    const timer = setTimeout(() => fitJourneyBounds(journey), 350);
-    return () => clearTimeout(timer);
-  }, [state.journey, fitJourneyBounds]);
 
   useEffect(() => {
     if (state.hydratedFromUrl) saveActiveJourney(state.journey);
@@ -392,13 +441,15 @@ export default function TransitShell() {
     Boolean(state.selectedStationCode) ||
     Boolean(state.selectedStopBoard);
   const isNearbyActive = state.activeTab === "explore" && state.nearbyOpen;
-  const isOpenExplore = state.activeTab === "explore" && !hasSelection && !state.nearbyOpen;
+  const isOpenExplore = state.activeTab === "explore" && !hasSelection && !state.nearbyOpen && !guideAlone;
+  const underRoute = state.plannerOpen || guideAlone;
   const desktopDrawerOpen =
     state.plannerOpen || state.activeTab !== "explore" || state.nearbyOpen || hasSelection;
 
   return (
     <main
       ref={shellRef}
+      data-route-card={phone && underRoute ? "" : undefined}
       data-drawer-open={desktopDrawerOpen ? "true" : undefined}
       className="relative h-dvh w-full overflow-hidden bg-background"
     >
@@ -413,7 +464,20 @@ export default function TransitShell() {
         <MapView onMapReady={setMapInstance} onMapDestroy={() => setMapInstance(null)} />
       </div>
 
-      <div className={state.plannerOpen ? "pointer-events-none invisible" : undefined} aria-hidden={state.plannerOpen}>
+      {mapInstance && shownJourney && !(phone && state.plannerOpen && state.plannerView === "form") && (
+        <RouteOnMap
+          map={mapInstance}
+          journey={shownJourney}
+          stage={stage}
+          bus={stageBus}
+          asked={state.origin?.name === CURRENT_LOCATION}
+          active={state.plannerOpen || following}
+          cardSnap={phone ? cardSnap : "half"}
+          fit={fitJourneyBounds}
+        />
+      )}
+
+      <div className={underRoute ? "pointer-events-none invisible" : undefined} aria-hidden={underRoute}>
         <SearchBar
           lines={linesQuery.data?.lines ?? []}
           stations={stationsQuery.data}
@@ -421,13 +485,13 @@ export default function TransitShell() {
           onSelectResult={selection.selectResult}
           onGoTo={selection.openPlannerTo}
           onOpenStop={openStopBoard}
-          onOpenPlanner={() => selection.setPlannerOpen(true)}
+          onOpenPlanner={() => selection.setPlannerOpen(true, "form")}
         />
       </div>
 
       <ShellOverlays
         isOpenExplore={isOpenExplore}
-        panelOverMap={state.activeTab !== "explore" || state.nearbyOpen}
+        panelOverMap={panelOverMap}
         isNearbyActive={isNearbyActive}
         onToggleNearby={() => {
           if (isNearbyActive) {
@@ -449,25 +513,36 @@ export default function TransitShell() {
         ownRide={ownRide}
         onCloseRideCandidate={closeRideCandidate}
         journey={state.journey}
+        phone={phone}
+        guideAside={state.guideAside}
+        onGuideAside={selection.setGuideAside}
+        onRouteCardSnap={setCardSnap}
+        onJourneyStage={setGuideStage}
         onOtherRoutes={openOtherRoutes}
         onAlightAlert={alertAlighting}
         onClearJourney={selection.clearJourney}
         plannerMounted={state.plannerMounted}
         plannerOpen={state.plannerOpen}
+        plannerView={state.plannerView}
+        onPlannerView={(view) => selection.setPlannerOpen(true, view)}
+        onPlan={selection.plan}
+        onPreviewJourney={selection.previewJourney}
         origin={state.origin}
         destination={state.destination}
         autoPlanKey={state.autoPlanKey}
+        searched={state.searched}
         onOrigin={selection.setOrigin}
         onDestination={selection.setDestination}
         onClosePlanner={selection.closePlanner}
         onSelectJourney={handleSelectJourney}
         onPickJourneyField={selection.startPicking}
+        onOpenStop={openStopBoard}
       />
 
       <div
         id="bottom-sheet"
-        className={state.plannerOpen ? "pointer-events-none invisible" : undefined}
-        aria-hidden={state.plannerOpen}
+        className={underRoute ? "pointer-events-none invisible" : undefined}
+        aria-hidden={underRoute}
       >
         <BottomSheet
           selectedStation={selectedStation}
@@ -527,7 +602,7 @@ export default function TransitShell() {
         />
       </div>
 
-      <div className={state.plannerOpen || state.picking ? "max-md:pointer-events-none max-md:invisible" : undefined}>
+      <div className={underRoute || state.picking ? "max-md:pointer-events-none max-md:invisible" : undefined}>
         <BottomNav
           activeTab={state.activeTab}
           onChangeTab={selection.selectNavTab}

@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bus, Loader2, LocateFixed, MapPin, TrainFront } from "lucide-react";
+import { Bus, Loader2, LocateFixed, MapPin, TrainFront, X } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
+import { HERE_REQUEST, placeHere } from "@/lib/navigation/here";
 import {
   CURRENT_LOCATION,
   getPlaces,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/transport/journeys";
 import { usePageVisible } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import PlaceHint from "../PlaceHint";
 
 function PlaceKindIcon({ kind }: { kind?: Place["kind"] }) {
   if (kind === "metro") {
@@ -76,13 +78,8 @@ export default function PlacePicker({
   };
 
   const geo = useGeolocation({
-    onSuccess: (coords) => {
-      choose({
-        name: CURRENT_LOCATION,
-        lat: coords.lat,
-        lng: coords.lng,
-      });
-    },
+    maximumAge: HERE_REQUEST.maximumAge,
+    onSuccess: (coords) => choose(placeHere(coords)),
   });
 
   useEffect(() => {
@@ -128,6 +125,13 @@ export default function PlacePicker({
   const activeIndex = hasOptions ? Math.min(highlight, places.length - 1) : -1;
   const isCurrentLocation = value?.name === CURRENT_LOCATION;
 
+  // With the keyboard open, little is left below the field: it goes up so that the suggestions fit.
+  useEffect(() => {
+    if (dropdownOpen && window.matchMedia("(pointer: coarse) and (max-width: 767px)").matches) {
+      fieldRef.current?.scrollIntoView({ block: "start" });
+    }
+  }, [dropdownOpen]);
+
   const handleFieldBlur = (event: React.FocusEvent<HTMLDivElement>) => {
     const nextFocus = event.relatedTarget as Node | null;
     if (!nextFocus || !fieldRef.current?.contains(nextFocus)) {
@@ -139,7 +143,7 @@ export default function PlacePicker({
     <div
       ref={fieldRef}
       onBlur={handleFieldBlur}
-      className={cn("relative", dropdownOpen ? "z-30" : "z-0")}
+      className={cn("relative scroll-mt-3", dropdownOpen ? "z-30" : "z-0")}
     >
       <label
         htmlFor={id}
@@ -148,6 +152,7 @@ export default function PlacePicker({
         {label}
       </label>
       <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-[1_1_9rem]">
         <input
           id={id}
           autoComplete="off"
@@ -166,8 +171,8 @@ export default function PlacePicker({
             activeIndex >= 0 ? `${id}-${activeIndex}` : undefined
           }
           onFocus={() => setOpen(true)}
-          // "Minha localização" is not text to edit: typing over it starts another search.
-          onClick={(e) => isCurrentLocation && e.currentTarget.select()}
+          // A chosen place is not text to edit: typing over it starts another search.
+          onClick={(e) => value && e.currentTarget.select()}
           onChange={(e) => {
             geo.cancel();
             geo.clearError();
@@ -208,8 +213,25 @@ export default function PlacePicker({
               choose(places[activeIndex]);
             }
           }}
-          className="min-h-11 min-w-0 flex-[1_1_9rem] rounded-xl border border-foreground/20 bg-background/55 px-2.5 text-base font-medium text-foreground placeholder:font-normal placeholder:text-foreground/65 focus:border-foreground/65 focus:bg-background/85 focus:ring-2 focus:ring-foreground/15 focus:outline-none sm:px-3"
+          className="min-h-11 w-full rounded-xl border border-foreground/20 bg-background/55 pl-2.5 pr-10 text-base font-medium text-foreground placeholder:font-normal placeholder:text-foreground/65 focus:border-foreground/65 focus:bg-background/85 focus:ring-2 focus:ring-foreground/15 focus:outline-none sm:pl-3"
         />
+          {inputText && (
+            <button
+              type="button"
+              onClick={() => {
+                geo.cancel();
+                geo.clearError();
+                setText("");
+                onChange(null);
+                fieldRef.current?.querySelector("input")?.focus();
+              }}
+              aria-label={`Limpar: ${label}`}
+              className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-xl text-foreground/75 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => {
@@ -228,7 +250,7 @@ export default function PlacePicker({
       </div>
 
       {showCurrentLocation && (
-        <div className="mt-2">
+        <div className={cn("mt-2", isCurrentLocation && "max-md:hidden")}>
           <button
             type="button"
             onClick={() => geo.locate()}
@@ -295,7 +317,7 @@ export default function PlacePicker({
                         {place.name}
                       </span>
                       <span className="mt-0.5 block text-xs text-foreground/75">
-                        {placeKindLabel(place)}
+                        <PlaceHint label={placeKindLabel(place)} />
                       </span>
                     </span>
                   </li>

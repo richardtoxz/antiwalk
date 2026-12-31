@@ -21,8 +21,9 @@ import {
 } from "@/lib/map/features";
 import { MapPopup } from "@/lib/map/popup";
 import { pathThrough, type LngLat } from "@/lib/map/vehicle-motion";
+import { isNearPath } from "@/lib/navigation/journey-map";
 import { saveSavedPlace } from "@/lib/navigation/saved-places";
-import type { JourneyLeg, JourneyOption, Place } from "@/lib/transport/journeys";
+import { CURRENT_LOCATION, type JourneyLeg, type JourneyOption, type Place } from "@/lib/transport/journeys";
 import {
   getMetroLinesGeoJSON,
   getMetroStationsGeoJSON,
@@ -41,11 +42,12 @@ import type { DirectionalBusVehicle } from "./useVehicleAnimation";
 const STOPS_EDGE_LAYER_ID = "bus-stops-edge-layer";
 /** Zoom from which every stop of the open line is drawn. */
 const STOPS_MIN_ZOOM = 14;
-// Below the search bar, which floats over the top of the map.
-
 const JOURNEY_SOURCE_ID = "journey-source";
 const JOURNEY_LAYER_ID = "journey-layer";
 const JOURNEY_BIKE_LAYER_ID = "journey-bike-layer";
+const JOURNEY_PLACES_SOURCE_ID = "journey-places-source";
+const JOURNEY_PLACES_LAYER_ID = "journey-places-layer";
+const JOURNEY_PLACES_TEXT_LAYER_ID = "journey-places-text-layer";
 const METRO_ENTRANCES_SOURCE_ID = "metro-entrances-source";
 const METRO_ENTRANCES_LAYER_ID = "metro-entrances-layer";
 
@@ -107,6 +109,69 @@ function legPath(leg: JourneyLeg, routes: Record<string, BusRouteDetailsResponse
     : undefined;
   const line = direction?.tripDetails?.coordinates.map(([lat, lng]) => latLngToLngLat(lat, lng)) ?? [];
   return line.length >= 2 && leg.path.length >= 2 ? pathThrough(line, leg.path) : leg.path;
+}
+
+/** Where the journey starts and ends, and where the passenger gets on and off. */
+function journeyPlaces({ legs }: JourneyOption): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  const place = (kind: string, label: string, { lng, lat }: Place): GeoJSON.Feature<GeoJSON.Point> => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [lng, lat] },
+    properties: { kind, label },
+  });
+  const rides = legs.filter(({ mode }) => mode === "bus" || mode === "metro");
+  return {
+    type: "FeatureCollection",
+    features: [
+      ...rides.flatMap((leg) => [place("stop", "Desça", leg.to), place("stop", "Embarque", leg.from)]),
+      // Whoever leaves from where they are already has their own dot there.
+      ...(legs[0].from.name === CURRENT_LOCATION ? [] : [place("start", "Saída", legs[0].from)]),
+      place("end", "Destino", legs[legs.length - 1].to),
+    ],
+  };
+}
+
+function syncJourneyPlaces(map: maplibregl.Map, journey: JourneyOption | null, isDark: boolean) {
+  if (!journey?.legs.length) {
+    for (const id of [JOURNEY_PLACES_TEXT_LAYER_ID, JOURNEY_PLACES_LAYER_ID]) if (map.getLayer(id)) map.removeLayer(id);
+    if (map.getSource(JOURNEY_PLACES_SOURCE_ID)) map.removeSource(JOURNEY_PLACES_SOURCE_ID);
+    return;
+  }
+  upsertGeoJsonSource(map, JOURNEY_PLACES_SOURCE_ID, journeyPlaces(journey));
+  if (!map.getLayer(JOURNEY_PLACES_LAYER_ID)) {
+    map.addLayer({
+      id: JOURNEY_PLACES_LAYER_ID,
+      type: "circle",
+      source: JOURNEY_PLACES_SOURCE_ID,
+      paint: {
+        "circle-radius": ["match", ["get", "kind"], "end", 9, "start", 6, 5],
+        "circle-color": ["match", ["get", "kind"], "end", "#dc2626", "#ffffff"],
+        "circle-stroke-width": 3,
+        "circle-stroke-color": ["match", ["get", "kind"], "end", "#ffffff", "start", "#8C8273", "#B87900"],
+      },
+    });
+  }
+  if (!map.getLayer(JOURNEY_PLACES_TEXT_LAYER_ID)) {
+    map.addLayer({
+      id: JOURNEY_PLACES_TEXT_LAYER_ID,
+      type: "symbol",
+      source: JOURNEY_PLACES_SOURCE_ID,
+      layout: {
+        // From afar the stops are too close together to name.
+        "text-field": ["step", ["zoom"], ["match", ["get", "kind"], "stop", "", ["get", "label"]], 13, ["get", "label"]],
+        "text-font": ["Noto Sans Medium"],
+        "text-size": ["match", ["get", "kind"], "end", 14, 12],
+        "text-variable-anchor": ["top", "bottom", "left", "right"],
+        "text-radial-offset": 1.1,
+        "text-justify": "auto",
+        "symbol-sort-key": ["match", ["get", "kind"], "end", 0, "start", 1, 2],
+      },
+      paint: {
+        "text-color": isDark ? "#EFE9DC" : "#141414",
+        "text-halo-color": isDark ? "#000000" : "#ffffff",
+        "text-halo-width": 2,
+      },
+    });
+  }
 }
 
 function syncJourneyOverlayLayers(
@@ -309,7 +374,8 @@ export function useMapLayers({
       const pad = visibleMapPadding(false, shellRef.current);
       const right = window.innerWidth - pad.right;
       const bottom = window.innerHeight - pad.bottom;
-      const x = box.right > right ? box.right - right : Math.min(0, box.left - pad.left);
+      // On narrow screens it goes under the buttons rather than out of the other side.
+      const x = box.right > right ? Math.min(box.right - right, Math.max(0, box.left - 8)) : Math.min(0, box.left - pad.left);
       const y = box.bottom > bottom ? box.bottom - bottom : Math.min(0, box.top - pad.top);
       if (x || y) map.panBy([x, y], { duration: 300 });
     },
@@ -470,7 +536,7 @@ export function useMapLayers({
             paint: {
               "line-color": ["get", "color"],
               "line-width": 4,
-              "line-opacity": ["case", ["get", "isStale"], 0.4, 0.85],
+              "line-opacity": ["case", ["boolean", ["get", "isFaint"], false], 0.2, ["get", "isStale"], 0.4, 0.85],
             },
           });
         }
@@ -603,6 +669,7 @@ export function useMapLayers({
 
         // 6. Active journey path overlay
         syncJourneyOverlayLayers(map, journeyRef.current, routesRef.current);
+        syncJourneyPlaces(map, journeyRef.current, isDark);
 
         // 7. 3D custom layer always stays on top + flat icons hidden in 3D mode
         ensure3DOnTopRef.current(map);
@@ -682,7 +749,9 @@ export function useMapLayers({
     const syncJourney = () => {
       if (!mapInstance.getStyle()) return;
       safelyRunMapOperation("sync-journey-layer", () => {
-        if (syncJourneyOverlayLayers(mapInstance, journey, activeBusRoutesData)) {
+        const added = syncJourneyOverlayLayers(mapInstance, journey, activeBusRoutesData);
+        syncJourneyPlaces(mapInstance, journey, themeRef.current === "dark");
+        if (added) {
           ensure3DOnTopRef.current(mapInstance);
         }
       });
@@ -742,18 +811,22 @@ export function useMapLayers({
     });
   }, [mapInstance, focusedLine, focusedDirectionId, focusedRouteData, journey, shellRef]);
 
+  /** Frames the whole journey, with the passenger when they are near it, or only what they do now. */
   const fitJourneyBounds = useCallback(
-    (option: JourneyOption) => {
+    (option: JourneyOption, own: LngLat | null, now: LngLat[] | null) => {
       const firstBus = option.legs.find((l) => l.mode === "bus" && l.line);
       if (firstBus?.line) {
         // Mark the focused bus line as already framed so closing the journey never jumps the map.
         lastFittedRouteKeyRef.current = `${firstBus.line.trim()}:${firstBus.directionId ?? 0}`;
       }
-      const points = option.legs.flatMap((l) => l.path);
+      const path = option.legs.flatMap((leg) => legPath(leg, routesRef.current));
+      const points = now ?? (own && isNearPath(own, path) ? [...path, own] : path);
       if (points.length === 0 || !mapInstance) return;
       mapInstance.fitBounds(boundsOf(points), {
         padding: visibleMapPadding(false, shellRef.current),
-        maxZoom: 15,
+        maxZoom: now ? 16.5 : 15,
+        // Tilted, what is near the edges of the bounds falls outside the padding.
+        pitch: 0,
         duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
       });
     },

@@ -141,6 +141,8 @@ export interface JourneyResponse {
   options: JourneyOption[];
   /** What to change in a search with no options: walk more, or leave with the next journey. */
   hint?: { departureAt?: string } | null;
+  /** Why there are no options, when the server knows. */
+  emptyReason?: "no_origin_stop" | "no_destination_stop" | "no_trip" | "schedule_unavailable" | (string & {});
   coverage: NetworkCoverage;
   notices: string[];
   metroAvailable: boolean;

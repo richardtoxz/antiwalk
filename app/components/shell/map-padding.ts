@@ -5,6 +5,16 @@ export interface MapPadding {
   left: number;
 }
 
+/** Where one of the pieces over the map is. One card gives way to another but stays in the page: only what is on the screen counts. */
+export function insetBox(root: ParentNode, name: string): DOMRect | undefined {
+  return [...root.querySelectorAll<HTMLElement>(`[data-map-inset="${name}"]`)]
+    .filter((element) => getComputedStyle(element).visibility !== "hidden")
+    .map((element) => element.getBoundingClientRect())
+    .find(({ height }) => height > 0);
+}
+
+export const topBarBottom = (root: ParentNode) => (insetBox(root, "guide") ?? insetBox(root, "search"))?.bottom ?? 80;
+
 /**
  * Padding that keeps fitted content inside the visible map: beside the left column on wide
  * screens, between the search bar (or the journey guide) and the bottom sheet (or BottomNav dock) on phones.
@@ -17,10 +27,10 @@ export function visibleMapPadding(
   const root: ParentNode = container ?? document;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const sheet = root.querySelector<HTMLElement>('[data-map-inset="sheet"]')?.getBoundingClientRect();
-  const sidebar = root.querySelector<HTMLElement>('[data-map-inset="nav"]')?.getBoundingClientRect();
-  const search = root.querySelector<HTMLElement>('[data-map-inset="search"]')?.getBoundingClientRect();
-  const guide = root.querySelector<HTMLElement>('[data-map-inset="guide"]')?.getBoundingClientRect();
+  const sheet = insetBox(root, "sheet");
+  const sidebar = insetBox(root, "nav");
+  // A phone on its side has no height to spare for the names under the places.
+  const routeCard = vh >= 480 && container?.hasAttribute("data-route-card");
 
   const padding: MapPadding =
     vw >= 768
@@ -38,22 +48,29 @@ export function visibleMapPadding(
                 : (sidebar?.right ?? 80)) + 32,
         }
       : {
-          // A hidden card still answers, with an empty box.
-          top: ([guide, search].find((box) => box?.height)?.bottom ?? 80) + 24,
-          right: 40,
+          top: topBarBottom(root) + 24,
+          // Beside the column of map buttons, with room for half a marker and its name.
+          right: 96,
           bottom:
-            !focusedSheet && (!sheet || sheet.height === 0)
+            !focusedSheet && !sheet
               ? 100
-              : Math.max(sheet ? vh - sheet.top : 0, focusedSheet ? vh * 0.5 : vh * 0.15) + 24,
-          left: 40,
+              : Math.max(sheet ? vh - sheet.top : 0, focusedSheet ? vh * 0.5 : vh * 0.15) + (routeCard ? 40 : 24),
+          // Beside the credit of the map, once it is only its icon.
+          left: 64,
         };
 
   // Always leave a usable area; MapLibre refuses to fit into a negative box.
   if (vw - padding.left - padding.right < 160) {
     padding.left = Math.max(24, vw - padding.right - 160);
   }
-  if (vh - padding.top - padding.bottom < 160) {
-    padding.bottom = Math.max(24, vh - padding.top - 160);
+  if (vh - padding.top - padding.bottom < 96) {
+    padding.bottom = Math.max(24, vh - padding.top - 96);
   }
   return padding;
+}
+
+/** For what the buttons of the map do on phones, where a card covers the middle of it. Null without a card. */
+export function paddingAroundCard(container: HTMLElement): MapPadding | null {
+  const shell = container.closest<HTMLElement>("[data-map-room]");
+  return shell && visibleMapPadding(false, shell);
 }

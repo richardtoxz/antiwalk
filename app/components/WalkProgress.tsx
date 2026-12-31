@@ -43,33 +43,48 @@ export default function WalkProgress({
   meters,
   total,
   remaining,
+  slim = false,
   className,
 }: {
   meters: number;
   total: number;
   /** The distance is what is left from where the passenger is, not only the length of the walk. */
   remaining: boolean;
+  /** In a single row, for the card over the map. */
+  slim?: boolean;
   className?: string;
 }) {
   const arrived = remaining && meters <= WALK_ARRIVED_METERS;
   const done = total > 0 ? Math.min(1, Math.max(0, 1 - meters / total)) : 0;
   const distance = meters < 1000 ? `${Math.round(meters)} ${Math.round(meters) === 1 ? "metro" : "metros"}` : formatDistanceMeters(meters);
+  const path = (
+    <div className="flex min-w-0 flex-1 items-end gap-1.5" aria-hidden>
+      <div className={cn("relative min-w-0 flex-1 border-b-2 border-dashed border-foreground/35", slim ? "h-9" : "h-10")}>
+        <div
+          className="absolute bottom-0 transition-[left] duration-700 motion-reduce:transition-none"
+          style={{ left: `calc((100% - 2.15rem) * ${done})` }}
+        >
+          <Walker />
+        </div>
+      </div>
+      <MapPin className="h-6 w-6 shrink-0" />
+    </div>
+  );
+  const text = arrived ? "Você chegou!" : remaining ? `${distance} faltando` : `${distance} a pé`;
+  if (slim) {
+    return (
+      <div data-walk-progress className={cn("flex items-center gap-3", className)}>
+        {path}
+        <p className="shrink-0 text-sm font-bold tabular-nums">{text}</p>
+      </div>
+    );
+  }
   return (
     <div data-walk-progress className={cn("rounded-2xl bg-foreground/[0.06] px-3 pb-2.5 pt-2", className)}>
       <p className="text-center text-sm font-bold tabular-nums">
-        {arrived ? "Você chegou!" : remaining ? `${distance} faltando` : `${distance} a pé`}
+        {text}
       </p>
-      <div className="flex items-end gap-1.5" aria-hidden>
-        <div className="relative h-10 min-w-0 flex-1 border-b-2 border-dashed border-foreground/35">
-          <div
-            className="absolute bottom-0 transition-[left] duration-700 motion-reduce:transition-none"
-            style={{ left: `calc((100% - 2.15rem) * ${done})` }}
-          >
-            <Walker />
-          </div>
-        </div>
-        <MapPin className="h-6 w-6 shrink-0" />
-      </div>
+      {path}
     </div>
   );
 }

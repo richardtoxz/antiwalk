@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Accessibility, AlertCircle, AlertTriangle, Check, Clock, MapPin, RefreshCw, Route, Share2, Star, X } from "lucide-react";
+import { Accessibility, AlertCircle, AlertTriangle, Check, MapPin, RefreshCw, Route, Share2, Star, X } from "lucide-react";
 import {
   readFavoriteStops,
   readFavoriteStopsOnServer,
@@ -33,6 +33,7 @@ import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import LineChip from "../LineChip";
 import BoardingAlerts from "./BoardingAlerts";
+import SourceBadge from "./SourceBadge";
 import { WheelchairBadge } from "./WheelchairBadge";
 import StopTimetable, { useStopTimetable } from "./StopTimetable";
 import { useTransientStatus } from "./useTransientStatus";
@@ -455,20 +456,7 @@ export default function StopBoardPanel({
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <LineChip line={arrival.line} color={null} />
-                          {live ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-cta px-2 py-0.5 text-[11px] font-bold text-cta-foreground">
-                              <span className="relative flex h-2 w-2" aria-hidden>
-                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cta-foreground opacity-60 motion-reduce:hidden" />
-                                <span className="relative inline-flex h-2 w-2 rounded-full bg-cta-foreground" />
-                              </span>
-                              <span>Ao vivo</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-foreground/[0.07] px-2 py-0.5 text-[11px] font-semibold text-foreground/80 dark:bg-white/[0.09]">
-                              <Clock className="h-3 w-3 shrink-0" aria-hidden />
-                              <span>Programado</span>
-                            </span>
-                          )}
+                          <SourceBadge source={arrival.source} />
                           <WheelchairBadge accessible={arrival.wheelchairAccessible} />
                           {catchability && (
                             <span

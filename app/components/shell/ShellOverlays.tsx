@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useEffect } from "react";
 import { BusFront, MapPin, X } from "lucide-react";
+import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import type { JourneyOption, Place } from "@/lib/transport/journeys";
 import type { OwnRide } from "@/lib/transport/rides";
 import { useVisibleClock } from "@/lib/transport/visibility";
@@ -17,7 +18,9 @@ import type {
   MobilityLayersState,
   MobilityLayerStatus,
 } from "./useMobilityMapLayers";
-import type { PickingTarget } from "./useTransitSelection";
+import type { JourneyStage } from "@/lib/navigation/journey-map";
+import type { SnapPoint } from "../sheet/useDraggableSheet";
+import type { PickingTarget, PlannerView } from "./useTransitSelection";
 
 const loadJourneyPanel = () => import("../JourneyPanel");
 const JourneyPanel = lazy(loadJourneyPanel);
@@ -60,19 +63,31 @@ export interface ShellOverlaysProps {
   ownRide: OwnRide | null;
   onCloseRideCandidate: () => void;
   journey: JourneyOption | null;
+  /** On phones the card of the route is the only one over the map, unless something else opened. */
+  phone: boolean;
+  guideAside: boolean;
+  onGuideAside: (aside: boolean) => void;
+  onRouteCardSnap: (snap: SnapPoint) => void;
+  onJourneyStage: (stage: JourneyStage) => void;
   onOtherRoutes: () => void;
   onAlightAlert: (busKey: string, stopId: number) => boolean;
   onClearJourney: () => void;
   plannerMounted: boolean;
   plannerOpen: boolean;
+  plannerView: PlannerView;
+  onPlannerView: (view: PlannerView) => void;
+  onPlan: () => void;
+  onPreviewJourney: (option: JourneyOption | null) => void;
   origin: Place | null;
   destination: Place | null;
   autoPlanKey: number;
+  searched: boolean;
   onOrigin: (place: Place | null) => void;
   onDestination: (place: Place | null) => void;
   onClosePlanner: () => void;
   onSelectJourney: (option: JourneyOption) => void;
   onPickJourneyField: (field: "origin" | "destination") => void;
+  onOpenStop: (stop: FavoriteStop) => void;
 }
 
 export default function ShellOverlays({
@@ -92,19 +107,30 @@ export default function ShellOverlays({
   ownRide,
   onCloseRideCandidate,
   journey,
+  phone,
+  guideAside,
+  onGuideAside,
+  onRouteCardSnap,
+  onJourneyStage,
   onOtherRoutes,
   onAlightAlert,
   onClearJourney,
   plannerMounted,
   plannerOpen,
+  plannerView,
+  onPlannerView,
+  onPlan,
+  onPreviewJourney,
   origin,
   destination,
   autoPlanKey,
+  searched,
   onOrigin,
   onDestination,
   onClosePlanner,
   onSelectJourney,
   onPickJourneyField,
+  onOpenStop,
 }: ShellOverlaysProps) {
   useEffect(() => {
     // Fetched soon after the start, so the planner also opens offline or after a deploy removed the file.
@@ -151,7 +177,7 @@ export default function ShellOverlays({
           title="Paradas perto de mim"
           aria-pressed={isNearbyActive}
           className={cn(
-            "glass-pill glass-interactive fixed bottom-[calc(258px+env(safe-area-inset-bottom,0px))] right-[calc(max(12px,env(safe-area-inset-right,0px))+10px)] z-20 h-[46px] w-[46px] items-center justify-center rounded-full shadow-[var(--glass-specular),inset_0_0_0_1px_var(--glass-border),var(--glass-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-[calc(186px+env(safe-area-inset-bottom,0px))]",
+            "glass-pill glass-interactive fixed bottom-[calc(258px+env(safe-area-inset-bottom,0px))] right-[calc(max(12px,env(safe-area-inset-right,0px))+10px)] z-20 h-[46px] w-[46px] items-center justify-center rounded-full shadow-[var(--glass-specular),inset_0_0_0_1px_var(--glass-border),var(--glass-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-[calc(186px+env(safe-area-inset-bottom,0px))] max-md:[@media(max-height:30rem)]:bottom-[calc(102px+env(safe-area-inset-bottom,0px))] max-md:[@media(max-height:30rem)]:right-[calc(max(12px,env(safe-area-inset-right,0px))+66px)]",
             isOpenExplore ? "flex" : "hidden md:flex",
             isNearbyActive
               ? "bg-white/80 text-foreground ring-2 ring-foreground/25 dark:bg-white/20 dark:ring-white/35"
@@ -193,12 +219,17 @@ export default function ShellOverlays({
         </div>
       )}
 
-      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && (
+      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && !(phone && panelOverMap) && (
         <JourneyGuide
           journey={journey}
           origin={origin}
           destination={destination}
-          className={cn(FLOATING_CARD, panelOverMap && "max-md:hidden")}
+          className={FLOATING_CARD}
+          phone={phone}
+          aside={guideAside}
+          onAside={onGuideAside}
+          onSnap={onRouteCardSnap}
+          onStage={onJourneyStage}
           onOtherRoutes={onOtherRoutes}
           onAlightAlert={onAlightAlert}
           onClose={onClearJourney}
@@ -231,15 +262,22 @@ export default function ShellOverlays({
           >
             <JourneyPanel
               open={plannerOpen}
+              view={plannerView}
+              onView={onPlannerView}
+              onPlan={onPlan}
+              onPreview={onPreviewJourney}
+              onSnap={onRouteCardSnap}
               resume={journey !== null}
               origin={origin}
               destination={destination}
               autoPlanKey={autoPlanKey}
+              searched={searched}
               onOrigin={onOrigin}
               onDestination={onDestination}
               onClose={onClosePlanner}
               onSelect={onSelectJourney}
               onPick={onPickJourneyField}
+              onOpenStop={onOpenStop}
             />
           </Suspense>
         </div>

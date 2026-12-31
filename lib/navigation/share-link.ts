@@ -83,7 +83,9 @@ const writePlace = ({ lat, lng, name }: Place) =>
 function readPlace(raw: string | null): Place | null {
   const [, lat, lng, name = ""] = /^(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)(?:,(.*))?$/.exec(raw ?? "") ?? [];
   if (!lat || Math.abs(Number(lat)) > 90 || Math.abs(Number(lng)) > 180) return null;
-  return { lat: Number(lat), lng: Number(lng), name: name.trim().slice(0, MAX_PLACE_NAME) || "Local no mapa" };
+  const label = name.trim().slice(0, MAX_PLACE_NAME);
+  // Where someone else was is a fixed place for whoever opens the link.
+  return { lat: Number(lat), lng: Number(lng), name: label && label !== CURRENT_LOCATION ? label : "Local no mapa" };
 }
 
 /** Query string that plans a journey. It never says where the person who shares it is. */

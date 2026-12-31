@@ -1,7 +1,7 @@
 // What to do now and next on a chosen journey, by the clock and by the GPS of the buses it uses.
 import { CURRENT_LOCATION, localTime, timeWithDay, type Arrival, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
 import { upcomingArrivals } from "../transport/stop-board.ts";
-import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
+import { formatDistanceMeters, formatDurationMinutes, getOptionDepartureAt } from "./journey-fare.ts";
 
 export interface JourneyMoment {
   mode: JourneyLeg["mode"];
@@ -45,19 +45,22 @@ export function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | 
 const SAME_BUS_MS = 30 * 60_000;
 const SAME_START_MS = 60_000;
 
-/** The live arrival of the journey's own bus among those of its trip, or undefined without recent GPS. */
-export function ownArrival(arrivals: readonly Arrival[], { scheduledAt, startsAt }: WatchedStop): Arrival | undefined {
+/** The journey's own bus among the arrivals of its trip. */
+export function sameBus(arrivals: readonly Arrival[], { scheduledAt, startsAt }: WatchedStop, within = SAME_BUS_MS): Arrival | undefined {
   const offSchedule = (arrival: Arrival) => Math.abs(Date.parse(arrival.arrivalAt) - scheduledAt);
   return arrivals
     .filter(
       (arrival) =>
-        arrival.source === "realtime" &&
-        offSchedule(arrival) < SAME_BUS_MS &&
+        offSchedule(arrival) < within &&
         // Journeys kept on the device from before the server said it do not have it.
         (!startsAt || Math.abs(Date.parse(arrival.startsAt ?? "") - Date.parse(startsAt)) < SAME_START_MS),
     )
     .sort((a, b) => offSchedule(a) - offSchedule(b))[0];
 }
+
+/** The live arrival of the journey's own bus among those of its trip, or undefined without recent GPS. */
+export const ownArrival = (arrivals: readonly Arrival[], stop: WatchedStop) =>
+  sameBus(arrivals.filter(({ source }) => source === "realtime"), stop);
 
 // The server takes an alert for a planned bus up to a day ahead, at most this long before it passes.
 const PLANNED_ALERT_MS = 24 * 60 * 60_000;
@@ -188,6 +191,26 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
     });
   }
   return moments;
+}
+
+/**
+ * What the passenger does now: by the clock, or right after the walk whose end their GPS says they reached.
+ * -1 when nothing is left.
+ */
+export function currentMoment(moments: readonly JourneyMoment[], now: number, arrived: JourneyLeg | null): number {
+  const walked = arrived ? moments.findLastIndex(({ leg }) => leg === arrived) : -1;
+  return moments.findIndex(({ until }, index) => index > walked && until > now);
+}
+
+/** The journey in one line: the next bus to catch or stop to get off at and in how long, or the walk that is left. */
+export function journeyHeadline(moments: readonly JourneyMoment[], now: number): { line?: string; text: string; live?: boolean } | null {
+  const ahead = moments.filter(({ until }) => until > now);
+  const next = ahead.find(({ step }) => step !== "go") ?? ahead[0];
+  if (!next) return null;
+  if (next.step === "go") return { text: next.title };
+  const wait = formatDurationMinutes(Math.ceil((next.until - now) / 60_000));
+  const text = next.step === "board" ? `passa em ${wait}` : `desça em ${wait}`;
+  return next.mode === "metro" ? { text: `Metrô: ${text}`, live: next.live } : { line: next.leg.line, text, live: next.live };
 }
 
 function isJourney(value: unknown): value is JourneyOption {

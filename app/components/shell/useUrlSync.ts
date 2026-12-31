@@ -5,11 +5,13 @@ import { readLinkTarget, readPlanLink, writeLinkTarget, type LinkTarget } from "
 import { readActiveJourney } from "@/lib/navigation/journey-guide";
 import { readSavedPlaces, type SavedPlaceSlot } from "@/lib/navigation/saved-places";
 import { readOwnRide } from "@/lib/transport/rides";
-import { viewOf, type Hydration, type TransitSelectionState, type TransitView } from "./useTransitSelection";
+import { linkToOpen, viewOf, type Hydration, type TransitSelectionState, type TransitView } from "./useTransitSelection";
 
 export interface UseUrlSyncOptions {
   state: TransitSelectionState;
   focusedDirection: number;
+  /** The phone shows one card at a time: there, what the planner and the journey show are screens of their own. */
+  phone: boolean;
   onHydrate: (payload: Hydration) => void;
   /** The Back or Forward button of the browser. */
   onRestoreView: (view: TransitView) => void;
@@ -33,20 +35,21 @@ const readEntry = (state: unknown) => (state as Record<string, HistoryEntry | un
  * Opens what the link asks for once on mount, then keeps the address and the browser history in
  * step with the screen: a new screen is a new entry, so Back closes it instead of leaving the app.
  */
-export function useUrlSync({ state, focusedDirection, onHydrate, onRestoreView, onOpenLink }: UseUrlSyncOptions) {
+export function useUrlSync({ state, focusedDirection, phone, onHydrate, onRestoreView, onOpenLink }: UseUrlSyncOptions) {
   useEffect(() => {
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
       const search = window.location.search;
-      const target = readLinkTarget(search);
+      const journey = readActiveJourney();
+      const target = linkToOpen(readLinkTarget(search), readEntry(window.history.state)?.view, journey);
       const params = new URLSearchParams(search);
       const openPlanner = params.get("rota") === "1";
       // Shortcuts of the installed app: ?ir=casa and ?ir=trabalho.
       const place = { casa: "home", trabalho: "work" }[params.get("ir") ?? ""] as SavedPlaceSlot | undefined;
       const goTo = place && (readSavedPlaces()[place] ?? null);
       const ride = readOwnRide();
-      onHydrate({ target, openPlanner, goTo, ...readPlanLink(search), ride, journey: readActiveJourney() });
+      onHydrate({ target, openPlanner, goTo, ...readPlanLink(search), ride, journey });
     });
     return () => {
       cancelled = true;
@@ -69,7 +72,7 @@ export function useUrlSync({ state, focusedDirection, onHydrate, onRestoreView, 
   const write = useCallback(() => {
     if (!state.hydratedFromUrl || closingRef.current) return;
     const view = viewOf(state);
-    const { focusedLine, selectedStationCode, selectedStopBoard, activeTab, nearbyOpen, plannerOpen, picking } = view;
+    const { focusedLine, selectedStationCode, selectedStopBoard, activeTab, nearbyOpen, plannerOpen, plannerView, picking, guideAside } = view;
     const base = writeLinkTarget(
       selectedStopBoard
         ? { stop: selectedStopBoard }
@@ -83,6 +86,7 @@ export function useUrlSync({ state, focusedDirection, onHydrate, onRestoreView, 
     const url = `${window.location.pathname}${search}${window.location.hash}`;
     const screen = [
       focusedLine, selectedStationCode, selectedStopBoard?.stopId, activeTab, nearbyOpen, plannerOpen, picking,
+      phone && plannerOpen && plannerView, phone && Boolean(state.journey) && guideAside,
     ].join("|");
     const entry = readEntry(window.history.state);
     const sameEntry = restoredRef.current !== state.restores || !entry || entry.screen === screen;
@@ -98,7 +102,7 @@ export function useUrlSync({ state, focusedDirection, onHydrate, onRestoreView, 
       const next: HistoryEntry = { view, screen, previous: entry.screen };
       window.history.pushState({ [HISTORY_KEY]: next }, "", url);
     }
-  }, [state, focusedDirection]);
+  }, [state, focusedDirection, phone]);
 
   useEffect(write, [write]);
 

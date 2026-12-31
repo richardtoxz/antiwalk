@@ -46,13 +46,15 @@ export function useBoardingAlerts() {
   return { push, data, refresh: () => client.invalidateQueries({ queryKey: alertsKey }) };
 }
 
-export default function BoardingAlerts({ stopId, stopName, arrivals, now, planned }: {
+export default function BoardingAlerts({ stopId, stopName, arrivals, now, planned, inTrip }: {
   stopId: number;
   stopName?: string;
   arrivals: BoardingLine[];
   now: number;
   /** Warns when to leave for this bus, instead of when any bus of the line is close. */
   planned?: PlannedBus;
+  /** During a trip there is no time to install the app: the hint about it stays in the rest of the app. */
+  inTrip?: boolean;
 }) {
   const { push, data, refresh } = useBoardingAlerts();
   const install = useSyncExternalStore(subscribeInstallState, readInstallState, readInstallStateOnServer);
@@ -64,7 +66,7 @@ export default function BoardingAlerts({ stopId, stopName, arrivals, now, planne
   const [resetKey, setResetKey] = useState(0);
 
   // Apple only allows alerts in web apps added to the home screen.
-  if (!push && install.kind === "ios" && arrivals.length > 0) {
+  if (!push && install.kind === "ios" && arrivals.length > 0 && !inTrip) {
     return (
       <p className="mt-3 text-xs leading-relaxed text-foreground/80">
         Para receber avisos de ônibus no iPhone, toque em <strong>Compartilhar</strong> no navegador e em{" "}

@@ -129,15 +129,11 @@ export default function BottomSheet(props: BottomSheetProps) {
   const {
     sheetRef,
     sliderRef,
-    currentSnap,
     snapHeight,
     isDragging,
     sheetStyle,
-    handlePointerDown,
-    handlePointerMove,
-    handlePointerUp,
-    handlePointerCancel,
-    handleLostPointerCapture,
+    toggle,
+    sheetHandlers,
     handleKeyDown,
   } = useDraggableSheet({
     isDesktop,
@@ -224,18 +220,13 @@ export default function BottomSheet(props: BottomSheetProps) {
     <aside
       ref={sheetRef}
       data-map-inset="sheet"
-      data-snap={isMobileDraggable ? currentSnap : undefined}
       role="region"
       aria-label={panelLabel}
       tabIndex={-1}
       style={sheetStyle}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
-      onLostPointerCapture={handleLostPointerCapture}
+      {...sheetHandlers}
       className={cn(
-        "glass-panel-dense fixed z-20 flex flex-col overflow-hidden transition-shadow duration-300",
+        "glass-panel-dense fixed z-20 flex flex-col overflow-hidden transition-shadow duration-300 motion-reduce:transition-none!",
         "left-2 right-2 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.75rem)] rounded-[1.75rem]",
         "md:left-[96px] md:top-[5.5rem] md:bottom-4 md:right-auto md:w-[360px] lg:w-[400px] md:rounded-[1.75rem]",
         isDragging && isMobileDraggable && "cursor-grabbing",
@@ -244,6 +235,7 @@ export default function BottomSheet(props: BottomSheetProps) {
       {isMobileDraggable && (
         <div
           data-drag-handle
+          onClick={toggle}
           className={cn(
             "flex min-h-11 shrink-0 cursor-grab items-center justify-center px-4 py-2 touch-none select-none md:hidden",
             isDragging && "cursor-grabbing",
