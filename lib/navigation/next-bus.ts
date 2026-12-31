@@ -16,6 +16,7 @@ const WATCH_AHEAD_MS = 90 * 60_000;
 const ARRIVALS_AHEAD_MS = 2 * 60 * 60_000;
 
 export interface FirstBus {
+  /** The journey with its times moved to when this bus really passes. */
   option: JourneyOption;
   leg: JourneyLeg;
   /** When it passes, in milliseconds. */
@@ -27,6 +28,10 @@ export interface FirstBus {
   leaveBy: number;
   /** Whoever leaves now still gets there on foot. */
   inTime: boolean;
+  /** Its GPS shows it already passed the stop, ahead of the timetable. */
+  gone: boolean;
+  /** It is so late that the next ride of the journey leaves without them. */
+  losesTransfer: boolean;
 }
 
 /** The bus a journey starts with, or nothing when it starts with a metro or a bike. */
@@ -34,6 +39,25 @@ function startingBus(option: JourneyOption): { leg: JourneyLeg; walks: JourneyLe
   const index = option.legs.findIndex(({ mode }) => mode !== "walk");
   const leg = option.legs[index];
   return leg?.mode === "bus" ? { leg, walks: option.legs.slice(0, index) } : null;
+}
+
+/** Moves what the first bus carries with it: the walk before, its ride and the walk after, up to the next ride. */
+function moveStart(option: JourneyOption, bus: JourneyLeg, at: number, live: boolean): Pick<FirstBus, "option" | "losesTransfer"> {
+  const delay = at - Date.parse(bus.departureAt);
+  const source = live ? "realtime" : "scheduled";
+  if (!delay && bus.source === source) return { option, losesTransfer: false };
+  const move = (time: string) => new Date(Date.parse(time) + delay).toISOString();
+  const busIndex = option.legs.indexOf(bus);
+  const nextRide = option.legs.findIndex(({ mode }, index) => index > busIndex && mode !== "walk");
+  const legs = option.legs.map((leg, index) =>
+    nextRide >= 0 && index >= nextRide
+      ? leg
+      : { ...leg, ...(leg === bus && { source }), departureAt: move(leg.departureAt), arrivalAt: move(leg.arrivalAt) } as JourneyLeg,
+  );
+  const moved = { ...option, departureAt: option.departureAt && move(option.departureAt), legs };
+  return nextRide < 0
+    ? { option: { ...moved, arrivalAt: move(option.arrivalAt), durationMinutes: option.durationMinutes + Math.round(delay / 60_000) }, losesTransfer: false }
+    : { option: moved, losesTransfer: Date.parse(legs[nextRide - 1].arrivalAt) > Date.parse(legs[nextRide].departureAt) };
 }
 
 /** The first bus of a journey, at the time its latest arrivals give when they are known. */
@@ -59,21 +83,33 @@ export function firstBus(option: JourneyOption, now: number, calculatedAt: strin
   }
   const walkMs = walks.reduce((sum, walk) => sum + Date.parse(walk.arrivalAt) - Date.parse(walk.departureAt), 0);
   return {
-    option,
+    ...moveStart(option, leg, at, live),
     leg,
     at,
     live,
     walkMeters: walks.reduce((sum, walk) => sum + (walk.distanceMeters ?? 0), 0),
     leaveBy: at - walkMs - BOARD_MS,
+    gone,
     inTime: !gone && now + walkMs <= at,
   };
 }
 
-/** The soonest bus to pass that can still be reached. */
+/** The soonest bus to pass that can still be reached, leaving for last those too late for the next ride. */
 export function soonestBus(buses: readonly (FirstBus | null)[]): FirstBus | null {
   return buses
     .filter((bus): bus is FirstBus => bus !== null && bus.inTime)
-    .sort((a, b) => a.at - b.at || Date.parse(a.option.arrivalAt) - Date.parse(b.option.arrivalAt))[0] ?? null;
+    .sort((a, b) => Number(a.losesTransfer) - Number(b.losesTransfer) || a.at - b.at || Date.parse(a.option.arrivalAt) - Date.parse(b.option.arrivalAt))[0] ?? null;
+}
+
+const WORTH_WAITING_MS = 5 * 60_000;
+
+/** A bus that passes later and still gets there well before the soonest one, or nothing. */
+export function worthWaiting(soonest: FirstBus, buses: readonly (FirstBus | null)[]): FirstBus | null {
+  const arrival = (bus: FirstBus) => Date.parse(bus.option.arrivalAt);
+  const quickest = buses
+    .filter((bus): bus is FirstBus => bus !== null && bus.inTime && !bus.losesTransfer)
+    .sort((a, b) => arrival(a) - arrival(b))[0];
+  return quickest && arrival(soonest) - arrival(quickest) >= WORTH_WAITING_MS ? quickest : null;
 }
 
 /** The first buses worth following live: each costs one request a minute. */

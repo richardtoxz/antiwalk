@@ -6,6 +6,7 @@ import {
   firstBusesToWatch,
   nearbyBusesState,
   soonestBus,
+  worthWaiting,
   type StopBoardResult,
 } from "../lib/navigation/next-bus.ts";
 import { HttpError } from "../lib/transport/http.ts";
@@ -65,9 +66,34 @@ test("a route with only the timetable is not live, and a bus out of reach is not
   assert.equal(pick(NOW + 20 * 60_000), null);
 });
 
+test("a late bus moves its journey, and comes last when it loses the next ride", () => {
+  const late = (tripId: number, minutes: number, start: number) =>
+    answer([arrival("x", minutes, { tripId, source: "realtime", observedAt: at(0), startsAt: at(start) })]);
+  const direct = firstBus(journey("0.110", 8, 30), NOW, CALCULATED, late(98, 12, -12))!;
+  assert.deepEqual([direct.option.departureAt, direct.option.arrivalAt, direct.option.durationMinutes], [at(6.5), at(34), 34]);
+  assert.deepEqual([direct.option.legs[1].departureAt, direct.option.legs[1].source, direct.losesTransfer], [at(12), "realtime", false]);
+
+  const base = journey("0.844", 8, 20);
+  const transfer = { ...base, arrivalAt: at(50), legs: [...base.legs, leg("walk", 20, 22), leg("bus", 27, 50)] };
+  const holds = firstBus(transfer, NOW, CALCULATED, late(98, 12, -12))!;
+  assert.deepEqual([holds.losesTransfer, holds.option.arrivalAt, holds.option.legs[3].departureAt], [false, at(50), at(27)]);
+  const loses = firstBus(transfer, NOW, CALCULATED, late(98, 15, -12))!;
+  assert.equal(loses.losesTransfer, true);
+  assert.equal(soonestBus([loses, firstBus(journey("0.147", 25, 60), NOW, CALCULATED)])?.leg.line, "0.147");
+  assert.equal(soonestBus([loses])?.leg.line, "0.844");
+});
+
+test("the soonest bus says when a later one arrives well before it", () => {
+  const buses = [journey("0.764", 8, 81), journey("373.2", 14, 64)].map((option) => firstBus(option, NOW, CALCULATED));
+  assert.equal(worthWaiting(soonestBus(buses)!, buses)?.leg.line, "373.2");
+  const close = [journey("0.764", 8, 60), journey("373.2", 14, 57)].map((option) => firstBus(option, NOW, CALCULATED));
+  assert.equal(worthWaiting(soonestBus(close)!, close), null);
+});
+
 test("a scheduled bus its GPS says already passed is not offered, but no GPS proves nothing", () => {
   const option = journey("0.110", 8, 30);
   assert.equal(firstBus(option, NOW, CALCULATED, answer([]))!.inTime, false);
+  assert.equal(firstBus(option, NOW, CALCULATED, answer([]))!.gone, true);
   assert.equal(firstBus(option, NOW, CALCULATED, answer([], { realtimeStatus: "unavailable" }))!.inTime, true);
   assert.equal(firstBus(journey("0.110", 200, 230), NOW, CALCULATED, answer([]))!.inTime, true);
 });

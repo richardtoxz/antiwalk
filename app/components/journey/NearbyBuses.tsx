@@ -86,7 +86,7 @@ export default function NearbyBuses({
         )}
         {state.kind === "failed" && (
           <div className={CARD}>
-            <p>Não foi possível ver os ônibus perto de {here}. Confira sua internet e tente de novo.</p>
+            <p>Não foi possível ver os ônibus perto de {here} agora. Tente de novo em instantes.</p>
             <button
               type="button"
               onClick={retry}

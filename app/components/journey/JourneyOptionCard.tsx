@@ -12,6 +12,7 @@ import {
   Ticket,
   TrainFront,
 } from "lucide-react";
+import { minutesBetween } from "@/lib/navigation/journey-fare";
 import { nextBusNote, otherLinesNote } from "@/lib/navigation/journey-guide";
 import type { FirstBus } from "@/lib/navigation/next-bus";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
@@ -48,8 +49,10 @@ export interface JourneyOptionCardProps {
   badges: JourneyBadge[];
   /** The bus this journey starts with, when it is the one to show first. */
   next?: FirstBus;
-  /** Its first bus passes before anyone leaving now gets to the stop. */
-  missed?: boolean;
+  /** Another bus that passes later and arrives well before it. */
+  quicker?: FirstBus | null;
+  /** What stops this journey from working now, by the latest times of its first bus. */
+  problem?: string;
   originName?: string;
   destinationName?: string;
   onSelect: (option: JourneyOption) => void;
@@ -83,7 +86,15 @@ function busSourceLabel(source: JourneyOption["legs"][number]["source"]): string
 }
 
 /** Which bus to take, where and when: what matters before the rest of the journey. */
-function NextBusHeadline({ bus: { leg, at, live, walkMeters, leaveBy }, now }: { bus: FirstBus; now: number }) {
+function NextBusHeadline({
+  bus: { option, leg, at, live, walkMeters, leaveBy },
+  quicker,
+  now,
+}: {
+  bus: FirstBus;
+  quicker?: FirstBus | null;
+  now: number;
+}) {
   const minutes = Math.ceil((at - now) / 60_000);
   const time = (ms: number) => clockWithDay(new Date(ms).toISOString(), now);
   return (
@@ -109,6 +120,12 @@ function NextBusHeadline({ bus: { leg, at, live, walkMeters, leaveBy }, now }: {
           {leaveBy - now < 60_000 ? "saia agora" : `saia até ${time(leaveBy)}`}
         </span>
       </p>
+      {quicker && (
+        <p className="mt-2 rounded-xl bg-foreground/[0.06] px-2.5 py-1.5 text-xs font-medium tabular-nums">
+          Se puder esperar: a linha {quicker.leg.line} passa às {localTime(new Date(quicker.at).toISOString())} e chega{" "}
+          {formatDurationMinutes(minutesBetween(Date.parse(quicker.option.arrivalAt), Date.parse(option.arrivalAt)))} antes.
+        </p>
+      )}
     </div>
   );
 }
@@ -118,7 +135,8 @@ export default function JourneyOptionCard({
   now,
   badges,
   next,
-  missed,
+  quicker,
+  problem,
   originName,
   destinationName,
   onSelect,
@@ -159,10 +177,10 @@ export default function JourneyOptionCard({
 
   return (
     <li className={cn(CARD_SURFACE, "rounded-[1.25rem] p-4")}>
-      {next && <NextBusHeadline bus={next} now={now} />}
-      {missed && (
+      {next && <NextBusHeadline bus={next} quicker={quicker} now={now} />}
+      {problem && (
         <p className="mb-3 rounded-xl border border-amber-700/25 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200">
-          Saindo agora, não dá mais tempo de pegar este ônibus.
+          {problem}
         </p>
       )}
       <div className="flex flex-wrap items-start justify-between gap-2">

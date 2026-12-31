@@ -7,7 +7,7 @@ import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { formatDurationMinutes } from "@/lib/navigation/journey-fare";
 import { watchedStop } from "@/lib/navigation/journey-guide";
-import { emptyRouteReason, firstBus, firstBusesToWatch, soonestBus } from "@/lib/navigation/next-bus";
+import { emptyRouteReason, firstBus, firstBusesToWatch, soonestBus, worthWaiting } from "@/lib/navigation/next-bus";
 import { recordRecentJourney, type RecentJourney } from "@/lib/navigation/recent-journeys";
 import {
   CURRENT_LOCATION,
@@ -621,15 +621,6 @@ export default function JourneyPanel({
     () => journeyData?.options ?? [],
     [journeyData],
   );
-  const badgesByOptionId = useMemo(
-    () => computeJourneyBadges(rawOptions),
-    [rawOptions],
-  );
-  const sortedOptions = useMemo(
-    () => sortJourneyOptions(rawOptions, sort),
-    [rawOptions, sort],
-  );
-
   const latestArrivals = useTripArrivals(isOpen ? firstBusesToWatch(rawOptions, now) : []);
   const firstBuses = new Map(
     rawOptions.map((option) => {
@@ -637,8 +628,12 @@ export default function JourneyPanel({
       return [option.id, firstBus(option, now, journeyData!.calculatedAt, latestArrivals(leg ? watchedStop(leg, "from") : null))];
     }),
   );
-  // Whoever has a time to arrive, or looks at other times, did not ask for the next bus.
-  const nextBus = lastSubmitted?.timeMode === "arrive" || lastSubmitted?.page ? null : soonestBus([...firstBuses.values()]);
+  const currentOptions = rawOptions.map((option) => firstBuses.get(option.id)?.option ?? option);
+  const badgesByOptionId = computeJourneyBadges(currentOptions);
+  const sortedOptions = sortJourneyOptions(currentOptions, sort);
+  // Whoever has a time to arrive, or looks at earlier times, did not ask for the next bus.
+  const nextBus = lastSubmitted?.timeMode === "arrive" || lastSubmitted?.page?.direction === "earlier" ? null : soonestBus([...firstBuses.values()]);
+  const allMissed = rawOptions.length > 0 && rawOptions.every(({ id }) => firstBuses.get(id)?.inTime === false);
   const otherOptions = sortedOptions.filter(({ id }) => id !== nextBus?.option.id);
   const nextBusMinutes = nextBus ? Math.max(0, Math.ceil((nextBus.at - now) / 60_000)) : 0;
 
@@ -723,6 +718,7 @@ export default function JourneyPanel({
 
   const renderOption = (option: JourneyOption) => {
     const isNext = option.id === nextBus?.option.id;
+    const bus = firstBuses.get(option.id);
     return (
       <JourneyOptionCard
         key={option.id}
@@ -730,10 +726,20 @@ export default function JourneyPanel({
         now={now}
         badges={badgesByOptionId[option.id] ?? []}
         next={isNext ? nextBus! : undefined}
-        missed={firstBuses.get(option.id)?.inTime === false}
+        quicker={isNext ? worthWaiting(nextBus!, [...firstBuses.values()]) : undefined}
+        problem={
+          bus?.gone
+            ? "Pelo GPS, este ônibus já passou pela parada, antes do horário."
+            : bus?.inTime === false
+              ? "Saindo agora, não dá mais tempo de pegar este ônibus."
+              : bus?.losesTransfer
+                ? "O ônibus está atrasado e você pode perder a troca. Busque de novo."
+                : undefined
+        }
         originName={lastSubmitted?.origin.name ?? origin?.name}
         destinationName={lastSubmitted?.destination.name ?? destination?.name}
-        onSelect={onSelect}
+        // The guide follows the bus by its time in the search.
+        onSelect={() => onSelect(rawOptions.find(({ id }) => id === option.id)!)}
       />
     );
   };
@@ -1016,6 +1022,21 @@ export default function JourneyPanel({
               />
             )}
 
+            {allMissed && (
+              <div className={cn(CARD_SURFACE, "mb-3 rounded-[1.25rem] p-4 text-sm leading-relaxed text-foreground")}>
+                <p>Não dá mais tempo de pegar os ônibus desta busca. Veja as próximas saídas.</p>
+                <button
+                  type="button"
+                  disabled={!canSearch}
+                  onClick={() => (laterCursor ? handleRequestPage(laterCursor) : handleSearchAgain())}
+                  className={cn(HINT_BUTTON, "mt-3")}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                  <span>Ver próximas saídas</span>
+                </button>
+              </div>
+            )}
+
             {nextBus && (
               <section aria-labelledby="next-bus-title">
                 <h3 id="next-bus-title" className="mb-2 text-base font-semibold tracking-[-0.01em]">
@@ -1057,6 +1078,10 @@ export default function JourneyPanel({
             )}
 
             <ol className="mt-3 space-y-3">{otherOptions.map(renderOption)}</ol>
+
+            {allMissed && isOpen && (
+              <NearbyBuses origin={lastSubmitted!.origin} now={now} ruledOut={false} onOpenStop={onOpenStop} />
+            )}
 
             {temporalPlanning && hasPagination && (
               <div
