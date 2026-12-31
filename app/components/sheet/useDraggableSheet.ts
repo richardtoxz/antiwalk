@@ -20,16 +20,16 @@ export const SNAP_POINTS = {
 
 export type SnapPoint = keyof typeof SNAP_POINTS;
 
-/** The heights a sheet stops at, in dvh, and the least it needs at each of them. */
+/** The heights a sheet stops at, in dvh, and the least it needs at each of them, in rem. */
 export interface SheetLayout {
   points: Record<SnapPoint, number>;
-  minHeight: Record<SnapPoint, string>;
+  minHeight: Record<SnapPoint, number>;
   maxHeight: string;
 }
 
 const LINE_SHEET: SheetLayout = {
   points: SNAP_POINTS,
-  minHeight: { peek: "104px", half: "104px", full: "104px" },
+  minHeight: { peek: 6.5, half: 6.5, full: 6.5 },
   // Its handle always stays below the search bar and what may be under it, so it can always be lowered.
   maxHeight:
     "min(70dvh, calc(100dvh - max(1rem, env(safe-area-inset-top)) - max(0.75rem, env(safe-area-inset-bottom)) - 9.25rem - var(--trip-bar, 0rem)))",
@@ -38,9 +38,20 @@ const LINE_SHEET: SheetLayout = {
 /** The card of a route: down to a single line, or up to the bar at the top. */
 export const JOURNEY_SHEET: SheetLayout = {
   points: { peek: 6, half: 32, full: 88 },
-  minHeight: { peek: "3.5rem", half: "16.25rem", full: "16.25rem" },
+  minHeight: { peek: 3.5, half: 16.25, full: 16.25 },
   maxHeight: "calc(100dvh - max(0.75rem, env(safe-area-inset-top)) - 3.75rem - max(0.5rem, env(safe-area-inset-bottom)))",
 };
+
+/**
+ * Where a sheet really stops, in percent of the screen: on a phone on its side, the least it needs
+ * at the middle is already most of the screen.
+ */
+export function restingPoints({ points, minHeight }: SheetLayout, screenRem: number): SheetLayout["points"] {
+  const at = (snap: SnapPoint) => Math.max(points[snap], (minHeight[snap] / Math.max(screenRem, 1)) * 100);
+  return { peek: at("peek"), half: at("half"), full: Math.max(at("full"), at("half")) };
+}
+
+const screenRem = () => window.innerHeight / (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
 
 /** How far a finger moves before it is a drag and no longer a tap. */
 const DRAG_START_PX = 6;
@@ -136,7 +147,7 @@ export function useDraggableSheet({
   selectionKey: string;
   floatingCard?: object | string | null;
   layout?: SheetLayout;
-  /** The sheet stopped somewhere else. */
+  /** Where the sheet is, from when it is on the screen. */
   onSnap?: (snap: SnapPoint) => void;
 }) {
   const { points, minHeight, maxHeight } = layout;
@@ -152,10 +163,10 @@ export function useDraggableSheet({
   // A finger down that may still be a tap, a scroll or a swipe to the side.
   const pressRef = useRef<{ id: number; x: number; y: number; scroller: HTMLElement | null } | null>(null);
   const justDraggedRef = useRef(false);
-  const onSnapRef = useRef(onSnap);
+  // More than one sheet reports to the same place: each says where it is as it comes in.
   useEffect(() => {
-    onSnapRef.current = onSnap;
-  }, [onSnap]);
+    if (isMobileDraggable) onSnap?.(currentSnap);
+  }, [isMobileDraggable, currentSnap, onSnap]);
 
   const dragState = useRef({
     startY: 0,
@@ -169,7 +180,6 @@ export function useDraggableSheet({
 
   const snapTo = useCallback((snap: SnapPoint) => {
     const targetHeight = points[snap];
-    if (currentSnapRef.current !== snap) onSnapRef.current?.(snap);
     currentSnapRef.current = snap;
     heightPercentRef.current = targetHeight;
     setCurrentSnap(snap);
@@ -210,12 +220,13 @@ export function useDraggableSheet({
       isDraggingRef.current = false;
       setRawIsDragging(false);
 
+      const stops = restingPoints(layout, screenRem());
       const snap = applyVelocity
-        ? getVelocitySnapPoint(heightPercentRef.current, dragState.current.velocity, points, currentSnapRef.current)
-        : getSnapPointFromHeight(heightPercentRef.current, points);
+        ? getVelocitySnapPoint(heightPercentRef.current, dragState.current.velocity, stops, currentSnapRef.current)
+        : getSnapPointFromHeight(heightPercentRef.current, stops);
       snapTo(snap);
     },
-    [points, releasePointerCapture, snapTo],
+    [layout, releasePointerCapture, snapTo],
   );
 
   // Reset drag refs and inline height whenever dragging becomes disabled (e.g. tab switch or desktop resize).
@@ -458,7 +469,7 @@ export function useDraggableSheet({
     : isMobileDraggable
       ? {
           height: `${points[currentSnap]}dvh`,
-          minHeight: minHeight[isDragging ? "peek" : currentSnap],
+          minHeight: `${minHeight[isDragging ? "peek" : currentSnap]}rem`,
           maxHeight,
           transition: isDragging ? "none" : SHEET_HEIGHT_TRANSITION,
           willChange: "height",

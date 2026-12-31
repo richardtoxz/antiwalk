@@ -25,7 +25,8 @@ export function visibleMapPadding(
       .find(({ height }) => height > 0);
   const sheet = box("sheet");
   const sidebar = box("nav");
-  const routeCard = container?.hasAttribute("data-route-card");
+  // A phone on its side has no height to spare for them.
+  const routeCard = vh >= 480 && container?.hasAttribute("data-route-card");
 
   const padding: MapPadding =
     vw >= 768

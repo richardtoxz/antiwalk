@@ -228,7 +228,7 @@ export default function BottomSheet(props: BottomSheetProps) {
       style={sheetStyle}
       {...sheetHandlers}
       className={cn(
-        "glass-panel-dense fixed z-20 flex flex-col overflow-hidden transition-shadow duration-300",
+        "glass-panel-dense fixed z-20 flex flex-col overflow-hidden transition-shadow duration-300 motion-reduce:transition-none!",
         "left-2 right-2 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+4.75rem)] rounded-[1.75rem]",
         "md:left-[96px] md:top-[5.5rem] md:bottom-4 md:right-auto md:w-[360px] lg:w-[400px] md:rounded-[1.75rem]",
         isDragging && isMobileDraggable && "cursor-grabbing",

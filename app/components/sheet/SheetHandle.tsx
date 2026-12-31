@@ -6,7 +6,7 @@ import LineChip from "../LineChip";
 
 /** Where the card of a route floats on phones. */
 export const JOURNEY_CARD =
-  "glass-panel-dense fixed inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden rounded-[1.75rem] text-foreground";
+  "glass-panel-dense fixed inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] flex flex-col overflow-hidden rounded-[1.75rem] text-foreground motion-reduce:transition-none!";
 
 /** The bus and in how long it passes: all that a lowered card says. */
 export function TripLine({ line, text, source }: { line?: string; text: string; source?: JourneyLeg["source"] }) {
