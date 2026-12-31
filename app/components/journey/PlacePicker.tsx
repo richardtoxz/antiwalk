@@ -12,6 +12,7 @@ import {
 } from "@/lib/transport/journeys";
 import { usePageVisible } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import PlaceHint from "../PlaceHint";
 
 function PlaceKindIcon({ kind }: { kind?: Place["kind"] }) {
   if (kind === "metro") {
@@ -320,7 +321,7 @@ export default function PlacePicker({
                         {place.name}
                       </span>
                       <span className="mt-0.5 block text-xs text-foreground/75">
-                        {placeKindLabel(place)}
+                        <PlaceHint label={placeKindLabel(place)} />
                       </span>
                     </span>
                   </li>

@@ -21,6 +21,7 @@ import { findLines, hasWord, indexLines, searchable, searchWords } from "@/lib/t
 import { transportQueryKeys } from "@/lib/transport/query-keys";
 import type { MetroStationsResponse, SearchSelection } from "@/lib/transport/types";
 import { cn } from "@/lib/utils";
+import PlaceHint from "./PlaceHint";
 import ThemeToggle from "./ThemeToggle";
 
 const MAX_STATION_RESULTS = 4;
@@ -45,7 +46,7 @@ function OptionRow({
   active: boolean;
   icon: ReactNode;
   title: string;
-  subtitle: string;
+  subtitle: ReactNode;
   trailing?: string;
   /** What the label at the end does, when it is not the same as the row. */
   onTrailing?: () => void;
@@ -646,7 +647,7 @@ export default function SearchBar({
                                 )
                               }
                               title={place.name}
-                              subtitle={place.kind === "bus" && place.stopId ? "Parada: ver próximos ônibus" : placeKindLabel(place)}
+                              subtitle={place.kind === "bus" && place.stopId ? "Parada: ver próximos ônibus" : <PlaceHint label={placeKindLabel(place)} />}
                               trailing="Traçar rota"
                               onTrailing={place.kind === "bus" && place.stopId && onOpenStop ? () => handleGoTo(place) : undefined}
                               onHover={() => setActiveId(optionId)}
