@@ -828,6 +828,11 @@
   }
 }
 
+/* The GPS did not answer: the red icon says so, and turning would say that it is still on its way. */
+.maplibregl-map .maplibregl-ctrl-group > button.maplibregl-ctrl-geolocate:is(.maplibregl-ctrl-geolocate-active-error, .maplibregl-ctrl-geolocate-background-error) .maplibregl-ctrl-icon {
+  animation: none;
+}
+
 .dark .maplibregl-map .maplibregl-ctrl-icon {
   filter: invert(0.88) hue-rotate(180deg);
 }

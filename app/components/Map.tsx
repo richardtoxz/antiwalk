@@ -201,6 +201,9 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
       new maplibregl.GeolocateControl({
         positionOptions: {
           enableHighAccuracy: true,
+          // The place already known answers at once, and the GPS corrects it.
+          maximumAge: 30_000,
+          timeout: 10_000,
         },
         trackUserLocation: true,
         fitBoundsOptions: {
