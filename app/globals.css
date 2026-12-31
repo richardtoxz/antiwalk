@@ -290,7 +290,65 @@
   }
 }
 
+@keyframes walk-swing {
+  from {
+    transform: rotate(var(--swing));
+  }
+
+  to {
+    transform: rotate(calc(-1 * var(--swing)));
+  }
+}
+
+@keyframes walk-knee {
+  from {
+    transform: rotate(6deg);
+  }
+
+  to {
+    transform: rotate(38deg);
+  }
+}
+
+@keyframes walk-bob {
+  to {
+    transform: translateY(-1px);
+  }
+}
+
 @layer components {
+  /* The little person of the walks. Without motion it stands mid-step. */
+  .walker g {
+    transform-box: view-box;
+  }
+
+  .walker-limb {
+    --swing: 26deg;
+    transform: rotate(var(--swing));
+  }
+
+  .walker-limb-back {
+    --swing: -26deg;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .walker-body {
+      animation: walk-bob 0.275s ease-in-out infinite alternate;
+    }
+
+    .walker-limb {
+      animation: walk-swing 0.55s ease-in-out infinite alternate;
+    }
+
+    .walker-shin {
+      animation: walk-knee 0.55s ease-in-out infinite alternate;
+    }
+
+    .walker-shin-back {
+      animation-direction: alternate-reverse;
+    }
+  }
+
   /* Dense frosted panels (drawers, sheets, ride panels) */
   .glass-panel-dense {
     background-color: var(--glass-bg-dense);

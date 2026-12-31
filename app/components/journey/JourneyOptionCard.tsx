@@ -16,6 +16,7 @@ import { nextBusNote, otherLinesNote } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { clockWithDay, localTime, type JourneyOption } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
+import WalkProgress from "../WalkProgress";
 import { contrastingTextColor } from "../LineChip";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 import {
@@ -90,6 +91,7 @@ export default function JourneyOptionCard({
   const departureClock = firstDeparture ? clockWithDay(firstDeparture, now) : null;
   const arrivalClock = localTime(option.arrivalAt);
   const bikeMeters = getOptionBikeMeters(option);
+  const onlyWalk = option.legs.length === 1 && option.legs[0].mode === "walk" ? option.legs[0] : null;
   const fareSummary = summarizeJourneyFare(option);
   const hasEstimatedMetro = option.legs.some(
     (leg) => leg.mode === "metro" && leg.source === "estimated",
@@ -251,6 +253,10 @@ export default function JourneyOptionCard({
           );
         })}
       </div>
+
+      {onlyWalk?.distanceMeters != null && (
+        <WalkProgress meters={onlyWalk.distanceMeters} total={onlyWalk.distanceMeters} remaining className="mt-3" />
+      )}
 
       <p className="mt-2.5 text-xs font-medium leading-relaxed tabular-nums text-foreground/80">
         {formatTransferCount(option.transfers)} · {option.walkMeters} m a pé

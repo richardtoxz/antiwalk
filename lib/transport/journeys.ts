@@ -140,7 +140,7 @@ export interface JourneyPagination {
 export interface JourneyResponse {
   options: JourneyOption[];
   /** What to change in a search with no options: walk more, or leave with the next journey. */
-  hint?: { maxWalkMeters?: number; departureAt?: string } | null;
+  hint?: { departureAt?: string } | null;
   coverage: NetworkCoverage;
   notices: string[];
   metroAvailable: boolean;
@@ -274,7 +274,6 @@ export function pageFrom(page: JourneyPageCursor | null | undefined, now: number
 export function getJourneys(
   origin: Place,
   destination: Place,
-  maxWalkMeters: number,
   signal?: AbortSignal,
   turnstileToken?: string,
   departureAt?: string,
@@ -296,7 +295,6 @@ export function getJourneys(
     body: JSON.stringify({
       origin,
       destination,
-      maxWalkMeters,
       ...(validPage ? { page: validPage } : {}),
       ...(validArriveBy ? { arriveBy: validArriveBy } : {}),
       ...(validDepartureAt ? { departureAt: validDepartureAt } : {}),
