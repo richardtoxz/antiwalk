@@ -8,6 +8,7 @@ import {
   type TransitSelectionAction,
   type TransitSelectionState,
 } from "../app/components/shell/useTransitSelection.ts";
+import { lineSelection } from "../lib/navigation/favorites.ts";
 import { currentMoment, journeyHeadline, type JourneyMoment } from "../lib/navigation/journey-guide.ts";
 import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
@@ -172,4 +173,21 @@ test("on a phone on its side, the card goes down from where it really is", () =>
   assert.equal(getSnapPointFromHeight(70, stops), "half");
   // On its feet nothing changes.
   assert.deepEqual(restingPoints(JOURNEY_SHEET, 844 / 16).full, JOURNEY_SHEET.points.full);
+});
+
+test("ending a journey leaves nothing of it open, and gives back what was open before", () => {
+  const line = (shortName: string) => ({ type: "SELECT_RESULT", result: lineSelection(shortName) }) as TransitSelectionAction;
+  const board = (stopId: number) => ({ type: "OPEN_STOP_BOARD", stop: { stopId, name: "P", lat: -15.8, lng: -47.9, lines: [] } }) as TransitSelectionAction;
+  const start: TransitSelectionAction = { type: "SELECT_JOURNEY", option };
+  const end: TransitSelectionAction = { type: "CLEAR_JOURNEY" };
+  const open = (actions: TransitSelectionAction[]) => {
+    const { selectedLines, focusedLine, selectedStopBoard, journey } = run(actions);
+    return [selectedLines, focusedLine, selectedStopBoard?.stopId ?? null, journey];
+  };
+  assert.deepEqual(open([start, end]), [[], null, null, null]);
+  assert.deepEqual(open([line("0.111"), start, start, end]), [["0.111"], "0.111", null, null], "even after another route");
+  assert.deepEqual(open([line("0.809"), start, end]), [[], null, null, null], "the line was the one of the journey");
+  assert.deepEqual(open([start, board(1), end]), [[], null, null, null], "a stop of the journey");
+  assert.deepEqual(open([start, line("0.222"), end]), [["0.222"], "0.222", null, null], "opened over the journey");
+  assert.deepEqual(open([start, board(9), end]), [[], null, 9, null]);
 });

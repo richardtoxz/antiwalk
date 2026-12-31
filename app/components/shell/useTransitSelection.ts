@@ -44,11 +44,22 @@ export interface TransitSelectionState {
   searched: boolean;
   picking: PickingTarget | null;
   journey: JourneyOption | null;
+  /** What was open when the journey took its place. */
+  beforeJourney: OpenSelection | null;
   /** On phones, something else opened over the journey: its card gives way until the passenger returns to it. */
   guideAside: boolean;
-  /** Counts the views the Back and Forward buttons brought back. */
+  /** Counts the views that take the place of the current one in the history: those Back and Forward bring, and the end of a journey. */
   restores: number;
 }
+
+const openSelection = ({
+  selectedLines, focusedLine, lineDirections, boardings, routeOverrides,
+  selectedStationCode, selectedPlatform, selectedStopId, selectedStopBoard,
+}: Omit<TransitSelectionState, "beforeJourney">) => ({
+  selectedLines, focusedLine, lineDirections, boardings, routeOverrides,
+  selectedStationCode, selectedPlatform, selectedStopId, selectedStopBoard,
+});
+type OpenSelection = ReturnType<typeof openSelection>;
 
 export type PlannerView = "form" | "results";
 
@@ -125,6 +136,7 @@ export const INITIAL_TRANSIT_SELECTION_STATE: TransitSelectionState = {
   searched: false,
   picking: null,
   journey: null,
+  beforeJourney: null,
   guideAside: false,
   restores: 0,
 };
@@ -420,6 +432,7 @@ export function transitSelectionReducer(
       return {
         ...state,
         journey: action.option,
+        beforeJourney: state.journey ? state.beforeJourney : openSelection(state),
         guideAside: false,
         plannerOpen: false,
         nearbyOpen: false,
@@ -438,7 +451,28 @@ export function transitSelectionReducer(
     }
 
     case "CLEAR_JOURNEY": {
-      return { ...state, journey: null };
+      if (!state.journey) return state;
+      // Nothing of the journey stays. What the passenger opened over it does, or else what they had before it.
+      const own = transitSelectionReducer(state, { type: "SELECT_JOURNEY", option: state.journey });
+      const ownStops = state.journey.legs.flatMap(({ from, to }) => [from.stopId, to.stopId]);
+      const kept = (!state.guideAside && state.beforeJourney) || openSelection(state);
+      const selectedLines = kept.selectedLines.filter((line) => !own.selectedLines.includes(line));
+      const selectedStationCode = kept.selectedStationCode === own.selectedStationCode ? null : kept.selectedStationCode;
+      const sameLine = kept.focusedLine !== null && selectedLines.includes(kept.focusedLine);
+      return {
+        ...state,
+        ...kept,
+        selectedLines,
+        focusedLine: sameLine ? kept.focusedLine : selectedStationCode ? null : (selectedLines.at(-1) ?? null),
+        selectedStationCode,
+        selectedStopId: sameLine ? kept.selectedStopId : null,
+        selectedStopBoard: ownStops.includes(kept.selectedStopBoard?.stopId) ? null : kept.selectedStopBoard,
+        journey: null,
+        beforeJourney: null,
+        guideAside: false,
+        // Back would otherwise open the lines of the journey that ended.
+        restores: state.restores + 1,
+      };
     }
 
     case "OPEN_PLANNER_TO": {
