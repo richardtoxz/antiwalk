@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { journeyVehicles, movedInView, needsFraming, stagePoints, type Framing } from "../lib/navigation/journey-map.ts";
+import { journeyVehicles, movedInView, needsFraming, stagePoints, tripOfLeg, type Framing } from "../lib/navigation/journey-map.ts";
 import type { LngLat } from "../lib/geo/route-geometry.ts";
 import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
@@ -71,4 +71,18 @@ test("small readings of the GPS do not move the map", () => {
   assert.equal(movedInView([stop, [-48.005, LAT]], [stop, [-48.0051, LAT]]), false);
   assert.equal(movedInView([stop, [-48.005, LAT]], [stop, [-48.004, LAT]]), true);
   assert.equal(movedInView([stop], [stop, [-48.005, LAT]]), true, "the bus showed up");
+});
+
+test("a bus on another variant of the line is found by the stops of its own trip", () => {
+  const usual = { stops: [-48.1, -47.8].map(at) };
+  const variant = { stops: [-48.1, -48, -47.95, -47.8].map(at) };
+  const route = {
+    directions: [{ directionId: 0, tripId: 1, tripDetails: usual }],
+    trips: [{ tripId: "7", directionId: 0, tripDetails: variant }, { tripId: 8, directionId: 0, tripDetails: null }],
+  } as unknown as Parameters<typeof tripOfLeg>[0];
+  const trip = tripOfLeg(route, first)!;
+  assert.equal(trip, variant);
+  assert.deepEqual(ids(journeyVehicles(option, null, [bus("own", "0.092", 7, -48.02)], () => ({ stops: trip.stops, line: LINE }))), ["own"]);
+  assert.equal(tripOfLeg(route, { ...first, tripId: 8 }), usual, "its own stops did not come");
+  assert.equal(tripOfLeg(undefined, first), null);
 });

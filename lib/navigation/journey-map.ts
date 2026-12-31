@@ -2,7 +2,7 @@
 import { distanceMeters, type LngLat } from "../geo/route-geometry.ts";
 import type { JourneyLeg, JourneyOption } from "../transport/journeys.ts";
 import { projectVehiclesOntoStops } from "../transport/stop-board.ts";
-import type { BusStop, BusVehicle } from "../transport/types.ts";
+import type { BusRouteDetailsResponse, BusStop, BusTripDetails, BusVehicle } from "../transport/types.ts";
 import type { JourneyMoment } from "./journey-guide.ts";
 
 /** What the passenger does now, as the guide of the journey says it. */
@@ -28,6 +28,12 @@ const at = ({ lng, lat }: { lng: number; lat: number }): LngLat => [lng, lat];
 
 export const isNearPath = (point: LngLat, path: readonly LngLat[]) =>
   path.some((vertex) => distanceMeters(vertex, point) < NEAR_ROUTE_METERS);
+
+/** The trip a leg is made on. The usual one of its direction may go by other stops, and stands in only when that is not known. */
+export function tripOfLeg(route: BusRouteDetailsResponse | undefined, leg: JourneyLeg, directionId = leg.directionId ?? 0): BusTripDetails | null {
+  const own = route?.trips.find(({ tripId }) => String(tripId) === String(leg.tripId))?.tripDetails;
+  return own ?? route?.directions.find((direction) => direction.directionId === directionId)?.tripDetails ?? null;
+}
 
 /**
  * Among the buses of the lines of a journey, those that may be the next one to take: theirs when the GPS

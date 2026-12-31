@@ -29,7 +29,7 @@ import {
   useMetroTrainsQuery,
 } from "@/lib/transport/hooks";
 import { saveActiveJourney } from "@/lib/navigation/journey-guide";
-import { journeyVehicles, type JourneyStage } from "@/lib/navigation/journey-map";
+import { journeyVehicles, tripOfLeg, type JourneyStage } from "@/lib/navigation/journey-map";
 import type { LinkTarget } from "@/lib/navigation/share-link";
 import { CURRENT_LOCATION, type JourneyOption } from "@/lib/transport/journeys";
 import { METRO_STATIONS_MAP } from "@/lib/transport/metro-catalog";
@@ -226,9 +226,7 @@ export default function TransitShell() {
       shownJourney
         ? journeyVehicles(shownJourney, stage, directionMatchedVehicles, (leg) => {
             const line = leg.line?.trim() ?? "";
-            const trip = activeBusRoutesData[line]?.directions.find(
-              ({ directionId }) => directionId === (effectiveLineDirections[line] ?? leg.directionId ?? 0),
-            )?.tripDetails;
+            const trip = tripOfLeg(activeBusRoutesData[line], leg, effectiveLineDirections[line]);
             return trip ? { stops: trip.stops, line: trip.coordinates.map(([lat, lng]) => [lng, lat] as LngLat) } : null;
           })
         : [],

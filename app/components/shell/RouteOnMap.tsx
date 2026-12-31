@@ -105,6 +105,8 @@ export default function RouteOnMap({
   const frame = useCallback(() => {
     if (!latest.current) return;
     const { own, framing } = latest.current;
+    // Under the open card there is no map to see: it is framed once the card comes down.
+    if (framing.cardSnap === "full") return void (framed.current = null);
     framed.current = framing;
     fit(framing.journey, own, framing.points);
   }, [fit]);
