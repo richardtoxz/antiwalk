@@ -57,7 +57,7 @@ import {
 import RouteOnMap from "./shell/RouteOnMap";
 import { useIsDesktop, type SnapPoint } from "./sheet/useDraggableSheet";
 import { useTransit3DLayer } from "./shell/useTransit3DLayer";
-import { resolveEffectivePlatform, transitSelectionReducer, useTransitSelection } from "./shell/useTransitSelection";
+import { resolveEffectivePlatform, selectionOnMap, useTransitSelection } from "./shell/useTransitSelection";
 import { useUrlSync } from "./shell/useUrlSync";
 import { useVehicleAnimation } from "./shell/useVehicleAnimation";
 
@@ -112,14 +112,7 @@ export default function TransitShell() {
   const selection = useTransitSelection();
   const { state } = selection;
   const phone = !useIsDesktop();
-  // A route being looked at in the planner is on the map as it will be once followed: with its lines and their buses.
-  const shown = useMemo(
-    () =>
-      state.plannerOpen && state.preview
-        ? transitSelectionReducer(state, { type: "SELECT_JOURNEY", option: state.preview })
-        : state,
-    [state],
-  );
+  const shown = useMemo(() => selectionOnMap(state), [state]);
   const shownJourney = shown.journey;
 
   const [mapInstance, setMapInstance] = useState<maplibregl.Map | null>(null);

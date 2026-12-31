@@ -3,6 +3,7 @@ import test from "node:test";
 import { JOURNEY_SHEET, dragMovesSheet, getSnapPointFromHeight, getVelocitySnapPoint, restingPoints } from "../app/components/sheet/useDraggableSheet.ts";
 import {
   INITIAL_TRANSIT_SELECTION_STATE,
+  selectionOnMap,
   transitSelectionReducer,
   viewOf,
   type TransitSelectionAction,
@@ -208,4 +209,34 @@ test("going back after a journey ended does not open the lines it had, nor those
   assert.equal(back(first, second).focusedLine, "0.333");
   assert.deepEqual(back(over, second).selectedLines, ["0.333", "0.222"]);
   assert.equal(back(over, second).focusedLine, "0.222");
+});
+
+const line = (name: string) => ({ ...option, id: name, legs: [{ ...leg, line: name }] }) as JourneyOption;
+
+test("a new search never shows the journey in progress as its answer, late or failed", () => {
+  const GUARA = { name: "Estação Guará", lat: -15.82, lng: -47.98 };
+  const followed = run([
+    { type: "SET_PLANNER_OPEN", open: true },
+    { type: "SET_ORIGIN", place: HOME },
+    { type: "SET_DESTINATION", place: UCB },
+    { type: "PREVIEW_JOURNEY", option },
+    { type: "SELECT_JOURNEY", option },
+  ]);
+  const others = run([{ type: "SET_PLANNER_OPEN", open: true, view: "results" }], followed);
+  assert.equal(selectionOnMap(others).journey?.id, "a", "the search it came from is still there");
+
+  // The planner takes its route back as soon as the search is another, until there is an answer.
+  const searching = run(
+    [{ type: "SET_DESTINATION", place: GUARA }, { type: "PLAN" }, { type: "PREVIEW_JOURNEY", option: null }],
+    others,
+  );
+  const onMap = selectionOnMap(searching);
+  assert.deepEqual([onMap.journey, onMap.selectedLines, onMap.destination], [null, [], GUARA]);
+
+  // A failure leaves it without an answer: the journey goes on, and is back once the planner closes.
+  const closed = run([{ type: "SET_PLANNER_OPEN", open: false }], searching);
+  assert.deepEqual([searching.journey?.id, selectionOnMap(closed).journey?.id], ["a", "a"]);
+
+  const answered = run([{ type: "PREVIEW_JOURNEY", option: line("0.350") }], searching);
+  assert.deepEqual(selectionOnMap(answered).selectedLines, ["0.350"]);
 });

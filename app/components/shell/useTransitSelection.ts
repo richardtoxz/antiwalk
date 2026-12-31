@@ -75,6 +75,16 @@ export const viewOf = ({
 });
 export type TransitView = ReturnType<typeof viewOf>;
 
+/**
+ * What the map shows: a route being looked at in the planner is there as it will be once followed, with its
+ * lines and their buses. While there is none, the journey in progress is not the answer to what was asked.
+ */
+export function selectionOnMap(state: TransitSelectionState): TransitSelectionState {
+  if (!state.plannerOpen) return state;
+  if (state.preview) return transitSelectionReducer(state, { type: "SELECT_JOURNEY", option: state.preview });
+  return state.journey ? transitSelectionReducer(state, { type: "CLEAR_JOURNEY" }) : state;
+}
+
 /** What the page opens with: the link and what this device left open. */
 export interface Hydration {
   target: LinkTarget;
