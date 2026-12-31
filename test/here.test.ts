@@ -38,9 +38,9 @@ function device(...fixes: Fix[]) {
     },
   };
 }
-const ask = (geolocation: ReturnType<typeof device>, granted = true) => {
+const ask = (geolocation: ReturnType<typeof device>, asking = () => false) => {
   const answers: (number | string)[] = [];
-  askPosition(geolocation, { timeout: 8_000, maximumAge: 10_000, goodEnough: 100, granted }, ({ accuracy }) => answers.push(accuracy), (kind) => answers.push(kind));
+  askPosition(geolocation, { timeout: 8_000, maximumAge: 10_000, goodEnough: 100, asking }, ({ accuracy }) => answers.push(accuracy), (kind) => answers.push(kind));
   return answers;
 };
 
@@ -61,10 +61,20 @@ test("a good position is used at once, and a rough one only when no better comes
 
 test("not knowing where the passenger is ends in an answer, but gives them time to allow it", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  const seconds = (count: number) => {
+    for (let second = 0; second < count; second++) t.mock.timers.tick(1_000);
+  };
   assert.deepEqual(ask(device({ code: 1 })), ["denied"]);
   assert.deepEqual(ask(device({ code: 3 })), ["unavailable"]);
   const silent = ask(device());
-  const asking = ask(device(), false);
-  t.mock.timers.tick(10_000);
-  assert.deepEqual([silent, asking], [["unavailable"], []]);
+  let open = true;
+  const asked = ask(device(), () => open);
+  seconds(10);
+  assert.deepEqual([silent, asked], [["unavailable"], []]);
+  seconds(50);
+  open = false;
+  seconds(9);
+  assert.deepEqual(asked, [], "from the answer on, the device has all its time");
+  seconds(1);
+  assert.deepEqual(asked, ["unavailable"]);
 });

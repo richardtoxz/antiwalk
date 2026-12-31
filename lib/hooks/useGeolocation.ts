@@ -83,6 +83,8 @@ export function useGeolocation(
 
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
+  /** Ends the request under way with a failure. Null when there is none. */
+  const failRequestRef = useRef<((kind: GeolocationErrorKind) => void) | null>(null);
   const statusRef = useRef<GeolocationStatus>("idle");
   const positionRef = useRef<GeoCoords | null>(null);
   const permissionRef = useRef(permission);
@@ -124,6 +126,7 @@ export function useGeolocation(
 
   const cancel = useCallback(() => {
     requestIdRef.current += 1;
+    failRequestRef.current = null;
     setIsLocating(false);
     setStatus((current) =>
       current === "locating" ? (positionRef.current ? "ready" : "idle") : current,
@@ -160,6 +163,22 @@ export function useGeolocation(
         setStatus("locating");
       }
 
+      const isCurrent = () => mountedRef.current && requestIdRef.current === requestId;
+      const fail = (kind: GeolocationErrorKind) => {
+        if (!isCurrent() || !failRequestRef.current) return;
+        failRequestRef.current = null;
+        const message = kind === "denied" ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE;
+
+        setIsLocating(false);
+        setError(message);
+        if (kind === "denied" || !positionRef.current) {
+          statusRef.current = kind;
+          setStatus(kind);
+        }
+        errorCb?.(kind, message);
+      };
+      failRequestRef.current = fail;
+
       askPosition(
         navigator.geolocation,
         {
@@ -167,10 +186,11 @@ export function useGeolocation(
           timeout: callOptions.timeout ?? timeout,
           maximumAge: callOptions.maximumAge ?? maximumAge,
           goodEnough: callOptions.goodEnough,
-          granted: permissionRef.current === "granted",
+          asking: () => isCurrent() && permissionRef.current === "prompt",
         },
         ({ latitude: lat, longitude: lng }) => {
-          if (!mountedRef.current || requestIdRef.current !== requestId) return;
+          if (!isCurrent() || !failRequestRef.current) return;
+          failRequestRef.current = null;
           const coords: GeoCoords = { lat, lng };
           positionRef.current = coords;
           statusRef.current = "ready";
@@ -180,18 +200,7 @@ export function useGeolocation(
           setError(null);
           successCb?.(coords);
         },
-        (kind) => {
-          if (!mountedRef.current || requestIdRef.current !== requestId) return;
-          const message = kind === "denied" ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE;
-
-          setIsLocating(false);
-          setError(message);
-          if (kind === "denied" || !positionRef.current) {
-            statusRef.current = kind;
-            setStatus(kind);
-          }
-          errorCb?.(kind, message);
-        },
+        fail,
       );
 
       return true;
@@ -224,12 +233,13 @@ export function useGeolocation(
 
       if (nextState === "granted") {
         setError(null);
-        if (autoLocateRef.current || statusRef.current === "denied") {
+        // A request under way gets its answer now, and whoever made it is waiting for it.
+        if (!failRequestRef.current && (autoLocateRef.current || statusRef.current === "denied")) {
           locate();
         }
       } else if (nextState === "denied") {
-        requestIdRef.current += 1;
-        setIsLocating(false);
+        // This can come before the browser answers the request, which whoever made it still needs.
+        failRequestRef.current?.("denied");
         if (statusRef.current !== "idle") {
           statusRef.current = "denied";
           setStatus("denied");
@@ -244,7 +254,7 @@ export function useGeolocation(
         if (cancelled || !mountedRef.current) return;
         permissionStatus = perm;
         setPermission(perm.state);
-        if (perm.state === "granted" && autoLocateRef.current) {
+        if (perm.state === "granted" && autoLocateRef.current && !failRequestRef.current) {
           locate();
         }
         if (typeof perm.addEventListener === "function") {

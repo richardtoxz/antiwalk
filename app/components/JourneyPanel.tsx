@@ -273,6 +273,12 @@ export default function JourneyPanel({
   useEffect(() => {
     turnstileStatusRef.current = turnstileStatus;
   }, [turnstileStatus]);
+  /** The check of this search stopped to ask something of the passenger. */
+  const checkStoppedRef = useRef(false);
+  const handleTurnstileStatus = useCallback((status: TurnstileStatus) => {
+    setTurnstileStatus(status);
+    if (status !== "working") checkStoppedRef.current = true;
+  }, []);
   const startSearch = useCallback((query: SubmittedQuery) => {
     setPending(query);
     // Asking for routes is also asking for another try at a check that had failed.
@@ -394,6 +400,7 @@ export default function JourneyPanel({
   const handleDestinationChange = useCallback(
     (place: Place | null) => {
       cancelInFlightRequest();
+      setLocateFailure(null);
       onDestination(place);
     },
     [cancelInFlightRequest, onDestination],
@@ -505,11 +512,14 @@ export default function JourneyPanel({
 
   useEffect(() => {
     if (!pending || (TURNSTILE_ENABLED && !turnstileToken)) return;
-    const frame = window.requestAnimationFrame(() =>
-      submitJourneys({ ...pending, token: turnstileToken, temporalPlanning }),
-    );
+    const frame = window.requestAnimationFrame(() => {
+      submitJourneys({ ...pending, token: turnstileToken, temporalPlanning });
+      // Whoever got through the check inside the form is waiting for the routes, which are on the map.
+      if (checkStoppedRef.current && !isDesktop) onView("results");
+      checkStoppedRef.current = false;
+    });
     return () => window.cancelAnimationFrame(frame);
-  }, [pending, turnstileToken, temporalPlanning, submitJourneys]);
+  }, [pending, turnstileToken, temporalPlanning, submitJourneys, isDesktop, onView]);
 
   const rawOptions = useMemo(
     () => journeyData?.options ?? [],
@@ -770,6 +780,7 @@ export default function JourneyPanel({
     );
   };
 
+  const locatingDestination = origin !== null && !isOldHere(origin, now);
   const previewedBus = previewed && firstBuses.get(previewed.id);
   const title = autoLocating
     ? "Achando sua localização…"
@@ -939,6 +950,7 @@ export default function JourneyPanel({
           }}
           onPickDestination={() => {
             cancelInFlightRequest();
+            setLocateFailure(null);
             onPick("destination");
           }}
           onTimeChange={handleTimeChange}
@@ -954,7 +966,7 @@ export default function JourneyPanel({
             onToken={setTurnstileToken}
             resetKey={turnstileResetKey}
             waiting={pending !== null && !turnstileToken}
-            onStatus={setTurnstileStatus}
+            onStatus={handleTurnstileStatus}
           />
         </div>
         {/* Room for a field to reach the top while the keyboard is open. */}
@@ -976,6 +988,19 @@ export default function JourneyPanel({
               : ""}
         </p>
         <div className={!isDesktop && !sheet ? "hidden" : undefined}>
+        {sheet && autoLocating && (
+          <button
+            type="button"
+            onClick={() => {
+              if (locatingDestination) handleDestinationChange(null);
+              else handleOriginChange(null);
+              onView("form");
+            }}
+            className="glass-interactive mb-3 min-h-11 w-full rounded-full border border-foreground/20 px-4 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {locatingDestination ? "Escolher para onde vou" : "Escolher de onde saio"}
+          </button>
+        )}
         {isLoading && (
           <div className={cn("space-y-3", !sheet && "mt-4")} aria-hidden="true">
             {[0, 1].map((idx) => (
