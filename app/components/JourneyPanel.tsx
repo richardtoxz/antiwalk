@@ -27,7 +27,7 @@ import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import { useConnection } from "./ConnectionBanner";
 import { formatDurationMinutes, getOptionTravelMinutes } from "@/lib/navigation/journey-fare";
-import TurnstileWidget, { TURNSTILE_ENABLED } from "./TurnstileWidget";
+import TurnstileWidget, { TURNSTILE_ENABLED, type TurnstileStatus } from "./TurnstileWidget";
 import { isJourneyTimeWithinBackendWindow, type JourneyTimeMode } from "./journey/DepartureTimePicker";
 import JourneyForm from "./journey/JourneyForm";
 import JourneyOptionCard from "./journey/JourneyOptionCard";
@@ -100,6 +100,8 @@ export interface JourneyPanelProps {
   origin: Place | null;
   destination: Place | null;
   autoPlanKey?: number;
+  /** A search was already made: changes to it wait for the button. */
+  searched: boolean;
   /** On phones, the routes found are a card over the map and the form is a screen of its own. */
   view: "form" | "results";
   onView: (view: "form" | "results") => void;
@@ -124,6 +126,7 @@ export default function JourneyPanel({
   origin,
   destination,
   autoPlanKey = 0,
+  searched,
   view,
   onView,
   onPlan,
@@ -165,6 +168,8 @@ export default function JourneyPanel({
   const [includeBike, setIncludeBike] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [turnstileStatus, setTurnstileStatus] = useState<TurnstileStatus>("working");
+  const [turnstileRun, setTurnstileRun] = useState(0);
   const [pending, setPending] = useState<SubmittedQuery | null>(null);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [autoLocateError, setAutoLocateError] = useState<string | null>(null);
@@ -262,6 +267,16 @@ export default function JourneyPanel({
     };
   }, []);
 
+  const turnstileStatusRef = useRef(turnstileStatus);
+  useEffect(() => {
+    turnstileStatusRef.current = turnstileStatus;
+  }, [turnstileStatus]);
+  const startSearch = useCallback((query: SubmittedQuery) => {
+    setPending(query);
+    // Asking for routes is also asking for another try at a check that had failed.
+    if (turnstileStatusRef.current === "failed") setTurnstileRun((run) => run + 1);
+  }, []);
+
   // Any change to the search makes its pending automatic plan and its error obsolete.
   const cancelInFlightRequest = useCallback(() => {
     setPending(null);
@@ -351,6 +366,8 @@ export default function JourneyPanel({
   const handleRecent = ({ origin: from, destination: to }: RecentJourney) => {
     // Kept only as a name: the passenger may be somewhere else by now.
     const isHere = (place: Place) => place.name === CURRENT_LOCATION;
+    // Cleared first: the old destination with the new origin would already be a search.
+    handleDestinationChange(null);
     handleOriginChange(isHere(from) ? null : from);
     handleDestinationChange(isHere(to) ? null : to);
     if (!isHere(from) && !isHere(to)) return;
@@ -368,6 +385,7 @@ export default function JourneyPanel({
     clearAutoGeoError();
     cancelInFlightRequest();
     setAutoLocateError(null);
+    onDestination(null);
     onOrigin(destination);
     onDestination(origin);
   }, [
@@ -436,7 +454,7 @@ export default function JourneyPanel({
           setTimeMode("now");
           setTargetTime(null);
         }
-        setPending({
+        startSearch({
           origin,
           destination,
           timeMode: late ? "now" : timeModeRef.current,
@@ -460,7 +478,7 @@ export default function JourneyPanel({
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [autoPlanKey, origin, destination, onOrigin, locateAutoOrigin]);
+  }, [autoPlanKey, origin, destination, onOrigin, locateAutoOrigin, startSearch]);
 
   useEffect(() => {
     if (!pending || (TURNSTILE_ENABLED && !turnstileToken)) return;
@@ -511,7 +529,11 @@ export default function JourneyPanel({
   // Looking onwards, the server also counts the wait before leaving: that order is of arrival.
   const byArrival = lastSubmitted?.page ? lastSubmitted.page.direction === "later" : lastSubmitted?.timeMode !== "arrive";
 
-  const isLoading = journeyMutation.isPending || autoLocating || pending !== null;
+  /** The search waits for the passenger to get through the security check. */
+  const blocked = pending !== null && turnstileStatus !== "working";
+  const isLoading = journeyMutation.isPending || autoLocating || (pending !== null && !blocked);
+  /** The search as it is in the form is already under way: there is only to go and see it. */
+  const searching = (pending !== null && !blocked) || (journeyMutation.isPending && isCurrentSubmission);
   const canSearch = Boolean(origin && destination) && !isLoading;
   const canPaginate = temporalPlanning && canSearch;
   const earlierCursor = temporalPlanning
@@ -535,7 +557,7 @@ export default function JourneyPanel({
     // The chosen time went by with the routes open: whoever is still here leaves now.
     const late = !cursor && !isJourneyTimeWithinBackendWindow(effectiveTimeMode, effectiveTargetTime, now);
     if (late) handleTimeChange("now", null);
-    setPending({
+    startSearch({
       origin,
       destination,
       timeMode: late ? "now" : effectiveTimeMode,
@@ -553,7 +575,7 @@ export default function JourneyPanel({
     if (!origin || !destination || !canSearch) return;
     const nextTime = new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString();
     handleTimeChange("depart", nextTime);
-    setPending({
+    startSearch({
       origin,
       destination,
       timeMode: "depart",
@@ -570,7 +592,7 @@ export default function JourneyPanel({
   const previewedRaw = rawOptions.find(({ id }) => id === previewed?.id) ?? null;
   useEffect(() => onPreview(previewedRaw), [previewedRaw, onPreview]);
 
-  const found = isLoading || Boolean(journeyError) || (isCurrentSubmission && journeyData !== null);
+  const found = isLoading || blocked || Boolean(journeyError) || (isCurrentSubmission && journeyData !== null);
   /** On phones, the routes are a card over the map. Without any to show, there is only the form. */
   const sheet = !isDesktop && view === "results" && found;
   const { sheetRef, currentSnap, sheetStyle, snapTo, toggle, sheetHandlers, handleKeyDown } = useDraggableSheet({
@@ -587,9 +609,9 @@ export default function JourneyPanel({
     if (!sheet || (!isLoading && hasRoute)) return;
     contentRef.current?.scrollTo({ top: 0 });
     // Without a route the map has nothing to show, and the buses nearby do.
-    const frame = window.requestAnimationFrame(() => snapTo(isLoading ? "half" : "full"));
+    const frame = window.requestAnimationFrame(() => snapTo(isLoading || blocked ? "half" : "full"));
     return () => window.cancelAnimationFrame(frame);
-  }, [isLoading, hasRoute, sheet, snapTo]);
+  }, [isLoading, blocked, hasRoute, sheet, snapTo]);
 
   const showPreviewed = () =>
     contentRef.current?.querySelector("li:has([aria-pressed=true])")?.scrollIntoView({ block: "start" });
@@ -718,15 +740,17 @@ export default function JourneyPanel({
     ? "Achando sua localização…"
     : isLoading
       ? "Buscando rotas…"
-      : journeyError
-        ? "A busca não funcionou"
-        : !previewed
-          ? "Nenhuma rota encontrada"
-          : previewed.id === nextBus?.option.id
-            ? "Passa primeiro"
-            : chosenId
-              ? "Rota escolhida"
-              : "Rota sugerida";
+      : blocked
+        ? "Falta a verificação"
+        : journeyError
+          ? "A busca não funcionou"
+          : !previewed
+            ? "Nenhuma rota encontrada"
+            : previewed.id === nextBus?.option.id
+              ? "Passa primeiro"
+              : chosenId
+                ? "Rota escolhida"
+                : "Rota sugerida";
   const timeSummary =
     effectiveTimeMode === "now" || !effectiveTargetTime
       ? "Sair agora"
@@ -860,8 +884,9 @@ export default function JourneyPanel({
           disconnected={disconnected}
           autoLocating={autoLocating}
           autoLocateError={autoLocateError}
-          isSubmitting={journeyMutation.isPending}
-          waiting={pending !== null}
+          isSubmitting={isDesktop && journeyMutation.isPending}
+          waiting={isDesktop && searching}
+          automatic={!searched}
           onOriginChange={handleOriginChange}
           onDestinationChange={handleDestinationChange}
           onRecent={handleRecent}
@@ -879,20 +904,22 @@ export default function JourneyPanel({
           }}
           onTimeChange={handleTimeChange}
           onIncludeBikeChange={handleIncludeBikeChange}
-          onSubmit={onPlan}
+          onSubmit={!isDesktop && searching ? () => onView("results") : onPlan}
         />
-        {/* Room for a field to reach the top while the keyboard is open. */}
-        <div className="h-[45dvh] md:hidden" aria-hidden />
         </div>
         {/* It works out of sight. Only a search that waits for it has something to show. */}
         <div className={pending ? undefined : "hidden"}>
           <TurnstileWidget
+            key={turnstileRun}
             action="journeys"
             onToken={setTurnstileToken}
             resetKey={turnstileResetKey}
             waiting={pending !== null && !turnstileToken}
+            onStatus={setTurnstileStatus}
           />
         </div>
+        {/* Room for a field to reach the top while the keyboard is open. */}
+        {!sheet && <div className="h-[45dvh] md:hidden" aria-hidden />}
 
         <div ref={resultsRef} className="scroll-mt-1" />
         {/* Always here, because screen readers miss a status that arrives with its text. */}

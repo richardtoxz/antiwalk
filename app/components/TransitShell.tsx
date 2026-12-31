@@ -536,6 +536,7 @@ export default function TransitShell() {
         origin={state.origin}
         destination={state.destination}
         autoPlanKey={state.autoPlanKey}
+        searched={state.searched}
         onOrigin={selection.setOrigin}
         onDestination={selection.setDestination}
         onClosePlanner={selection.closePlanner}

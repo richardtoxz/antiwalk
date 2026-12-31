@@ -60,6 +60,8 @@ export interface JourneyFormProps {
   onTimeChange: (mode: JourneyTimeMode, targetTime: string | null) => void;
   onIncludeBikeChange: (includeBike: boolean) => void;
   onSubmit: () => void;
+  /** The search starts by itself once both ends are known. */
+  automatic: boolean;
 }
 
 export default function JourneyForm({
@@ -86,6 +88,7 @@ export default function JourneyForm({
   onTimeChange,
   onIncludeBikeChange,
   onSubmit,
+  automatic,
 }: JourneyFormProps) {
   const savedPlaces = useSyncExternalStore(
     subscribeSavedPlaces,
@@ -345,7 +348,7 @@ export default function JourneyForm({
         type="button"
         disabled={!canSubmit}
         onClick={onSubmit}
-        className="glass-interactive mt-4 max-md:enabled:sticky max-md:enabled:bottom-2 max-md:enabled:z-10 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-base font-semibold text-primary-foreground shadow-sm disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="glass-interactive mt-4 max-md:sticky max-md:bottom-2 max-md:z-10 max-md:disabled:bg-muted max-md:disabled:text-muted-foreground max-md:disabled:opacity-100 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-base font-semibold text-primary-foreground shadow-sm disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         {(isSubmitting || waiting || autoLocating) && (
           <Loader2
@@ -358,13 +361,13 @@ export default function JourneyForm({
             ? "Localizando sua origem…"
             : isSubmitting || waiting
               ? "Buscando rotas…"
-              : "Mostrar melhores rotas"}
+              : "Ver rota"}
         </span>
       </button>
 
       {(!origin || !destination) && !autoLocating && (
         <p className="mt-2 text-xs leading-relaxed text-foreground/80">
-          Escolha {destination ? "de onde você sai" : "o destino"} e as rotas aparecem no mapa.
+          Escolha {destination ? "de onde você sai" : "o destino"} {automatic ? "e as rotas aparecem no mapa." : "e toque em Ver rota."}
         </p>
       )}
     </>

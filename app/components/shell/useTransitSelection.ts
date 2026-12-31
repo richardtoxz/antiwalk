@@ -40,6 +40,8 @@ export interface TransitSelectionState {
   origin: Place | null;
   destination: Place | null;
   autoPlanKey: number;
+  /** A search was already made here: changing it waits for the button, so that several changes are one search. */
+  searched: boolean;
   picking: PickingTarget | null;
   journey: JourneyOption | null;
   /** On phones, something else opened over the journey: its card gives way until the passenger returns to it. */
@@ -120,6 +122,7 @@ export const INITIAL_TRANSIT_SELECTION_STATE: TransitSelectionState = {
   origin: null,
   destination: null,
   autoPlanKey: 0,
+  searched: false,
   picking: null,
   journey: null,
   guideAside: false,
@@ -132,12 +135,16 @@ function parseValidRouteId(raw: number | string | undefined | null): number | nu
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-/** With both ends known there is nothing left to ask: search right away and leave the fields. */
+const bothEnds = ({ origin, destination }: TransitSelectionState) => Boolean(origin && destination);
+
 function planned(state: TransitSelectionState): TransitSelectionState {
-  return state.plannerOpen && state.origin && state.destination
-    ? { ...state, autoPlanKey: state.autoPlanKey + 1, plannerView: "results" }
+  return state.plannerOpen && bothEnds(state)
+    ? { ...state, autoPlanKey: state.autoPlanKey + 1, plannerView: "results", searched: true }
     : state;
 }
+
+/** The first time both ends are known there is nothing left to ask: search right away and leave the fields. */
+const plannedOnce = (state: TransitSelectionState) => (state.searched ? state : planned(state));
 
 export function transitSelectionReducer(
   state: TransitSelectionState,
@@ -440,6 +447,7 @@ export function transitSelectionReducer(
         destination: action.destination,
         // Without an origin, the planner looks for the current location first.
         autoPlanKey: state.autoPlanKey + 1,
+        searched: Boolean(state.origin),
         plannerView: "results",
         plannerOpen: true,
         plannerMounted: true,
@@ -454,6 +462,7 @@ export function transitSelectionReducer(
         plannerOpen: action.open,
         plannerMounted: state.plannerMounted || action.open,
         plannerView: action.view ?? state.plannerView,
+        searched: bothEnds(state) || (state.plannerOpen && state.searched),
         picking: action.open ? null : state.picking,
       };
     }
@@ -467,15 +476,17 @@ export function transitSelectionReducer(
     }
 
     case "SET_GUIDE_ASIDE": {
+      // Its lines may have been closed or turned around meanwhile: they come back with it.
+      if (!action.aside && state.journey) return transitSelectionReducer(state, { type: "SELECT_JOURNEY", option: state.journey });
       return { ...state, guideAside: action.aside, activeTab: "explore", nearbyOpen: false };
     }
 
     case "SET_ORIGIN": {
-      return action.place ? planned({ ...state, origin: action.place }) : { ...state, origin: null };
+      return action.place ? plannedOnce({ ...state, origin: action.place }) : { ...state, origin: null };
     }
 
     case "SET_DESTINATION": {
-      return action.place ? planned({ ...state, destination: action.place }) : { ...state, destination: null };
+      return action.place ? plannedOnce({ ...state, destination: action.place }) : { ...state, destination: null };
     }
 
     case "START_PICKING": {
@@ -512,7 +523,7 @@ export function transitSelectionReducer(
 
     case "COMPLETE_PICKING": {
       if (state.picking === "origin") {
-        return planned({
+        return plannedOnce({
           ...state,
           origin: action.place,
           picking: null,
@@ -522,7 +533,7 @@ export function transitSelectionReducer(
         });
       }
       if (state.picking === "destination") {
-        return planned({
+        return plannedOnce({
           ...state,
           destination: action.place,
           picking: null,

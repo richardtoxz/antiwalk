@@ -8,6 +8,8 @@ const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const TURNSTILE_SITEKEY = process.env.NEXT_PUBLIC_TURNSTILE_SITEKEY || "";
 const SCRIPT_LOAD_TIMEOUT_MS = 15_000;
+/** With no answer and nothing for the passenger to do, it is not coming. */
+const ANSWER_TIMEOUT_MS = 20_000;
 
 export const TURNSTILE_ENABLED = Boolean(TURNSTILE_SITEKEY);
 
@@ -133,13 +135,18 @@ export interface TurnstileWidgetProps {
   resetKey: number;
   /** Whoever shows the widget still has no token. */
   waiting: boolean;
+  onStatus?: (status: TurnstileStatus) => void;
 }
+
+/** Working by itself, needing a tap from the passenger, or stopped until they try again. */
+export type TurnstileStatus = "working" | "tap" | "failed";
 
 export default function TurnstileWidget({
   action,
   onToken,
   resetKey,
   waiting,
+  onStatus,
 }: TurnstileWidgetProps) {
   const { resolvedTheme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -152,6 +159,18 @@ export default function TurnstileWidget({
   useEffect(() => {
     onTokenRef.current = onToken;
   }, [onToken]);
+
+  const status: TurnstileStatus = errorMessage ? "failed" : needsTap ? "tap" : "working";
+  useEffect(() => onStatus?.(status), [onStatus, status]);
+
+  useEffect(() => {
+    if (!TURNSTILE_ENABLED || !waiting || status !== "working") return;
+    const timer = setTimeout(
+      () => setErrorMessage("A verificação de segurança demorou para responder. Tente novamente."),
+      ANSWER_TIMEOUT_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [waiting, status, retryCount]);
 
   useEffect(() => {
     if (!TURNSTILE_ENABLED) return;
@@ -190,7 +209,11 @@ export default function TurnstileWidget({
                 "Não foi possível concluir a verificação de segurança. Tente novamente.",
               );
             },
-            "before-interactive-callback": () => setNeedsTap(true),
+            "before-interactive-callback": () => {
+              if (cancelled) return;
+              setErrorMessage(null);
+              setNeedsTap(true);
+            },
             "after-interactive-callback": () => setNeedsTap(false),
           });
         } catch {

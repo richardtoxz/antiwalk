@@ -81,6 +81,7 @@ export interface ShellOverlaysProps {
   origin: Place | null;
   destination: Place | null;
   autoPlanKey: number;
+  searched: boolean;
   onOrigin: (place: Place | null) => void;
   onDestination: (place: Place | null) => void;
   onClosePlanner: () => void;
@@ -123,6 +124,7 @@ export default function ShellOverlays({
   origin,
   destination,
   autoPlanKey,
+  searched,
   onOrigin,
   onDestination,
   onClosePlanner,
@@ -269,6 +271,7 @@ export default function ShellOverlays({
               origin={origin}
               destination={destination}
               autoPlanKey={autoPlanKey}
+              searched={searched}
               onOrigin={onOrigin}
               onDestination={onDestination}
               onClose={onClosePlanner}

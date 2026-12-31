@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { JOURNEY_SHEET, dragMovesSheet, getSnapPointFromHeight, getVelocitySnapPoint } from "../app/components/sheet/useDraggableSheet.ts";
+import { JOURNEY_SHEET, dragMovesSheet, getSnapPointFromHeight, getVelocitySnapPoint, restingPoints } from "../app/components/sheet/useDraggableSheet.ts";
 import {
   INITIAL_TRANSIT_SELECTION_STATE,
   transitSelectionReducer,
@@ -8,7 +8,7 @@ import {
   type TransitSelectionAction,
   type TransitSelectionState,
 } from "../app/components/shell/useTransitSelection.ts";
-import { journeyHeadline, type JourneyMoment } from "../lib/navigation/journey-guide.ts";
+import { currentMoment, journeyHeadline, type JourneyMoment } from "../lib/navigation/journey-guide.ts";
 import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
 const HOME = { name: "Casa", lat: -15.79, lng: -47.88 };
@@ -43,12 +43,45 @@ test("the search starts by itself as soon as both ends are known", () => {
   assert.deepEqual([cleared.autoPlanKey, cleared.plannerView], [1, "form"]);
 
   const picked = run([{ type: "START_PICKING", target: "destination" }, { type: "COMPLETE_PICKING", place: UCB }], cleared);
-  assert.deepEqual([picked.autoPlanKey, picked.plannerView, picked.plannerOpen], [2, "results", true]);
+  assert.deepEqual([picked.autoPlanKey, picked.plannerView, picked.plannerOpen], [1, "form", true]);
+});
+
+test("changing a search already made waits for the button, however many things change", () => {
+  const made = run([
+    { type: "SET_PLANNER_OPEN", open: true },
+    { type: "SET_ORIGIN", place: HOME },
+    { type: "SET_DESTINATION", place: UCB },
+    { type: "SET_PLANNER_OPEN", open: true, view: "form" },
+  ]);
+  const WORK = { name: "Trabalho", lat: -15.7, lng: -47.9 };
+  // Swapped, then both places changed one by one.
+  const edited = run(
+    [
+      { type: "SET_DESTINATION", place: null },
+      { type: "SET_ORIGIN", place: UCB },
+      { type: "SET_DESTINATION", place: HOME },
+      { type: "SET_ORIGIN", place: null },
+      { type: "SET_ORIGIN", place: WORK },
+      { type: "SET_DESTINATION", place: UCB },
+    ],
+    made,
+  );
+  assert.deepEqual([edited.autoPlanKey, edited.plannerView], [1, "form"]);
+  const asked = run([{ type: "PLAN" }], edited);
+  assert.deepEqual([asked.autoPlanKey, asked.plannerView], [2, "results"]);
+
+  // Opened again with both places still there, it is still a change. With one missing, it is a new search.
+  const reopened = run([{ type: "SET_PLANNER_OPEN", open: false }, { type: "SET_PLANNER_OPEN", open: true, view: "form" }], asked);
+  assert.equal(run([{ type: "SET_DESTINATION", place: HOME }], reopened).autoPlanKey, 2);
+  const blank = run([{ type: "SET_DESTINATION", place: null }, { type: "SET_PLANNER_OPEN", open: false }, { type: "SET_PLANNER_OPEN", open: true, view: "form" }], asked);
+  assert.equal(run([{ type: "SET_DESTINATION", place: HOME }], blank).autoPlanKey, 3);
 });
 
 test("a destination from the search bar goes to the routes, and a saved place outside the planner does not", () => {
   const to = run([{ type: "OPEN_PLANNER_TO", destination: UCB }]);
   assert.deepEqual([to.plannerOpen, to.plannerView, to.autoPlanKey], [true, "results", 1]);
+  // The current location arrives after it, and completes the search.
+  assert.equal(run([{ type: "SET_ORIGIN", place: HOME }], to).autoPlanKey, 2);
 
   const closed = run([{ type: "SET_ORIGIN", place: HOME }, { type: "SET_DESTINATION", place: UCB }]);
   assert.equal(closed.autoPlanKey, 0);
@@ -85,6 +118,29 @@ test("the lowered card says the next bus and in how long, or where to get off", 
   assert.equal(journeyHeadline([moment("alight", -1)], now), null);
 });
 
+test("going back to the trip brings back its lines", () => {
+  const trip = run([{ type: "SELECT_JOURNEY", option }]);
+  const away = run([{ type: "SET_GUIDE_ASIDE", aside: true }, { type: "REMOVE_LINE", line: "0.809" }], trip);
+  assert.deepEqual(away.selectedLines, []);
+  const back = run([{ type: "SET_GUIDE_ASIDE", aside: false }], away);
+  assert.deepEqual([back.selectedLines, back.guideAside], [["0.809"], false]);
+});
+
+test("the GPS at the end of a walk goes on to the next step, and otherwise the clock does", () => {
+  const walk = { ...leg, mode: "walk" } as JourneyLeg;
+  const moments = [
+    { step: "go", leg: walk, until: 10 },
+    { step: "go", leg: walk, until: 20 },
+    { step: "board", leg, until: 30 },
+    { step: "alight", leg, until: 40 },
+  ] as JourneyMoment[];
+  assert.equal(currentMoment(moments, 5, null), 0);
+  assert.equal(currentMoment(moments, 5, walk), 2, "at the stop before the time to leave");
+  assert.equal(currentMoment(moments, 35, walk), 3);
+  assert.equal(currentMoment(moments, 5, { ...walk }), 0, "a walk of another journey");
+  assert.equal(currentMoment(moments.slice(0, 2), 5, walk), -1, "nothing left after the last walk");
+});
+
 test("dragging moves the card without stealing the list's scroll or sideways gestures", () => {
   const drag = (dx: number, dy: number, inContent = true, scrollTop = 0) => ({ dx, dy, inContent, scrollTop });
   assert.equal(dragMovesSheet(drag(0, -20), "half"), true);
@@ -105,4 +161,15 @@ test("the card of a route stops at a line, at the middle or at the top", () => {
   assert.equal(getVelocitySnapPoint(40, 0.8, points), "full");
   assert.equal(getVelocitySnapPoint(40, 0.8, points, "peek"), "half", "a quick pull from the line shows the middle first");
   assert.equal(getVelocitySnapPoint(80, 0.8, points, "peek"), "full");
+});
+
+test("on a phone on its side, the card goes down from where it really is", () => {
+  // 331 px high: the 260 px that the middle needs are 79% of the screen.
+  const stops = restingPoints(JOURNEY_SHEET, 331 / 16);
+  assert.ok(stops.half > 78 && stops.full >= stops.half && stops.peek < 18);
+  assert.equal(getVelocitySnapPoint(45, -0.8, stops), "peek", "a quick pull down");
+  assert.equal(getSnapPointFromHeight(40, stops), "peek", "a slow one past the middle of the way");
+  assert.equal(getSnapPointFromHeight(70, stops), "half");
+  // On its feet nothing changes.
+  assert.deepEqual(restingPoints(JOURNEY_SHEET, 844 / 16).full, JOURNEY_SHEET.points.full);
 });
