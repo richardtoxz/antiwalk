@@ -1,10 +1,12 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   ArrowDownUp,
   Bike,
   Briefcase,
+  ChevronDown,
+  Clock,
   History,
   Home,
   Loader2,
@@ -22,9 +24,8 @@ import {
   readSavedPlacesOnServer,
   subscribeSavedPlaces,
 } from "@/lib/navigation/saved-places";
-import type { Place } from "@/lib/transport/journeys";
+import { clockWithDay, type Place } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
-import TurnstileWidget, { TURNSTILE_ENABLED } from "../TurnstileWidget";
 import DepartureTimePicker, {
   isJourneyTimeWithinBackendWindow,
   type JourneyTimeMode,
@@ -48,8 +49,8 @@ export interface JourneyFormProps {
   autoLocating: boolean;
   autoLocateError: string | null;
   isSubmitting: boolean;
-  turnstileToken: string;
-  turnstileResetKey: number;
+  /** The search waits for the security check. */
+  waiting: boolean;
   onOriginChange: (place: Place | null) => void;
   onDestinationChange: (place: Place | null) => void;
   onRecent: (journey: RecentJourney) => void;
@@ -58,7 +59,6 @@ export interface JourneyFormProps {
   onPickDestination: () => void;
   onTimeChange: (mode: JourneyTimeMode, targetTime: string | null) => void;
   onIncludeBikeChange: (includeBike: boolean) => void;
-  onTurnstileToken: (token: string) => void;
   onSubmit: () => void;
 }
 
@@ -76,8 +76,7 @@ export default function JourneyForm({
   autoLocating,
   autoLocateError,
   isSubmitting,
-  turnstileToken,
-  turnstileResetKey,
+  waiting,
   onOriginChange,
   onDestinationChange,
   onRecent,
@@ -86,7 +85,6 @@ export default function JourneyForm({
   onPickDestination,
   onTimeChange,
   onIncludeBikeChange,
-  onTurnstileToken,
   onSubmit,
 }: JourneyFormProps) {
   const savedPlaces = useSyncExternalStore(
@@ -110,8 +108,14 @@ export default function JourneyForm({
     Boolean(origin && destination) &&
     timeValid &&
     !isSubmitting &&
-    !autoLocating &&
-    (!TURNSTILE_ENABLED || Boolean(turnstileToken));
+    !waiting &&
+    !autoLocating;
+  // On phones, what almost everyone leaves as it is takes one row.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const timeSummary =
+    effectiveTimeMode === "now" || !targetTime
+      ? "Sair agora"
+      : `${effectiveTimeMode === "arrive" ? "Chegar até" : "Sair às"} ${clockWithDay(targetTime, now)}`;
 
   return (
     <>
@@ -166,7 +170,7 @@ export default function JourneyForm({
           <div className="flex justify-center" aria-hidden="true">
             <span className="h-full w-0 border-l-2 border-dotted border-foreground/35" />
           </div>
-          <div className="flex items-center gap-2 py-2">
+          <div className="flex items-center gap-2 py-1 md:py-2">
             <div className="h-px flex-1 bg-foreground/15" aria-hidden="true" />
             <button
               type="button"
@@ -272,6 +276,26 @@ export default function JourneyForm({
         </section>
       )}
 
+      <button
+        type="button"
+        aria-expanded={moreOpen}
+        aria-controls="journey-more"
+        onClick={() => setMoreOpen(!moreOpen)}
+        className={cn(
+          CARD_SURFACE,
+          "glass-interactive mt-3 flex min-h-12 w-full items-center gap-2.5 rounded-2xl px-3.5 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden",
+        )}
+      >
+        <Clock className="h-4 w-4 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">
+          {timeSummary}
+          {temporalPlanning && (includeBike ? " · com bicicleta" : " · sem bicicleta")}
+        </span>
+        <span className="text-xs text-foreground/80">{moreOpen ? "Fechar" : "Mudar"}</span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0", moreOpen && "rotate-180")} aria-hidden />
+      </button>
+
+      <div id="journey-more" className={moreOpen ? undefined : "max-md:hidden"}>
       <DepartureTimePicker
         temporalPlanning={temporalPlanning}
         timeMode={timeMode}
@@ -315,20 +339,15 @@ export default function JourneyForm({
         </div>
       )}
 
-      <TurnstileWidget
-        action="journeys"
-        onToken={onTurnstileToken}
-        resetKey={turnstileResetKey}
-        waiting={!turnstileToken}
-      />
+      </div>
 
       <button
         type="button"
         disabled={!canSubmit}
         onClick={onSubmit}
-        className="glass-interactive mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-base font-semibold text-primary-foreground shadow-sm disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="glass-interactive mt-4 max-md:enabled:sticky max-md:enabled:bottom-2 max-md:enabled:z-10 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 text-base font-semibold text-primary-foreground shadow-sm disabled:pointer-events-none disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        {(isSubmitting || autoLocating) && (
+        {(isSubmitting || waiting || autoLocating) && (
           <Loader2
             className="h-4 w-4 animate-spin motion-reduce:animate-none"
             aria-hidden
@@ -337,7 +356,7 @@ export default function JourneyForm({
         <span>
           {autoLocating
             ? "Localizando sua origem…"
-            : isSubmitting
+            : isSubmitting || waiting
               ? "Buscando rotas…"
               : "Mostrar melhores rotas"}
         </span>
@@ -345,7 +364,7 @@ export default function JourneyForm({
 
       {(!origin || !destination) && !autoLocating && (
         <p className="mt-2 text-xs leading-relaxed text-foreground/80">
-          Escolha a origem e o destino para comparar as melhores rotas.
+          Escolha {destination ? "de onde você sai" : "o destino"} e as rotas aparecem no mapa.
         </p>
       )}
     </>

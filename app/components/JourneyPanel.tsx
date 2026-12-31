@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, RotateCcw } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { watchedStop } from "@/lib/navigation/journey-guide";
@@ -26,11 +26,14 @@ import {
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
 import { useConnection } from "./ConnectionBanner";
-import { TURNSTILE_ENABLED } from "./TurnstileWidget";
+import { formatDurationMinutes, getOptionTravelMinutes } from "@/lib/navigation/journey-fare";
+import TurnstileWidget, { TURNSTILE_ENABLED } from "./TurnstileWidget";
 import { isJourneyTimeWithinBackendWindow, type JourneyTimeMode } from "./journey/DepartureTimePicker";
 import JourneyForm from "./journey/JourneyForm";
 import JourneyOptionCard from "./journey/JourneyOptionCard";
 import NearbyBuses from "./journey/NearbyBuses";
+import SheetHandle, { JOURNEY_CARD, TripLine } from "./sheet/SheetHandle";
+import { JOURNEY_SHEET, useDraggableSheet, useIsDesktop, type SnapPoint } from "./sheet/useDraggableSheet";
 import { useTripArrivals } from "./shell/useTripArrivals";
 import {
   computeJourneyBadges,
@@ -83,6 +86,7 @@ interface JourneyRequestVars {
   sequence: number;
 }
 
+/** A search as the passenger asked for it, and as it waits for the security check. */
 interface SubmittedQuery {
   origin: Place;
   destination: Place;
@@ -96,8 +100,16 @@ export interface JourneyPanelProps {
   origin: Place | null;
   destination: Place | null;
   autoPlanKey?: number;
-  /** Controls modal visibility and focus lifecycle. Defaults to visible (and observes parent `.hidden` when omitted). */
-  open?: boolean;
+  /** On phones, the routes found are a card over the map and the form is a screen of its own. */
+  view: "form" | "results";
+  onView: (view: "form" | "results") => void;
+  /** Searches with what is in the form. */
+  onPlan: () => void;
+  /** The route to draw on the map while the passenger compares them. */
+  onPreview: (option: JourneyOption | null) => void;
+  onSnap: (snap: SnapPoint) => void;
+  /** Controls modal visibility and focus lifecycle. */
+  open: boolean;
   /** Opens at the routes already found instead of the form. */
   resume: boolean;
   onOrigin: (p: Place | null) => void;
@@ -112,7 +124,12 @@ export default function JourneyPanel({
   origin,
   destination,
   autoPlanKey = 0,
-  open,
+  view,
+  onView,
+  onPlan,
+  onPreview,
+  onSnap,
+  open: isOpen,
   resume,
   onOrigin,
   onDestination,
@@ -121,42 +138,14 @@ export default function JourneyPanel({
   onSelect,
   onOpenStop,
 }: JourneyPanelProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isDesktop = useIsDesktop();
   const closeRef = useRef(onClose);
   const resumeRef = useRef(resume);
-  const [domVisible, setDomVisible] = useState(true);
 
   useEffect(() => {
     closeRef.current = onClose;
     resumeRef.current = resume;
   }, [onClose, resume]);
-
-  // Support callers that keep JourneyPanel mounted inside a `.hidden` wrapper without passing `open`.
-  useEffect(() => {
-    if (open !== undefined) return;
-    const node = dialogRef.current;
-    const parent = node?.parentElement;
-    if (!node || !parent || typeof MutationObserver === "undefined") return;
-
-    const syncVisibility = () => {
-      setDomVisible(!node.closest(".hidden"));
-    };
-
-    const observer = new MutationObserver(syncVisibility);
-    observer.observe(parent, {
-      attributes: true,
-      attributeFilter: ["class", "hidden", "aria-hidden"],
-    });
-    const frame = window.requestAnimationFrame(syncVisibility);
-
-    return () => {
-      window.cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [open]);
-
-  const isOpen = open ?? domVisible;
 
   const now = useVisibleClock();
   const visible = usePageVisible();
@@ -176,6 +165,8 @@ export default function JourneyPanel({
   const [includeBike, setIncludeBike] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [pending, setPending] = useState<SubmittedQuery | null>(null);
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const [autoLocateError, setAutoLocateError] = useState<string | null>(null);
   const [lastSubmitted, setLastSubmitted] = useState<SubmittedQuery | null>(
     null,
@@ -187,14 +178,11 @@ export default function JourneyPanel({
   const abortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
   const handledAutoKeyRef = useRef(0);
-  const pendingTurnstilePlanRef = useRef(false);
   const originRef = useRef(origin);
   const destinationRef = useRef(destination);
   const timeModeRef = useRef(timeMode);
   const targetTimeRef = useRef(targetTime);
   const includeBikeRef = useRef(includeBike);
-  const temporalPlanningRef = useRef(temporalPlanning);
-  const turnstileTokenRef = useRef(turnstileToken);
 
   useEffect(() => {
     originRef.current = origin;
@@ -215,14 +203,6 @@ export default function JourneyPanel({
   useEffect(() => {
     includeBikeRef.current = includeBike;
   }, [includeBike]);
-
-  useEffect(() => {
-    temporalPlanningRef.current = temporalPlanning;
-  }, [temporalPlanning]);
-
-  useEffect(() => {
-    turnstileTokenRef.current = turnstileToken;
-  }, [turnstileToken]);
 
   const {
     isLocating: autoLocating,
@@ -270,15 +250,6 @@ export default function JourneyPanel({
     },
   });
 
-  // The form fills a phone screen: without this, nobody sees that the routes arrived below it.
-  const resultsRef = useRef<HTMLDivElement>(null);
-  const { isPending } = journeyMutation;
-  useEffect(() => {
-    if (!isPending && !journeyData && !journeyError) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    resultsRef.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
-  }, [isPending, journeyData, journeyError]);
-
   const mutateJourneysRef = useRef(journeyMutation.mutate);
   useEffect(() => {
     mutateJourneysRef.current = journeyMutation.mutate;
@@ -293,7 +264,7 @@ export default function JourneyPanel({
 
   // Any change to the search makes its pending automatic plan and its error obsolete.
   const cancelInFlightRequest = useCallback(() => {
-    pendingTurnstilePlanRef.current = false;
+    setPending(null);
     setJourneyError(null);
     if (abortRef.current) {
       requestSeqRef.current += 1;
@@ -303,16 +274,7 @@ export default function JourneyPanel({
   }, []);
 
   const submitJourneys = useCallback(
-    (params: {
-      origin: Place;
-      destination: Place;
-      token?: string;
-      timeMode: JourneyTimeMode;
-      targetTime: string | null;
-      includeBike: boolean;
-      temporalPlanning: boolean;
-      page?: JourneyPageCursor | null;
-    }) => {
+    (params: SubmittedQuery & { token: string; temporalPlanning: boolean }) => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -324,9 +286,9 @@ export default function JourneyPanel({
           ? "depart"
           : params.timeMode;
       const normalizedTargetTime =
-        effectiveTimeMode === "now" ? null : (params.targetTime ?? null);
+        effectiveTimeMode === "now" ? null : params.targetTime;
       const effectiveIncludeBike = effectiveTemporal && params.includeBike;
-      const effectivePage = effectiveTemporal ? (params.page ?? null) : null;
+      const effectivePage = effectiveTemporal ? params.page : null;
 
       setLastSubmitted({
         origin: params.origin,
@@ -336,11 +298,12 @@ export default function JourneyPanel({
         includeBike: effectiveIncludeBike,
         page: effectivePage,
       });
+      setPending(null);
       setJourneyData(null);
       setJourneyError(null);
+      setChosenId(null);
       // Each token is good for one request: ask for the next one as this one leaves.
       if (TURNSTILE_ENABLED) {
-        turnstileTokenRef.current = "";
         setTurnstileToken("");
         setTurnstileResetKey((k) => k + 1);
       }
@@ -437,7 +400,8 @@ export default function JourneyPanel({
   useEffect(() => {
     if (isOpen) return;
     cancelAutoGeo();
-    pendingTurnstilePlanRef.current = false;
+    const frame = window.requestAnimationFrame(() => setPending(null));
+    return () => window.cancelAnimationFrame(frame);
   }, [isOpen, cancelAutoGeo]);
 
   // Whoever already shared their location most often leaves from there. Decided once per opening,
@@ -458,60 +422,34 @@ export default function JourneyPanel({
     });
   }, [isOpen, origin, destination, locationPermission, locateAutoOrigin, onOrigin]);
 
-  // Auto-plan when opened from SearchBar "Ir até..."
+  // Searches by itself once both ends are known. Without an origin, it leaves from here.
   useEffect(() => {
-    if (!autoPlanKey || handledAutoKeyRef.current === autoPlanKey || !destination) {
-      return;
-    }
-
-    if (origin) {
-      if (TURNSTILE_ENABLED && !turnstileToken) return;
-      const frame = window.requestAnimationFrame(() => {
-        if (handledAutoKeyRef.current === autoPlanKey) return;
-        handledAutoKeyRef.current = autoPlanKey;
-        pendingTurnstilePlanRef.current = false;
-        setAutoLocateError(null);
-        submitJourneys({
-          origin,
-          destination,
-          token: turnstileToken || undefined,
-          timeMode: timeModeRef.current,
-          targetTime: targetTimeRef.current,
-          includeBike: includeBikeRef.current,
-          temporalPlanning: temporalPlanningRef.current,
-        });
-      });
-      return () => window.cancelAnimationFrame(frame);
-    }
-
+    if (!autoPlanKey || handledAutoKeyRef.current === autoPlanKey || !destination) return;
     const frame = window.requestAnimationFrame(() => {
       if (handledAutoKeyRef.current === autoPlanKey) return;
       handledAutoKeyRef.current = autoPlanKey;
       setAutoLocateError(null);
+      if (origin) {
+        // The chosen time may have gone by since: whoever is still here leaves now.
+        const late = !isJourneyTimeWithinBackendWindow(timeModeRef.current, targetTimeRef.current, Date.now());
+        if (late) {
+          setTimeMode("now");
+          setTargetTime(null);
+        }
+        setPending({
+          origin,
+          destination,
+          timeMode: late ? "now" : timeModeRef.current,
+          targetTime: late ? null : targetTimeRef.current,
+          includeBike: includeBikeRef.current,
+          page: null,
+        });
+        return;
+      }
       locateAutoOrigin({
-        onSuccess: (coords) => {
-          if (originRef.current) return;
-          const located: Place = {
-            name: CURRENT_LOCATION,
-            lat: coords.lat,
-            lng: coords.lng,
-          };
-          onOrigin(located);
-          const target = destinationRef.current;
-          if (!target) return;
-          if (!TURNSTILE_ENABLED || turnstileTokenRef.current) {
-            submitJourneys({
-              origin: located,
-              destination: target,
-              token: turnstileTokenRef.current || undefined,
-              timeMode: timeModeRef.current,
-              targetTime: targetTimeRef.current,
-              includeBike: includeBikeRef.current,
-              temporalPlanning: temporalPlanningRef.current,
-            });
-          } else {
-            pendingTurnstilePlanRef.current = true;
-          }
+        // With the origin known, the search starts over from the top.
+        onSuccess: ({ lat, lng }) => {
+          if (!originRef.current) onOrigin({ name: CURRENT_LOCATION, lat, lng });
         },
         onError: () => {
           if (originRef.current) return;
@@ -521,101 +459,16 @@ export default function JourneyPanel({
         },
       });
     });
-
     return () => window.cancelAnimationFrame(frame);
-  }, [
-    autoPlanKey,
-    origin,
-    destination,
-    turnstileToken,
-    onOrigin,
-    locateAutoOrigin,
-    submitJourneys,
-  ]);
+  }, [autoPlanKey, origin, destination, onOrigin, locateAutoOrigin]);
 
   useEffect(() => {
-    if (
-      !pendingTurnstilePlanRef.current ||
-      !turnstileToken ||
-      !origin ||
-      !destination
-    ) {
-      return;
-    }
-    pendingTurnstilePlanRef.current = false;
-    const frame = window.requestAnimationFrame(() => {
-      submitJourneys({
-        origin,
-        destination,
-        token: turnstileToken,
-        timeMode: timeModeRef.current,
-        targetTime: targetTimeRef.current,
-        includeBike: includeBikeRef.current,
-        temporalPlanning: temporalPlanningRef.current,
-      });
-    });
+    if (!pending || (TURNSTILE_ENABLED && !turnstileToken)) return;
+    const frame = window.requestAnimationFrame(() =>
+      submitJourneys({ ...pending, token: turnstileToken, temporalPlanning }),
+    );
     return () => window.cancelAnimationFrame(frame);
-  }, [turnstileToken, origin, destination, submitJourneys]);
-
-  // Modal focus management, focus restoration, Escape close, and Tab focus-trap driven by `isOpen`.
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const dialog = dialogRef.current;
-    previousFocusRef.current = document.activeElement as HTMLElement | null;
-
-    const focusFrame = window.requestAnimationFrame(() => {
-      if (!dialog) return;
-      const results = resumeRef.current && dialog.querySelector<HTMLElement>("[data-results]");
-      // The current location can fill the origin before this runs.
-      const inputs = [...dialog.querySelectorAll<HTMLInputElement>("#journey-origin, #journey-destination")];
-      const firstInput = inputs.find((input) => !input.value) ?? inputs[0];
-      if (results) {
-        results.focus({ preventScroll: true });
-        results.scrollIntoView({ block: "start" });
-      } else if (firstInput) {
-        firstInput.focus();
-      } else {
-        dialog.focus();
-      }
-    });
-
-    let tab: KeyboardEvent | null = null;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!dialog) return;
-
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        event.preventDefault();
-        closeRef.current();
-        return;
-      }
-
-      tab = event.key === "Tab" ? event : null;
-    };
-
-    // Bring the focus back only after it leaves: the security check lives in a closed
-    // shadow root, so no list of focusable elements could include it.
-    const handleFocusIn = (event: FocusEvent) => {
-      const backwards = tab?.shiftKey;
-      tab = null;
-      if (backwards === undefined || !dialog || dialog.contains(event.target as Node)) return;
-      const focusables = getFocusableElements(dialog);
-      (backwards ? focusables.at(-1) : focusables[0])?.focus();
-    };
-
-    document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("focusin", handleFocusIn);
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("focusin", handleFocusIn);
-      const restoreTarget = previousFocusRef.current;
-      if (restoreTarget && restoreTarget.isConnected) {
-        restoreTarget.focus();
-      }
-      previousFocusRef.current = null;
-    };
-  }, [isOpen]);
+  }, [pending, turnstileToken, temporalPlanning, submitJourneys]);
 
   const rawOptions = useMemo(
     () => journeyData?.options ?? [],
@@ -658,11 +511,8 @@ export default function JourneyPanel({
   // Looking onwards, the server also counts the wait before leaving: that order is of arrival.
   const byArrival = lastSubmitted?.page ? lastSubmitted.page.direction === "later" : lastSubmitted?.timeMode !== "arrive";
 
-  const isLoading = journeyMutation.isPending || autoLocating;
-  const canSearch =
-    Boolean(origin && destination) &&
-    !isLoading &&
-    (!TURNSTILE_ENABLED || Boolean(turnstileToken));
+  const isLoading = journeyMutation.isPending || autoLocating || pending !== null;
+  const canSearch = Boolean(origin && destination) && !isLoading;
   const canPaginate = temporalPlanning && canSearch;
   const earlierCursor = temporalPlanning
     ? pageFrom(journeyData?.pagination?.earlier, now)
@@ -685,14 +535,12 @@ export default function JourneyPanel({
     // The chosen time went by with the routes open: whoever is still here leaves now.
     const late = !cursor && !isJourneyTimeWithinBackendWindow(effectiveTimeMode, effectiveTargetTime, now);
     if (late) handleTimeChange("now", null);
-    submitJourneys({
+    setPending({
       origin,
       destination,
-      token: turnstileToken || undefined,
       timeMode: late ? "now" : effectiveTimeMode,
       targetTime: late ? null : effectiveTargetTime,
       includeBike: effectiveIncludeBike,
-      temporalPlanning,
       page: cursor,
     });
   };
@@ -705,15 +553,134 @@ export default function JourneyPanel({
     if (!origin || !destination || !canSearch) return;
     const nextTime = new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString();
     handleTimeChange("depart", nextTime);
-    submitJourneys({
+    setPending({
       origin,
       destination,
-      token: turnstileToken || undefined,
       timeMode: "depart",
       targetTime: nextTime,
       includeBike: effectiveIncludeBike,
-      temporalPlanning,
+      page: null,
     });
+  };
+
+  const previewed = isCurrentSubmission && !isLoading
+    ? (currentOptions.find(({ id }) => id === chosenId) ?? nextBus?.option ?? sortedOptions[0])
+    : undefined;
+  // The guide and the map follow the bus by its time in the search.
+  const previewedRaw = rawOptions.find(({ id }) => id === previewed?.id) ?? null;
+  useEffect(() => onPreview(previewedRaw), [previewedRaw, onPreview]);
+
+  const found = isLoading || Boolean(journeyError) || (isCurrentSubmission && journeyData !== null);
+  /** On phones, the routes are a card over the map. Without any to show, there is only the form. */
+  const sheet = !isDesktop && view === "results" && found;
+  const { sheetRef, currentSnap, sheetStyle, snapTo, toggle, sheetHandlers, handleKeyDown } = useDraggableSheet({
+    isDesktop,
+    isMobileDraggable: sheet && isOpen,
+    selectionKey: "",
+    layout: JOURNEY_SHEET,
+    onSnap,
+  });
+  const collapsed = sheet && currentSnap === "peek";
+  const contentRef = useRef<HTMLDivElement>(null);
+  const hasRoute = Boolean(previewed);
+  useEffect(() => {
+    if (!sheet || (!isLoading && hasRoute)) return;
+    contentRef.current?.scrollTo({ top: 0 });
+    // Without a route the map has nothing to show, and the buses nearby do.
+    const frame = window.requestAnimationFrame(() => snapTo(isLoading ? "half" : "full"));
+    return () => window.cancelAnimationFrame(frame);
+  }, [isLoading, hasRoute, sheet, snapTo]);
+
+  const showPreviewed = () =>
+    contentRef.current?.querySelector("li:has([aria-pressed=true])")?.scrollIntoView({ block: "start" });
+  // Choosing another route is asking to see it: the card gives way to the map and stays on that route.
+  const handlePreview = (id: string) => {
+    setChosenId(id);
+    if (!sheet) return;
+    snapTo("half");
+    window.requestAnimationFrame(showPreviewed);
+  };
+  // The form and the routes share one scroll on phones: each opens at what matters in it.
+  useEffect(() => {
+    if (isDesktop) return;
+    contentRef.current?.scrollTo({ top: 0 });
+    if (sheet) showPreviewed();
+  }, [isDesktop, sheet]);
+
+  // The form fills the panel: without this, nobody sees that the routes arrived below it.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const { isPending } = journeyMutation;
+  useEffect(() => {
+    if (!isDesktop || (!isPending && !journeyData && !journeyError)) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    resultsRef.current?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  }, [isDesktop, isPending, journeyData, journeyError]);
+
+  // The focus goes back to where it was once the planner closes.
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    return () => {
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [isOpen]);
+
+  // The form is a modal, with the focus kept in it. The card of the routes leaves the map in use.
+  useEffect(() => {
+    if (!isOpen) return;
+    const dialog = sheetRef.current;
+
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (!dialog) return;
+      const results = resumeRef.current && dialog.querySelector<HTMLElement>("[data-results]");
+      // The current location can fill the origin before this runs.
+      const inputs = [...dialog.querySelectorAll<HTMLInputElement>("#journey-origin, #journey-destination")];
+      const firstInput = inputs.find((input) => !input.value) ?? (isDesktop ? inputs[0] : undefined);
+      if (sheet) {
+        dialog.focus({ preventScroll: true });
+      } else if (results) {
+        results.focus({ preventScroll: true });
+        results.scrollIntoView({ block: "start" });
+      } else if (firstInput) {
+        firstInput.focus();
+      } else {
+        dialog.focus();
+      }
+    });
+
+    let tab: KeyboardEvent | null = null;
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        closeRef.current();
+        return;
+      }
+      tab = event.key === "Tab" ? event : null;
+    };
+
+    // Bring the focus back only after it leaves: the security check lives in a closed
+    // shadow root, so no list of focusable elements could include it.
+    const handleFocusIn = (event: FocusEvent) => {
+      const backwards = tab?.shiftKey;
+      tab = null;
+      if (sheet || backwards === undefined || !dialog || dialog.contains(event.target as Node)) return;
+      const focusables = getFocusableElements(dialog);
+      (backwards ? focusables.at(-1) : focusables[0])?.focus();
+    };
+
+    document.addEventListener("keydown", handleDocumentKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleDocumentKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
+    };
+  }, [isOpen, sheet, isDesktop, sheetRef]);
+
+  const goBack = () => {
+    // Changing the search is a step inside it: going back returns to the routes already found.
+    if (!isDesktop && !sheet && isCurrentSubmission && journeyData) onView("results");
+    else onClose();
   };
 
   const renderOption = (option: JourneyOption) => {
@@ -725,7 +692,10 @@ export default function JourneyPanel({
         option={option}
         now={now}
         badges={badgesByOptionId[option.id] ?? []}
-        next={isNext ? nextBus! : undefined}
+        selected={option.id === previewed?.id}
+        onPreview={() => handlePreview(option.id)}
+        first={isNext}
+        bus={isNext || option.id === previewed?.id ? (bus ?? undefined) : undefined}
         quicker={isNext ? worthWaiting(nextBus!, [...firstBuses.values()]) : undefined}
         problem={
           bus?.maybeGone
@@ -738,45 +708,145 @@ export default function JourneyPanel({
         }
         originName={lastSubmitted?.origin.name ?? origin?.name}
         destinationName={lastSubmitted?.destination.name ?? destination?.name}
-        // The guide follows the bus by its time in the search.
         onSelect={() => onSelect(rawOptions.find(({ id }) => id === option.id)!)}
       />
     );
   };
 
+  const previewedBus = previewed && firstBuses.get(previewed.id);
+  const title = autoLocating
+    ? "Achando sua localização…"
+    : isLoading
+      ? "Buscando rotas…"
+      : journeyError
+        ? "A busca não funcionou"
+        : !previewed
+          ? "Nenhuma rota encontrada"
+          : previewed.id === nextBus?.option.id
+            ? "Passa primeiro"
+            : chosenId
+              ? "Rota escolhida"
+              : "Rota sugerida";
+  const timeSummary =
+    effectiveTimeMode === "now" || !effectiveTargetTime
+      ? "Sair agora"
+      : `${effectiveTimeMode === "arrive" ? "Chegar até" : "Sair às"} ${clockWithDay(effectiveTargetTime, now)}`;
+
   return (
-    <div
-      ref={dialogRef}
-      role="dialog"
-      aria-modal={isOpen ? "true" : undefined}
-      aria-hidden={!isOpen ? "true" : undefined}
-      aria-labelledby="journey-title"
-      tabIndex={-1}
-      className={cn(
-        "fixed inset-0 z-40 flex flex-col glass-panel-dense text-foreground focus:outline-none md:inset-auto md:bottom-4 md:left-[96px] md:top-4 md:w-[360px] lg:w-[400px] md:rounded-[1.75rem]",
-        !isOpen && "hidden",
-      )}
-    >
-      <header className="shrink-0 border-b border-foreground/12 safe-top">
-        <div className="flex items-center gap-2 px-3 py-2.5">
+    <>
+      {sheet && (
+        <div
+          data-map-inset="search"
+          className={cn(
+            "fixed inset-x-3 top-[max(0.75rem,env(safe-area-inset-top))] z-40 flex items-center gap-2",
+            !isOpen && "hidden",
+          )}
+        >
           <button
             type="button"
-            onClick={onClose}
+            onClick={goBack}
             aria-label="Voltar"
-            className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="glass-bar glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden />
           </button>
-          <h2
-            id="journey-title"
-            className="min-w-0 flex-1 truncate text-lg font-semibold tracking-[-0.02em]"
+          <button
+            type="button"
+            onClick={() => onView("form")}
+            className="glass-bar glass-interactive flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-4 text-left text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Traçar rota
-          </h2>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="sr-only">Mudar a busca. Para </span>
+              <span className="block truncate text-sm font-semibold">{destination?.name}</span>
+              <span className="block truncate text-xs text-foreground/80">
+                {timeSummary}
+                {effectiveIncludeBike && " · com bicicleta"}
+                {origin && ` · de ${origin.name}`}
+              </span>
+            </span>
+            <Pencil className="h-4 w-4 shrink-0" aria-hidden />
+          </button>
         </div>
-      </header>
+      )}
+      <div
+        ref={sheetRef as RefObject<HTMLDivElement | null>}
+        role={sheet ? "region" : "dialog"}
+        aria-modal={isOpen && !sheet ? "true" : undefined}
+        aria-hidden={!isOpen ? "true" : undefined}
+        aria-label={sheet ? "Rotas" : undefined}
+        aria-labelledby={sheet ? undefined : "journey-title"}
+        data-map-inset="sheet"
+        tabIndex={-1}
+        style={sheet ? sheetStyle : undefined}
+        {...sheetHandlers}
+        className={cn(
+          "z-40 focus:outline-none",
+          sheet
+            ? JOURNEY_CARD
+            : "fixed inset-0 flex flex-col glass-panel-dense text-foreground md:inset-auto md:bottom-4 md:left-[96px] md:top-4 md:w-[360px] lg:w-[400px] md:rounded-[1.75rem]",
+          !isOpen && "hidden",
+        )}
+      >
+      {sheet ? (
+        <SheetHandle
+          collapsed={collapsed}
+          onToggle={toggle}
+          onKeyDown={handleKeyDown}
+          action={
+            previewedRaw && !collapsed && (
+              <button
+                type="button"
+                onClick={() => onSelect(previewedRaw)}
+                className="glass-interactive min-h-11 rounded-full bg-cta px-4 text-sm font-bold text-cta-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Seguir rota
+              </button>
+            )
+          }
+        >
+          {collapsed && previewed ? (
+            previewedBus ? (
+              <TripLine
+                line={previewedBus.leg.line ?? "Ônibus"}
+                text={previewedBus.at <= now ? "passa agora" : `passa em ${formatDurationMinutes(Math.ceil((previewedBus.at - now) / 60_000))}`}
+                source={previewedBus.source}
+              />
+            ) : (
+              <TripLine text={`${formatDurationMinutes(getOptionTravelMinutes(previewed))} · chega às ${localTime(previewed.arrivalAt)}`} />
+            )
+          ) : (
+            <p className="truncate text-base font-semibold tracking-[-0.01em]">{title}</p>
+          )}
+        </SheetHandle>
+      ) : (
+        <header className="shrink-0 border-b border-foreground/12 safe-top">
+          <div className="flex items-center gap-2 px-3 py-1.5 md:py-2.5">
+            <button
+              type="button"
+              onClick={goBack}
+              aria-label="Voltar"
+              className="touch-target glass-interactive flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <ArrowLeft className="h-5 w-5" aria-hidden />
+            </button>
+            <h2 id="journey-title" className="min-w-0 flex-1 truncate text-lg font-semibold tracking-[-0.02em]">
+              Traçar rota
+            </h2>
+          </div>
+        </header>
+      )}
 
-      <div className="scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+      <div
+        ref={contentRef}
+        data-sheet-content={sheet ? "" : undefined}
+        inert={collapsed}
+        className={cn(
+          "scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          sheet ? "px-2.5 pb-3" : "px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3",
+          sheet && currentSnap !== "full" && "touch-none",
+        )}
+      >
+        <div className={sheet ? "hidden" : undefined}>
         <JourneyForm
           origin={origin}
           destination={destination}
@@ -791,8 +861,7 @@ export default function JourneyPanel({
           autoLocating={autoLocating}
           autoLocateError={autoLocateError}
           isSubmitting={journeyMutation.isPending}
-          turnstileToken={turnstileToken}
-          turnstileResetKey={turnstileResetKey}
+          waiting={pending !== null}
           onOriginChange={handleOriginChange}
           onDestinationChange={handleDestinationChange}
           onRecent={handleRecent}
@@ -810,21 +879,20 @@ export default function JourneyPanel({
           }}
           onTimeChange={handleTimeChange}
           onIncludeBikeChange={handleIncludeBikeChange}
-          onTurnstileToken={setTurnstileToken}
-          onSubmit={() => {
-            if (origin && destination) {
-              submitJourneys({
-                origin,
-                destination,
-                token: turnstileToken || undefined,
-                timeMode: effectiveTimeMode,
-                targetTime: effectiveTargetTime,
-                includeBike: effectiveIncludeBike,
-                temporalPlanning,
-              });
-            }
-          }}
+          onSubmit={onPlan}
         />
+        {/* Room for a field to reach the top while the keyboard is open. */}
+        <div className="h-[45dvh] md:hidden" aria-hidden />
+        </div>
+        {/* It works out of sight. Only a search that waits for it has something to show. */}
+        <div className={pending ? undefined : "hidden"}>
+          <TurnstileWidget
+            action="journeys"
+            onToken={setTurnstileToken}
+            resetKey={turnstileResetKey}
+            waiting={pending !== null && !turnstileToken}
+          />
+        </div>
 
         <div ref={resultsRef} className="scroll-mt-1" />
         {/* Always here, because screen readers miss a status that arrives with its text. */}
@@ -841,8 +909,9 @@ export default function JourneyPanel({
                   }`
               : ""}
         </p>
+        <div className={!isDesktop && !sheet ? "hidden" : undefined}>
         {isLoading && (
-          <div className="mt-4 space-y-3" aria-hidden="true">
+          <div className={cn("space-y-3", !sheet && "mt-4")} aria-hidden="true">
             {[0, 1].map((idx) => (
               <div
                 key={idx}
@@ -895,7 +964,7 @@ export default function JourneyPanel({
             role="region"
             aria-label="Rotas encontradas"
             tabIndex={-1}
-            className="mt-4 scroll-mt-3 focus:outline-none"
+            className={cn("scroll-mt-3 focus:outline-none", !sheet && "mt-4")}
           >
             {now > 0 && now - Date.parse(journeyData.calculatedAt) > 60_000 && (
               <div
@@ -1045,7 +1114,7 @@ export default function JourneyPanel({
 
             {nextBus && (
               <section aria-labelledby="next-bus-title">
-                <h3 id="next-bus-title" className="mb-2 text-base font-semibold tracking-[-0.01em]">
+                <h3 id="next-bus-title" className={cn("mb-2 text-base font-semibold tracking-[-0.01em]", sheet && "sr-only")}>
                   Primeiro ônibus que serve
                 </h3>
                 <ol>{renderOption(nextBus.option)}</ol>
@@ -1138,6 +1207,8 @@ export default function JourneyPanel({
           </div>
         )}
 
+        </div>
+
         {usesGeoapify && (
           <p className="mt-4 text-xs leading-relaxed text-foreground/75">
             Endereços e caminhos a pé:{" "}
@@ -1161,6 +1232,7 @@ export default function JourneyPanel({
           </p>
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }

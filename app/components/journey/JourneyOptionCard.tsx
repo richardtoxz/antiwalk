@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Bike,
   Bus,
@@ -47,8 +48,13 @@ export interface JourneyOptionCardProps {
   option: JourneyOption;
   now: number;
   badges: JourneyBadge[];
-  /** The bus this journey starts with, when it is the one to show first. */
-  next?: FirstBus;
+  /** The one drawn on the map. On phones the others show only what tells them apart. */
+  selected: boolean;
+  onPreview: () => void;
+  /** It starts with the first bus to pass, not only with some bus. */
+  first: boolean;
+  /** The bus this journey starts with, when it is worth showing before the rest. */
+  bus?: FirstBus;
   /** Another bus that passes later and arrives well before it. */
   quicker?: FirstBus | null;
   /** What stops this journey from working now, by the latest times of its first bus. */
@@ -98,22 +104,24 @@ function NextBusHeadline({
   const minutes = Math.ceil((at - now) / 60_000);
   const time = (ms: number) => clockWithDay(new Date(ms).toISOString(), now);
   return (
-    <div className="mb-3.5 border-b border-foreground/12 pb-3.5">
-      <div className="flex flex-wrap items-center gap-2">
-        <LineChip line={leg.line ?? "Ônibus"} color={null} />
-        <SourceBadge source={source} />
+    <div className="mb-2.5 border-b border-foreground/12 pb-2.5 md:mb-3.5 md:pb-3.5">
+      <div className="flex items-center justify-between gap-2 md:block">
+        <div className="flex flex-wrap items-center gap-2">
+          <LineChip line={leg.line ?? "Ônibus"} color={null} />
+          <SourceBadge source={source} />
+        </div>
+        <p className="whitespace-nowrap text-right text-2xl font-bold leading-tight tracking-[-0.02em] tabular-nums md:mt-2 md:text-left">
+          <span className="sr-only md:not-sr-only">{minutes <= 0 ? "Passa " : "Passa em "}</span>
+          {minutes <= 0 ? "agora" : formatDurationMinutes(minutes)}{" "}
+          <span className="text-sm font-medium tracking-normal text-foreground/80">
+            {timeWithDay(new Date(at).toISOString(), now)}
+          </span>
+        </p>
       </div>
-      <p className="mt-2 text-2xl font-bold leading-tight tracking-[-0.02em] tabular-nums">
-        {minutes <= 0 ? "Passa agora" : `Passa em ${formatDurationMinutes(minutes)}`}
-{" "}
-        <span className="text-sm font-medium tracking-normal text-foreground/80">
-          {timeWithDay(new Date(at).toISOString(), now)}
-        </span>
-      </p>
-      <p className="mt-1.5 break-words text-sm font-medium">
+      <p className="mt-1.5 break-words text-sm font-medium max-md:line-clamp-2">
         Pegue em {leg.from.name}
-        {leg.headsign ? `, sentido ${leg.headsign}` : ""}
       </p>
+      {leg.headsign && <p className="text-xs text-foreground/80 max-md:truncate md:text-sm">Sentido {leg.headsign}</p>}
       <p className="mt-0.5 text-sm tabular-nums text-foreground/80">
         {walkMeters > 0 ? `${formatDistanceMeters(walkMeters)} a pé` : "Sem caminhada"} ·{" "}
         <span className="font-semibold text-foreground">
@@ -134,7 +142,10 @@ export default function JourneyOptionCard({
   option,
   now,
   badges,
-  next,
+  selected,
+  onPreview,
+  first,
+  bus,
   quicker,
   problem,
   originName,
@@ -143,6 +154,8 @@ export default function JourneyOptionCard({
 }: JourneyOptionCardProps) {
   const { message: shareFeedback, announce: announceShareFeedback } =
     useTransientStatus();
+  const [expanded, setExpanded] = useState(false);
+  const more = selected && expanded;
   const proportions = computeLegProportions(option);
   const firstDeparture = getOptionDepartureAt(option);
   const departureClock = firstDeparture ? clockWithDay(firstDeparture, now) : null;
@@ -176,16 +189,36 @@ export default function JourneyOptionCard({
     .join(", ");
 
   return (
-    <li className={cn(CARD_SURFACE, "rounded-[1.25rem] p-4")}>
-      {next && <NextBusHeadline bus={next} quicker={quicker} now={now} />}
+    <li
+      className={cn(
+        CARD_SURFACE,
+        "relative rounded-[1.25rem] p-3 md:p-4",
+        selected && "max-md:border-cta/70",
+      )}
+    >
+      {bus && (
+        <div className={cn(!first && "md:hidden")}>
+          <NextBusHeadline bus={bus} quicker={quicker} now={now} />
+        </div>
+      )}
       {problem && (
         <p className="mb-3 rounded-xl border border-amber-700/25 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200">
           {problem}
         </p>
       )}
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <button
+          type="button"
+          aria-pressed={selected}
+          onClick={onPreview}
+          // On phones the whole card of another route is its target.
+          className={cn(
+            "min-w-0 rounded-lg text-left max-md:-my-1.5 max-md:py-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            !selected && "max-md:after:absolute max-md:after:inset-0 max-md:after:rounded-[1.25rem]",
+          )}
+        >
+          <span className="sr-only">Mostrar no mapa a rota de </span>
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-2xl font-bold tracking-[-0.02em] tabular-nums">
               {formatDurationMinutes(getOptionTravelMinutes(option))}
             </span>
@@ -194,8 +227,8 @@ export default function JourneyOptionCard({
                 ? `${departureClock} → ${arrivalClock}`
                 : `Chega às ${arrivalClock}`}
             </span>
-          </div>
-        </div>
+          </span>
+        </button>
         {badges.length > 0 && (
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {badges.map((badge) => (
@@ -217,7 +250,7 @@ export default function JourneyOptionCard({
         <div
           role="img"
           aria-label={`Proporção dos trechos: ${barSummary}`}
-          className="mt-3 flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-foreground/[0.07] p-0.5 dark:bg-white/[0.08]"
+          className="mt-3 hidden h-2.5 w-full gap-0.5 md:flex overflow-hidden rounded-full bg-foreground/[0.07] p-0.5 dark:bg-white/[0.08]"
         >
           {proportions.map((seg) => (
             <span
@@ -321,6 +354,7 @@ export default function JourneyOptionCard({
         <WalkProgress meters={onlyWalk.distanceMeters} total={onlyWalk.distanceMeters} remaining className="mt-3" />
       )}
 
+      <div className={cn(!more && "max-md:hidden")}>
       <p className="mt-2.5 text-xs font-medium leading-relaxed tabular-nums text-foreground/80">
         {formatTransferCount(option.transfers)} · {option.walkMeters} m a pé
         {bikeMeters > 0 ? ` · ${formatDistanceMeters(bikeMeters)} de bike` : ""}
@@ -383,6 +417,8 @@ export default function JourneyOptionCard({
         </div>
       )}
 
+      </div>
+
       {hasEstimatedMetro && (
         <p className="mt-2 inline-flex rounded-xl border border-sky-700/25 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-950 dark:border-sky-300/25 dark:bg-sky-400/12 dark:text-sky-200">
           Grade estimada do Metrô-DF (não ao vivo).
@@ -407,7 +443,19 @@ export default function JourneyOptionCard({
         ) : null;
       })}
 
-      <details className="group mt-3">
+      {selected && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="glass-interactive mt-3 flex min-h-11 w-full items-center justify-between rounded-xl border border-foreground/12 bg-background/45 px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:hidden"
+        >
+          {expanded ? "Fechar detalhes" : "Tarifa, passos e compartilhar"}
+          <ChevronDown className={cn("h-4 w-4 shrink-0", expanded && "rotate-180")} aria-hidden />
+        </button>
+      )}
+
+      <details className={cn("group mt-3", !more && "max-md:hidden")}>
         <summary className="glass-interactive flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl border border-foreground/12 bg-background/45 px-3 py-2 text-sm font-semibold text-foreground hover:bg-background/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           <span>Ver passo a passo</span>
           <ChevronDown
@@ -580,7 +628,7 @@ export default function JourneyOptionCard({
         </ol>
       </details>
 
-      <div className="mt-3 flex flex-col gap-2 min-[340px]:flex-row">
+      <div className={cn("mt-3 flex flex-col gap-2 min-[340px]:flex-row", !more && "max-md:hidden")}>
         <button
           type="button"
           onClick={() => onSelect(option)}

@@ -722,9 +722,20 @@
   left: var(--map-ctrl-left);
 }
 
+/* The card of a route is at the bottom and moves: the controls go to the top, under its buttons. */
+@media (max-width: 767.98px) {
+  main:has([data-trip-bar]) {
+    --trip-bar: 3.5rem;
+  }
+  main[data-route-card] {
+    --map-ctrl-top: calc(max(0.75rem, var(--safe-top)) + 3.25rem);
+    --map-ctrl-bottom: auto;
+  }
+}
+
 /* A lowered sheet leaves the map in use: keep the controls and the attribution above it. */
 @media (max-width: 767.98px) {
-  main:has([data-map-inset="sheet"][data-snap="peek"]) {
+  main:not([data-route-card]):has([data-map-inset="sheet"][data-snap="peek"]) {
     --map-ctrl-bottom: calc(max(18dvh, 104px) + max(0.75rem, var(--safe-bottom)) + 5.5rem);
   }
 }

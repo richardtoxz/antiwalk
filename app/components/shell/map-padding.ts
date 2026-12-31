@@ -17,10 +17,14 @@ export function visibleMapPadding(
   const root: ParentNode = container ?? document;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const sheet = root.querySelector<HTMLElement>('[data-map-inset="sheet"]')?.getBoundingClientRect();
-  const sidebar = root.querySelector<HTMLElement>('[data-map-inset="nav"]')?.getBoundingClientRect();
-  const search = root.querySelector<HTMLElement>('[data-map-inset="search"]')?.getBoundingClientRect();
-  const guide = root.querySelector<HTMLElement>('[data-map-inset="guide"]')?.getBoundingClientRect();
+  // One card gives way to another but stays in the page: only what is on the screen counts.
+  const box = (name: string) =>
+    [...root.querySelectorAll<HTMLElement>(`[data-map-inset="${name}"]`)]
+      .filter((element) => getComputedStyle(element).visibility !== "hidden")
+      .map((element) => element.getBoundingClientRect())
+      .find(({ height }) => height > 0);
+  const sheet = box("sheet");
+  const sidebar = box("nav");
 
   const padding: MapPadding =
     vw >= 768
@@ -38,11 +42,11 @@ export function visibleMapPadding(
                 : (sidebar?.right ?? 80)) + 32,
         }
       : {
-          // A hidden card still answers, with an empty box.
-          top: ([guide, search].find((box) => box?.height)?.bottom ?? 80) + 24,
-          right: 40,
+          top: ((box("guide") ?? box("search"))?.bottom ?? 80) + 24,
+          // Beside the column of map buttons, with room for half a marker.
+          right: 84,
           bottom:
-            !focusedSheet && (!sheet || sheet.height === 0)
+            !focusedSheet && !sheet
               ? 100
               : Math.max(sheet ? vh - sheet.top : 0, focusedSheet ? vh * 0.5 : vh * 0.15) + 24,
           left: 40,

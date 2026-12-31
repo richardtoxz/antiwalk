@@ -43,6 +43,8 @@ const STOPS_EDGE_LAYER_ID = "bus-stops-edge-layer";
 const STOPS_MIN_ZOOM = 14;
 // Below the search bar, which floats over the top of the map.
 
+/** About 2 km, as far as the planner walks. */
+const NEAR_ROUTE_DEGREES = 0.018;
 const JOURNEY_SOURCE_ID = "journey-source";
 const JOURNEY_LAYER_ID = "journey-layer";
 const JOURNEY_BIKE_LAYER_ID = "journey-bike-layer";
@@ -743,7 +745,7 @@ export function useMapLayers({
   }, [mapInstance, focusedLine, focusedDirectionId, focusedRouteData, journey, shellRef]);
 
   const fitJourneyBounds = useCallback(
-    (option: JourneyOption) => {
+    (option: JourneyOption, own: { lat: number; lng: number } | null) => {
       const firstBus = option.legs.find((l) => l.mode === "bus" && l.line);
       if (firstBus?.line) {
         // Mark the focused bus line as already framed so closing the journey never jumps the map.
@@ -751,7 +753,13 @@ export function useMapLayers({
       }
       const points = option.legs.flatMap((l) => l.path);
       if (points.length === 0 || !mapInstance) return;
-      mapInstance.fitBounds(boundsOf(points), {
+      const bounds = boundsOf(points);
+      // Whoever is about to walk to the route is part of it. Farther than that, they planned it for elsewhere.
+      if (own && Math.min(...points.map(([lng, lat]) => Math.hypot(lng - own.lng, lat - own.lat))) < NEAR_ROUTE_DEGREES) {
+        bounds[0] = [Math.min(bounds[0][0], own.lng), Math.min(bounds[0][1], own.lat)];
+        bounds[1] = [Math.max(bounds[1][0], own.lng), Math.max(bounds[1][1], own.lat)];
+      }
+      mapInstance.fitBounds(bounds, {
         padding: visibleMapPadding(false, shellRef.current),
         maxZoom: 15,
         duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,

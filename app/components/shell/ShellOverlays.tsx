@@ -18,7 +18,8 @@ import type {
   MobilityLayersState,
   MobilityLayerStatus,
 } from "./useMobilityMapLayers";
-import type { PickingTarget } from "./useTransitSelection";
+import type { SnapPoint } from "../sheet/useDraggableSheet";
+import type { PickingTarget, PlannerView } from "./useTransitSelection";
 
 const loadJourneyPanel = () => import("../JourneyPanel");
 const JourneyPanel = lazy(loadJourneyPanel);
@@ -61,11 +62,20 @@ export interface ShellOverlaysProps {
   ownRide: OwnRide | null;
   onCloseRideCandidate: () => void;
   journey: JourneyOption | null;
+  /** On phones the card of the route is the only one over the map, unless something else opened. */
+  phone: boolean;
+  guideAside: boolean;
+  onGuideAside: (aside: boolean) => void;
+  onRouteCardSnap: (snap: SnapPoint) => void;
   onOtherRoutes: () => void;
   onAlightAlert: (busKey: string, stopId: number) => boolean;
   onClearJourney: () => void;
   plannerMounted: boolean;
   plannerOpen: boolean;
+  plannerView: PlannerView;
+  onPlannerView: (view: PlannerView) => void;
+  onPlan: () => void;
+  onPreviewJourney: (option: JourneyOption | null) => void;
   origin: Place | null;
   destination: Place | null;
   autoPlanKey: number;
@@ -94,11 +104,19 @@ export default function ShellOverlays({
   ownRide,
   onCloseRideCandidate,
   journey,
+  phone,
+  guideAside,
+  onGuideAside,
+  onRouteCardSnap,
   onOtherRoutes,
   onAlightAlert,
   onClearJourney,
   plannerMounted,
   plannerOpen,
+  plannerView,
+  onPlannerView,
+  onPlan,
+  onPreviewJourney,
   origin,
   destination,
   autoPlanKey,
@@ -196,12 +214,16 @@ export default function ShellOverlays({
         </div>
       )}
 
-      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && (
+      {journey && !picking && !plannerOpen && !rideCandidate && !ownRide && !(phone && panelOverMap) && (
         <JourneyGuide
           journey={journey}
           origin={origin}
           destination={destination}
-          className={cn(FLOATING_CARD, panelOverMap && "max-md:hidden")}
+          className={FLOATING_CARD}
+          phone={phone}
+          aside={guideAside}
+          onAside={onGuideAside}
+          onSnap={onRouteCardSnap}
           onOtherRoutes={onOtherRoutes}
           onAlightAlert={onAlightAlert}
           onClose={onClearJourney}
@@ -234,6 +256,11 @@ export default function ShellOverlays({
           >
             <JourneyPanel
               open={plannerOpen}
+              view={plannerView}
+              onView={onPlannerView}
+              onPlan={onPlan}
+              onPreview={onPreviewJourney}
+              onSnap={onRouteCardSnap}
               resume={journey !== null}
               origin={origin}
               destination={destination}

@@ -33,22 +33,30 @@ export interface TransitSelectionState {
   nearbyOpen: boolean;
   plannerOpen: boolean;
   plannerMounted: boolean;
+  /** On phones the search fields and the routes found take turns: the routes leave the map in view. */
+  plannerView: PlannerView;
+  /** The route the planner is showing on the map, before the passenger follows one. */
+  preview: JourneyOption | null;
   origin: Place | null;
   destination: Place | null;
   autoPlanKey: number;
   picking: PickingTarget | null;
   journey: JourneyOption | null;
+  /** On phones, something else opened over the journey: its card gives way until the passenger returns to it. */
+  guideAside: boolean;
   /** Counts the views the Back and Forward buttons brought back. */
   restores: number;
 }
 
+export type PlannerView = "form" | "results";
+
 /** What the Back button returns to. The journey in progress is not part of it: Back never drops it. */
 export const viewOf = ({
   selectedLines, focusedLine, selectedStationCode, selectedStopId, selectedStopBoard,
-  activeTab, nearbyOpen, plannerOpen, picking,
+  activeTab, nearbyOpen, plannerOpen, plannerView, picking, guideAside,
 }: TransitSelectionState) => ({
   selectedLines, focusedLine, selectedStationCode, selectedStopId, selectedStopBoard,
-  activeTab, nearbyOpen, plannerOpen, picking,
+  activeTab, nearbyOpen, plannerOpen, plannerView, picking, guideAside,
 });
 export type TransitView = ReturnType<typeof viewOf>;
 
@@ -79,7 +87,10 @@ export type TransitSelectionAction =
   | { type: "SELECT_JOURNEY"; option: JourneyOption }
   | { type: "CLEAR_JOURNEY" }
   | { type: "OPEN_PLANNER_TO"; destination: Place }
-  | { type: "SET_PLANNER_OPEN"; open: boolean }
+  | { type: "SET_PLANNER_OPEN"; open: boolean; view?: PlannerView }
+  | { type: "PLAN" }
+  | { type: "PREVIEW_JOURNEY"; option: JourneyOption | null }
+  | { type: "SET_GUIDE_ASIDE"; aside: boolean }
   | { type: "SET_ORIGIN"; place: Place | null }
   | { type: "SET_DESTINATION"; place: Place | null }
   | { type: "START_PICKING"; target: PickingTarget }
@@ -104,11 +115,14 @@ export const INITIAL_TRANSIT_SELECTION_STATE: TransitSelectionState = {
   nearbyOpen: false,
   plannerOpen: false,
   plannerMounted: false,
+  plannerView: "form",
+  preview: null,
   origin: null,
   destination: null,
   autoPlanKey: 0,
   picking: null,
   journey: null,
+  guideAside: false,
   restores: 0,
 };
 
@@ -116,6 +130,13 @@ function parseValidRouteId(raw: number | string | undefined | null): number | nu
   if (raw === undefined || raw === null || raw === "") return null;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+/** With both ends known there is nothing left to ask: search right away and leave the fields. */
+function planned(state: TransitSelectionState): TransitSelectionState {
+  return state.plannerOpen && state.origin && state.destination
+    ? { ...state, autoPlanKey: state.autoPlanKey + 1, plannerView: "results" }
+    : state;
 }
 
 export function transitSelectionReducer(
@@ -172,7 +193,13 @@ export function transitSelectionReducer(
         const resumed = transitSelectionReducer(next, { type: "SELECT_JOURNEY", option: action.journey });
         const { line, station } = action.target;
         if (next.selectedStopBoard) {
-          return { ...resumed, selectedStopBoard: next.selectedStopBoard, selectedStationCode: null, plannerOpen: next.plannerOpen };
+          return {
+            ...resumed,
+            selectedStopBoard: next.selectedStopBoard,
+            selectedStationCode: null,
+            plannerOpen: next.plannerOpen,
+            guideAside: true,
+          };
         }
         if ((!line || resumed.selectedLines.includes(line)) && (!station || station === resumed.selectedStationCode)) {
           return { ...resumed, focusedLine: line ?? resumed.focusedLine, plannerOpen: next.plannerOpen };
@@ -201,6 +228,7 @@ export function transitSelectionReducer(
         activeTab: "explore",
         plannerOpen: false,
         picking: null,
+        guideAside: true,
       };
       if (action.result.type === "station") {
         const changedStation = state.selectedStationCode !== action.result.stationCode;
@@ -253,6 +281,7 @@ export function transitSelectionReducer(
         focusedLine: null,
         activeTab: "explore",
         nearbyOpen: false,
+        guideAside: true,
       };
     }
 
@@ -322,6 +351,7 @@ export function transitSelectionReducer(
           selectedStopBoard: null,
           activeTab: "explore",
           nearbyOpen: false,
+          guideAside: true,
         };
       }
       return { ...state, selectedStopId: action.stopId, selectedStopBoard: null };
@@ -337,6 +367,7 @@ export function transitSelectionReducer(
         plannerOpen: false,
         picking: null,
         activeTab: "explore",
+        guideAside: true,
       };
     }
 
@@ -382,6 +413,7 @@ export function transitSelectionReducer(
       return {
         ...state,
         journey: action.option,
+        guideAside: false,
         plannerOpen: false,
         nearbyOpen: false,
         picking: null,
@@ -406,7 +438,9 @@ export function transitSelectionReducer(
       return {
         ...state,
         destination: action.destination,
+        // Without an origin, the planner looks for the current location first.
         autoPlanKey: state.autoPlanKey + 1,
+        plannerView: "results",
         plannerOpen: true,
         plannerMounted: true,
         nearbyOpen: false,
@@ -419,16 +453,29 @@ export function transitSelectionReducer(
         ...state,
         plannerOpen: action.open,
         plannerMounted: state.plannerMounted || action.open,
+        plannerView: action.view ?? state.plannerView,
         picking: action.open ? null : state.picking,
       };
     }
 
+    case "PLAN": {
+      return planned(state);
+    }
+
+    case "PREVIEW_JOURNEY": {
+      return { ...state, preview: action.option };
+    }
+
+    case "SET_GUIDE_ASIDE": {
+      return { ...state, guideAside: action.aside, activeTab: "explore", nearbyOpen: false };
+    }
+
     case "SET_ORIGIN": {
-      return { ...state, origin: action.place };
+      return action.place ? planned({ ...state, origin: action.place }) : { ...state, origin: null };
     }
 
     case "SET_DESTINATION": {
-      return { ...state, destination: action.place };
+      return action.place ? planned({ ...state, destination: action.place }) : { ...state, destination: null };
     }
 
     case "START_PICKING": {
@@ -465,22 +512,24 @@ export function transitSelectionReducer(
 
     case "COMPLETE_PICKING": {
       if (state.picking === "origin") {
-        return {
+        return planned({
           ...state,
           origin: action.place,
           picking: null,
           plannerOpen: true,
           plannerMounted: true,
-        };
+          plannerView: "form",
+        });
       }
       if (state.picking === "destination") {
-        return {
+        return planned({
           ...state,
           destination: action.place,
           picking: null,
           plannerOpen: true,
           plannerMounted: true,
-        };
+          plannerView: "form",
+        });
       }
       if (state.picking === "saved-home" || state.picking === "saved-work") {
         return {
@@ -621,8 +670,20 @@ export function useTransitSelection() {
     dispatch({ type: "OPEN_PLANNER_TO", destination });
   }, []);
 
-  const setPlannerOpen = useCallback((open: boolean) => {
-    dispatch({ type: "SET_PLANNER_OPEN", open });
+  const setPlannerOpen = useCallback((open: boolean, view?: PlannerView) => {
+    dispatch({ type: "SET_PLANNER_OPEN", open, view });
+  }, []);
+
+  const plan = useCallback(() => {
+    dispatch({ type: "PLAN" });
+  }, []);
+
+  const previewJourney = useCallback((option: JourneyOption | null) => {
+    dispatch({ type: "PREVIEW_JOURNEY", option });
+  }, []);
+
+  const setGuideAside = useCallback((aside: boolean) => {
+    dispatch({ type: "SET_GUIDE_ASIDE", aside });
   }, []);
 
   const closePlanner = useCallback(() => {
@@ -682,6 +743,9 @@ export function useTransitSelection() {
     clearJourney,
     openPlannerTo,
     setPlannerOpen,
+    plan,
+    previewJourney,
+    setGuideAside,
     closePlanner,
     setOrigin,
     setDestination,

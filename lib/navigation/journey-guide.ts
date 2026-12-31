@@ -1,7 +1,7 @@
 // What to do now and next on a chosen journey, by the clock and by the GPS of the buses it uses.
 import { CURRENT_LOCATION, localTime, timeWithDay, type Arrival, type JourneyLeg, type JourneyOption } from "../transport/journeys.ts";
 import { upcomingArrivals } from "../transport/stop-board.ts";
-import { formatDistanceMeters, getOptionDepartureAt } from "./journey-fare.ts";
+import { formatDistanceMeters, formatDurationMinutes, getOptionDepartureAt } from "./journey-fare.ts";
 
 export interface JourneyMoment {
   mode: JourneyLeg["mode"];
@@ -191,6 +191,17 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
     });
   }
   return moments;
+}
+
+/** The journey in one line: the next bus to catch or stop to get off at and in how long, or the walk that is left. */
+export function journeyHeadline(moments: readonly JourneyMoment[], now: number): { line?: string; text: string; live?: boolean } | null {
+  const ahead = moments.filter(({ until }) => until > now);
+  const next = ahead.find(({ step }) => step !== "go") ?? ahead[0];
+  if (!next) return null;
+  if (next.step === "go") return { text: next.title };
+  const wait = formatDurationMinutes(Math.ceil((next.until - now) / 60_000));
+  const text = next.step === "board" ? `passa em ${wait}` : `desça em ${wait}`;
+  return next.mode === "metro" ? { text: `Metrô: ${text}`, live: next.live } : { line: next.leg.line, text, live: next.live };
 }
 
 function isJourney(value: unknown): value is JourneyOption {

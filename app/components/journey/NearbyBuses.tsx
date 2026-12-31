@@ -71,7 +71,7 @@ export default function NearbyBuses({
 
   // As tall as the panel, so the scroll to the results still reaches them when the buses arrive after it.
   return (
-    <section aria-labelledby="nearby-buses-title" className="mt-5 min-h-[70dvh]">
+    <section aria-labelledby="nearby-buses-title" className="mt-5 md:min-h-[70dvh]">
       <h3 id="nearby-buses-title" className="break-words text-base font-semibold tracking-[-0.01em]">
         Próximos ônibus perto de {here}
       </h3>
