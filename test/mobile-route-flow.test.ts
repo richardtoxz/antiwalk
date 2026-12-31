@@ -175,19 +175,37 @@ test("on a phone on its side, the card goes down from where it really is", () =>
   assert.deepEqual(restingPoints(JOURNEY_SHEET, 844 / 16).full, JOURNEY_SHEET.points.full);
 });
 
-test("ending a journey leaves nothing of it open, and gives back what was open before", () => {
-  const line = (shortName: string) => ({ type: "SELECT_RESULT", result: lineSelection(shortName) }) as TransitSelectionAction;
-  const board = (stopId: number) => ({ type: "OPEN_STOP_BOARD", stop: { stopId, name: "P", lat: -15.8, lng: -47.9, lines: [] } }) as TransitSelectionAction;
+const openLine = (shortName: string) => ({ type: "SELECT_RESULT", result: lineSelection(shortName) }) as TransitSelectionAction;
+const otherOption = { id: "b", legs: [{ ...leg, line: "0.333" }] } as JourneyOption;
+const openThings = ({ selectedLines, focusedLine, selectedStationCode, selectedStopBoard, journey }: TransitSelectionState) =>
+  [...selectedLines, focusedLine, selectedStationCode, selectedStopBoard, journey].filter(Boolean);
+
+test("ending a journey always leads to the clean map", () => {
+  const board = { type: "OPEN_STOP_BOARD", stop: { stopId: 1, name: "P", lat: -15.8, lng: -47.9, lines: [] } } as TransitSelectionAction;
   const start: TransitSelectionAction = { type: "SELECT_JOURNEY", option };
-  const end: TransitSelectionAction = { type: "CLEAR_JOURNEY" };
-  const open = (actions: TransitSelectionAction[]) => {
-    const { selectedLines, focusedLine, selectedStopBoard, journey } = run(actions);
-    return [selectedLines, focusedLine, selectedStopBoard?.stopId ?? null, journey];
-  };
-  assert.deepEqual(open([start, end]), [[], null, null, null]);
-  assert.deepEqual(open([line("0.111"), start, start, end]), [["0.111"], "0.111", null, null], "even after another route");
-  assert.deepEqual(open([line("0.809"), start, end]), [[], null, null, null], "the line was the one of the journey");
-  assert.deepEqual(open([start, board(1), end]), [[], null, null, null], "a stop of the journey");
-  assert.deepEqual(open([start, line("0.222"), end]), [["0.222"], "0.222", null, null], "opened over the journey");
-  assert.deepEqual(open([start, board(9), end]), [[], null, 9, null]);
+  for (const actions of [[start], [openLine("0.111"), start], [openLine("0.809"), start], [start, board], [start, openLine("0.222")]]) {
+    assert.deepEqual(openThings(run([...actions, { type: "CLEAR_JOURNEY" }])), []);
+  }
+});
+
+test("going back after a journey ended does not open the lines it had, nor those of a route left for another", () => {
+  const before = run([openLine("0.111")]);
+  const first = run([{ type: "SELECT_JOURNEY", option }], before);
+  const over = run([openLine("0.222")], first);
+  const planner = run([{ type: "SET_PLANNER_OPEN", open: true, view: "results" }], first);
+  const second = run([{ type: "SELECT_JOURNEY", option: otherOption }], planner);
+  const ended = run([{ type: "CLEAR_JOURNEY" }], second);
+  // What the browser keeps, also through a reload.
+  const kept = (state: TransitSelectionState) => JSON.parse(JSON.stringify(viewOf(state)));
+  const back = (to: TransitSelectionState, from: TransitSelectionState) => run([{ type: "RESTORE_VIEW", view: kept(to) }], from);
+
+  for (const left of [second, planner, first]) assert.deepEqual(openThings(back(left, ended)), []);
+  assert.equal(back(planner, ended).plannerOpen, true);
+  assert.deepEqual(back(over, ended).selectedLines, ["0.222"], "opened by the passenger");
+  assert.deepEqual(back(before, ended).selectedLines, ["0.111"], "open before the journey");
+
+  assert.deepEqual(back(first, second).selectedLines, ["0.333"], "the lines are those of the journey in progress");
+  assert.equal(back(first, second).focusedLine, "0.333");
+  assert.deepEqual(back(over, second).selectedLines, ["0.333", "0.222"]);
+  assert.equal(back(over, second).focusedLine, "0.222");
 });

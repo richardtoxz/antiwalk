@@ -41,14 +41,21 @@ export function useUrlSync({ state, focusedDirection, phone, onHydrate, onRestor
     queueMicrotask(() => {
       if (cancelled) return;
       const search = window.location.search;
-      const target = readLinkTarget(search);
+      const journey = readActiveJourney();
+      // Back can load the page again at the address of a journey that ended: its line is not something to open.
+      const { ofJourney } = readEntry(window.history.state)?.view ?? {};
+      const link = readLinkTarget(search);
+      const ended =
+        !journey &&
+        ((link.line && ofJourney?.selectedLines.includes(link.line)) || (link.station && link.station === ofJourney?.selectedStationCode));
+      const target = ended ? {} : link;
       const params = new URLSearchParams(search);
       const openPlanner = params.get("rota") === "1";
       // Shortcuts of the installed app: ?ir=casa and ?ir=trabalho.
       const place = { casa: "home", trabalho: "work" }[params.get("ir") ?? ""] as SavedPlaceSlot | undefined;
       const goTo = place && (readSavedPlaces()[place] ?? null);
       const ride = readOwnRide();
-      onHydrate({ target, openPlanner, goTo, ...readPlanLink(search), ride, journey: readActiveJourney() });
+      onHydrate({ target, openPlanner, goTo, ...readPlanLink(search), ride, journey });
     });
     return () => {
       cancelled = true;
