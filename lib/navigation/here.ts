@@ -2,7 +2,7 @@
 import { CURRENT_LOCATION, type Place } from "../transport/journeys.ts";
 
 /** How long a position still says where someone is: a bus leaves it behind in little more than this. */
-const HERE_FOR_MS = 30_000;
+export const HERE_FOR_MS = 30_000;
 
 /** How a search asks where the passenger is. */
 export const HERE_REQUEST = { maximumAge: 10_000, timeout: 8_000, goodEnough: 100 };

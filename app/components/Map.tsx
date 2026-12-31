@@ -15,6 +15,7 @@ import { CachedSource, createIndexedDbByteStore, type ByteStore } from "@/lib/ma
 import { buildMapStyle, mapTilesAbsoluteUrl } from "@/lib/map/style";
 import { BUS_ICON_PREFIX, drawBusIcon } from "@/lib/map/bus-icon";
 import { setPopupClass } from "@/lib/map/popup";
+import { LocateControl } from "./shell/locate-control";
 import { paddingAroundCard } from "./shell/map-padding";
 import { useTheme } from "./ThemeProvider";
 
@@ -200,7 +201,7 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
 
     // Add geolocation control
     map.current.addControl(
-      new maplibregl.GeolocateControl({
+      new LocateControl({
         positionOptions: {
           enableHighAccuracy: true,
           // The place already known answers at once, and the GPS corrects it.
