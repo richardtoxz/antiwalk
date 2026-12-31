@@ -3,6 +3,7 @@ import test from "node:test";
 import { JOURNEY_SHEET, dragMovesSheet, getSnapPointFromHeight, getVelocitySnapPoint, restingPoints } from "../app/components/sheet/useDraggableSheet.ts";
 import {
   INITIAL_TRANSIT_SELECTION_STATE,
+  linkToOpen,
   selectionOnMap,
   transitSelectionReducer,
   viewOf,
@@ -11,6 +12,7 @@ import {
 } from "../app/components/shell/useTransitSelection.ts";
 import { lineSelection } from "../lib/navigation/favorites.ts";
 import { currentMoment, journeyHeadline, type JourneyMoment } from "../lib/navigation/journey-guide.ts";
+import type { LinkTarget } from "../lib/navigation/share-link.ts";
 import type { JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
 
 const HOME = { name: "Casa", lat: -15.79, lng: -47.88 };
@@ -239,4 +241,24 @@ test("a new search never shows the journey in progress as its answer, late or fa
 
   const answered = run([{ type: "PREVIEW_JOURNEY", option: line("0.350") }], searching);
   assert.deepEqual(selectionOnMap(answered).selectedLines, ["0.350"]);
+});
+
+test("a page loaded again at another address keeps the journey in progress", () => {
+  const before = viewOf(run([{ type: "SELECT_JOURNEY", option: line("367.2") }]));
+  const load = (link: LinkTarget, view: typeof before | undefined, openPlanner = false) =>
+    run([{ type: "HYDRATE_FROM_URL", target: linkToOpen(link, view, option), openPlanner, ride: null, journey: option }]);
+
+  // Back to the other routes of the one followed before.
+  const back = load({ line: "367.2" }, before, true);
+  assert.deepEqual([back.journey?.id, back.selectedLines, back.plannerOpen], ["a", ["0.809"], true]);
+
+  // A link to another line opens it beside the journey.
+  const link = load({ line: "367.2", direction: 1 }, undefined);
+  assert.deepEqual([link.journey?.id, link.focusedLine, link.guideAside], ["a", "367.2", true]);
+  assert.deepEqual([link.selectedLines, link.lineDirections["367.2"]], [["0.809", "367.2"], 1]);
+  const station = load({ station: "GUA" }, undefined);
+  assert.deepEqual([station.journey?.id, station.selectedStationCode, station.focusedLine], ["a", "GUA", null]);
+
+  assert.deepEqual(linkToOpen({ line: "0.809" }, viewOf(run([{ type: "SELECT_JOURNEY", option }])), option), { line: "0.809" });
+  assert.deepEqual(linkToOpen({ line: "367.2" }, before, null), {}, "nor the lines of one that ended");
 });

@@ -5,7 +5,7 @@ import { readLinkTarget, readPlanLink, writeLinkTarget, type LinkTarget } from "
 import { readActiveJourney } from "@/lib/navigation/journey-guide";
 import { readSavedPlaces, type SavedPlaceSlot } from "@/lib/navigation/saved-places";
 import { readOwnRide } from "@/lib/transport/rides";
-import { viewOf, type Hydration, type TransitSelectionState, type TransitView } from "./useTransitSelection";
+import { linkToOpen, viewOf, type Hydration, type TransitSelectionState, type TransitView } from "./useTransitSelection";
 
 export interface UseUrlSyncOptions {
   state: TransitSelectionState;
@@ -42,13 +42,7 @@ export function useUrlSync({ state, focusedDirection, phone, onHydrate, onRestor
       if (cancelled) return;
       const search = window.location.search;
       const journey = readActiveJourney();
-      // Back can load the page again at the address of a journey that ended: its line is not something to open.
-      const { ofJourney } = readEntry(window.history.state)?.view ?? {};
-      const link = readLinkTarget(search);
-      const ended =
-        !journey &&
-        ((link.line && ofJourney?.selectedLines.includes(link.line)) || (link.station && link.station === ofJourney?.selectedStationCode));
-      const target = ended ? {} : link;
+      const target = linkToOpen(readLinkTarget(search), readEntry(window.history.state)?.view, journey);
       const params = new URLSearchParams(search);
       const openPlanner = params.get("rota") === "1";
       // Shortcuts of the installed app: ?ir=casa and ?ir=trabalho.

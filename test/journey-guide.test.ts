@@ -138,7 +138,7 @@ test("a duração mostrada não conta a espera antes de sair", () => {
   assert.ok(computeJourneyBadges([journey, sameMinute]).c.length, "no mesmo minuto, vence quem chega antes");
 });
 
-test("a viagem aberta volta ao recarregar, menos quando o link pede outra linha", () => {
+test("a viagem aberta volta ao recarregar, também quando o link pede outra linha", () => {
   const hydrate = (target: LinkTarget) =>
     transitSelectionReducer(INITIAL_TRANSIT_SELECTION_STATE, {
       type: "HYDRATE_FROM_URL", target, openPlanner: false, ride: null, journey,
@@ -146,8 +146,8 @@ test("a viagem aberta volta ao recarregar, menos quando o link pede outra linha"
   assert.equal(hydrate({}).journey, journey);
   assert.equal(hydrate({ line: "0.110" }).focusedLine, "0.110");
   assert.equal(hydrate({ line: "0.110" }).journey, journey);
-  assert.equal(hydrate({ line: "0.999" }).journey, null);
-  assert.deepEqual(hydrate({ line: "0.999" }).selectedLines, ["0.999"]);
+  const other = hydrate({ line: "0.999" });
+  assert.deepEqual([other.journey, other.focusedLine, other.guideAside], [journey, "0.999", true], "só encerrar ou seguir outra a apaga");
   const atStop = hydrate({ stop: { stopId: 5, name: "Quadra 5", lat: -15.8, lng: -47.9 } });
   assert.equal(atStop.selectedStopBoard?.stopId, 5);
   assert.equal(atStop.journey, journey, "ver uma parada no caminho não encerra a viagem");

@@ -76,6 +76,19 @@ export const viewOf = ({
 export type TransitView = ReturnType<typeof viewOf>;
 
 /**
+ * What to open of a link. Back can load the page again at the address of a journey that ended or gave
+ * way to another: what that one had opened is not something to open.
+ */
+export function linkToOpen(link: LinkTarget, view: TransitView | undefined, journey: JourneyOption | null): LinkTarget {
+  const past = view?.ofJourney;
+  const own = journey && openedBy(journey);
+  const left =
+    (link.line && past?.selectedLines.includes(link.line) && !own?.selectedLines.includes(link.line)) ||
+    (link.station && link.station === past?.selectedStationCode && link.station !== own?.selectedStationCode);
+  return left ? {} : link;
+}
+
+/**
  * What the map shows: a route being looked at in the planner is there as it will be once followed, with its
  * lines and their buses. While there is none, the journey in progress is not the answer to what was asked.
  */
@@ -219,7 +232,7 @@ export function transitSelectionReducer(
         };
       }
       if (action.journey) {
-        // The journey left open here comes back, unless the link asks for something outside it.
+        // The journey left open here comes back, and gives way when the link asks for something outside it.
         const resumed = transitSelectionReducer(next, { type: "SELECT_JOURNEY", option: action.journey });
         const { line, station } = action.target;
         if (next.selectedStopBoard) {
@@ -234,6 +247,15 @@ export function transitSelectionReducer(
         if ((!line || resumed.selectedLines.includes(line)) && (!station || station === resumed.selectedStationCode)) {
           return { ...resumed, focusedLine: line ?? resumed.focusedLine, plannerOpen: next.plannerOpen };
         }
+        return {
+          ...resumed,
+          selectedLines: [...new Set([...resumed.selectedLines, ...next.selectedLines])],
+          lineDirections: { ...resumed.lineDirections, ...next.lineDirections },
+          focusedLine: next.focusedLine,
+          selectedStationCode: station ?? resumed.selectedStationCode,
+          plannerOpen: next.plannerOpen,
+          guideAside: true,
+        };
       }
       return next;
     }
