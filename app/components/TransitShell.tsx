@@ -29,6 +29,7 @@ import {
   useMetroTrainsQuery,
 } from "@/lib/transport/hooks";
 import { saveActiveJourney } from "@/lib/navigation/journey-guide";
+import { journeyVehicles, type JourneyStage } from "@/lib/navigation/journey-map";
 import type { LinkTarget } from "@/lib/navigation/share-link";
 import { CURRENT_LOCATION, type JourneyOption } from "@/lib/transport/journeys";
 import { METRO_STATIONS_MAP } from "@/lib/transport/metro-catalog";
@@ -52,7 +53,7 @@ import {
   type MobilityLayerKey,
   type MobilityLayersState,
 } from "./shell/useMobilityMapLayers";
-import OwnPosition from "./shell/OwnPosition";
+import RouteOnMap from "./shell/RouteOnMap";
 import { useIsDesktop, type SnapPoint } from "./sheet/useDraggableSheet";
 import { useTransit3DLayer } from "./shell/useTransit3DLayer";
 import { resolveEffectivePlatform, transitSelectionReducer, useTransitSelection } from "./shell/useTransitSelection";
@@ -73,6 +74,9 @@ const mapModule =
   typeof window === "undefined"
     ? Promise.resolve({ default: MapMissing })
     : import("./Map").catch(() => ({ default: MapMissing }));
+const NO_LINES: GeoJSON.FeatureCollection<GeoJSON.LineString> = { type: "FeatureCollection", features: [] };
+const NO_STOPS: GeoJSON.FeatureCollection<GeoJSON.Point> = { type: "FeatureCollection", features: [] };
+
 const MapView = dynamic(() => mapModule, { ssr: false });
 
 function resolveTodayMetroStatus(schedule: MetroScheduleEntry[] | undefined): MetroScheduleEntry | undefined {
@@ -115,12 +119,28 @@ export default function TransitShell() {
         : state,
     [state],
   );
+  const shownJourney = shown.journey;
 
   const [mapInstance, setMapInstance] = useState<maplibregl.Map | null>(null);
   const [rideCandidate, setRideCandidate] = useState<RideCandidate | null>(null);
   const [mobilityLayers, setMobilityLayers] = useState<MobilityLayersState>(DEFAULT_MOBILITY_LAYERS);
   const [bikeFilter, setBikeFilter] = useState<BikeStationFilter>("all");
   const ownRide = useSyncExternalStore(subscribeOwnRide, readOwnRide, readOwnRideOnServer);
+  const [cardSnap, setCardSnap] = useState<SnapPoint>("half");
+  const [guideStage, setGuideStage] = useState<JourneyStage | null>(null);
+  const panelOverMap = state.activeTab !== "explore" || state.nearbyOpen;
+  /** The journey has the map to itself: nothing else was opened over it. */
+  const following =
+    Boolean(state.journey) &&
+    !state.plannerOpen &&
+    !state.guideAside &&
+    !panelOverMap &&
+    !state.picking &&
+    !rideCandidate &&
+    !ownRide;
+  /** On phones, following a journey leaves only its card over the map. */
+  const guideAlone = phone && following;
+  const stage = following && guideStage && state.journey?.legs.includes(guideStage.leg) ? guideStage : null;
   const favorites = useSyncExternalStore(subscribeFavorites, readFavorites, readFavoritesOnServer);
   const favoriteStops = useSyncExternalStore(
     subscribeFavoriteStops,
@@ -188,11 +208,42 @@ export default function TransitShell() {
   const metroError = state.selectedStationCode && metroTrainsQuery.error ? getErrorMessage(metroTrainsQuery.error) : null;
   const metroStatus = useMemo(() => resolveTodayMetroStatus(scheduleQuery.data), [scheduleQuery.data]);
 
+  // Of a route only what the passenger does is drawn: their stretch of each line and their buses. Beside the
+  // panel of a line, on wide screens, the rest of it stays faint.
+  const routeOnly = Boolean(shownJourney) && (state.plannerOpen || guideAlone);
+  const { activeBusRoutesData, directionMatchedVehicles, routeLineFeatures, routeStopsFeatures } = bus;
+  const mapLines = useMemo(() => {
+    if (routeOnly) return NO_LINES;
+    if (!following) return routeLineFeatures;
+    return {
+      ...routeLineFeatures,
+      features: routeLineFeatures.features.map((line) => ({ ...line, properties: { ...line.properties, isFaint: true } })),
+    };
+  }, [routeOnly, following, routeLineFeatures]);
+  const mapStops = routeOnly ? NO_STOPS : routeStopsFeatures;
+  const takenVehicles = useMemo(
+    () =>
+      shownJourney
+        ? journeyVehicles(shownJourney, stage, directionMatchedVehicles, (leg) => {
+            const direction = activeBusRoutesData[leg.line?.trim() ?? ""]?.directions.find(
+              ({ directionId }) => directionId === (leg.directionId ?? 0),
+            );
+            return (direction?.tripDetails?.coordinates ?? []).map(([lat, lng]) => [lng, lat] as LngLat);
+          })
+        : [],
+    [shownJourney, stage, directionMatchedVehicles, activeBusRoutesData],
+  );
+  const mapVehicles = routeOnly ? takenVehicles : directionMatchedVehicles;
+  const stageBus = useMemo<LngLat | null>(() => {
+    const own = stage?.vehicleId && takenVehicles.find(({ vehicleId }) => String(vehicleId) === stage.vehicleId);
+    return own ? [own.lng, own.lat] : null;
+  }, [stage, takenVehicles]);
+
   const transit3D = useTransit3DLayer({
     mapInstance,
     lineOpen: shown.selectedLines.length > 0,
-    routeLineFeatures: bus.routeLineFeatures,
-    routeStopsFeatures: bus.routeStopsFeatures,
+    routeLineFeatures: mapLines,
+    routeStopsFeatures: mapStops,
     lastVehicleFrameRef,
     toVehicles3DRef: bus.toVehicles3DRef,
   });
@@ -274,8 +325,8 @@ export default function TransitShell() {
     shellRef,
     resolvedTheme,
     visible,
-    routeLineFeatures: bus.routeLineFeatures,
-    routeStopsFeatures: bus.routeStopsFeatures,
+    routeLineFeatures: mapLines,
+    routeStopsFeatures: mapStops,
     metroEntrances,
     lastVehicleFrameRef,
     allMetroTrains,
@@ -285,7 +336,7 @@ export default function TransitShell() {
     selectedStopId: shown.selectedStopId,
     journey: shown.journey,
     picking: state.picking,
-    directionMatchedVehicles: bus.directionMatchedVehicles,
+    directionMatchedVehicles: mapVehicles,
     ownRide,
     ensure3DLayerOnTop: transit3D.ensureLayerOnTop,
     onSelectStationCode: selection.selectStationCode,
@@ -320,7 +371,7 @@ export default function TransitShell() {
 
   useVehicleAnimation({
     mapInstance,
-    directionMatchedVehicles: bus.directionMatchedVehicles,
+    directionMatchedVehicles: mapVehicles,
     activeBusRoutesData: bus.activeBusRoutesData,
     routeLineFeatures: bus.routeLineFeatures,
     visible,
@@ -359,40 +410,6 @@ export default function TransitShell() {
     [openRideCandidate, handleSelectJourney, state.journey],
   );
 
-  // After the effect that centers a station: a journey by metro must show whole.
-  const shownJourney = shown.journey;
-  const ownPositionRef = useRef<{ lat: number; lng: number } | null>(null);
-  const movedByHandRef = useRef(false);
-  useEffect(() => {
-    if (!shownJourney) return;
-    movedByHandRef.current = false;
-    // Once the bottom sheet has finished moving out of the way.
-    const timer = setTimeout(() => fitJourneyBounds(shownJourney, ownPositionRef.current), 350);
-    return () => clearTimeout(timer);
-  }, [shownJourney, fitJourneyBounds]);
-
-  useEffect(() => {
-    if (!mapInstance) return;
-    const onMove = (event: { originalEvent?: unknown }) => {
-      if (event.originalEvent) movedByHandRef.current = true;
-    };
-    mapInstance.on("movestart", onMove);
-    return () => {
-      mapInstance.off("movestart", onMove);
-    };
-  }, [mapInstance]);
-
-  const snapTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** The card of the route moved: frame the route again in the map that is left, unless the passenger framed it. */
-  const handleRouteCardSnap = useCallback(
-    (snap: SnapPoint) => {
-      clearTimeout(snapTimerRef.current);
-      if (snap === "full" || movedByHandRef.current || !shownJourney) return;
-      snapTimerRef.current = setTimeout(() => fitJourneyBounds(shownJourney, ownPositionRef.current), 350);
-    },
-    [fitJourneyBounds, shownJourney],
-  );
-
   useEffect(() => {
     if (state.hydratedFromUrl) saveActiveJourney(state.journey);
   }, [state.hydratedFromUrl, state.journey]);
@@ -429,10 +446,6 @@ export default function TransitShell() {
     Boolean(state.selectedStationCode) ||
     Boolean(state.selectedStopBoard);
   const isNearbyActive = state.activeTab === "explore" && state.nearbyOpen;
-  const panelOverMap = state.activeTab !== "explore" || state.nearbyOpen;
-  /** On phones, following a journey leaves only its card over the map. */
-  const guideAlone =
-    phone && Boolean(state.journey) && !state.guideAside && !panelOverMap && !state.picking && !rideCandidate && !ownRide;
   const isOpenExplore = state.activeTab === "explore" && !hasSelection && !state.nearbyOpen && !guideAlone;
   const underRoute = state.plannerOpen || guideAlone;
   const desktopDrawerOpen =
@@ -457,10 +470,15 @@ export default function TransitShell() {
       </div>
 
       {mapInstance && shownJourney && !(phone && state.plannerOpen && state.plannerView === "form") && (
-        <OwnPosition
+        <RouteOnMap
           map={mapInstance}
+          journey={shownJourney}
+          stage={stage}
+          bus={stageBus}
           asked={state.origin?.name === CURRENT_LOCATION}
-          positionRef={ownPositionRef}
+          active={state.plannerOpen || following}
+          cardSnap={cardSnap}
+          fit={fitJourneyBounds}
         />
       )}
 
@@ -503,7 +521,8 @@ export default function TransitShell() {
         phone={phone}
         guideAside={state.guideAside}
         onGuideAside={selection.setGuideAside}
-        onRouteCardSnap={handleRouteCardSnap}
+        onRouteCardSnap={setCardSnap}
+        onJourneyStage={setGuideStage}
         onOtherRoutes={openOtherRoutes}
         onAlightAlert={alertAlighting}
         onClearJourney={selection.clearJourney}

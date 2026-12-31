@@ -22,6 +22,7 @@ import {
   type JourneyMoment,
   type WatchedStop,
 } from "@/lib/navigation/journey-guide";
+import type { JourneyStage } from "@/lib/navigation/journey-map";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
 import { CURRENT_LOCATION, clockWithDay, localTime, type Arrival, type JourneyOption, type Place } from "@/lib/transport/journeys";
 import { getStopBoardArrivals, stopBoardQueryKey } from "@/lib/transport/stop-board";
@@ -134,6 +135,7 @@ export default function JourneyGuide({
   aside,
   onAside,
   onSnap,
+  onStage,
   onOtherRoutes,
   onAlightAlert,
   onClose,
@@ -148,6 +150,8 @@ export default function JourneyGuide({
   aside: boolean;
   onAside: (aside: boolean) => void;
   onSnap: (snap: SnapPoint) => void;
+  /** Tells the map what the passenger does now. */
+  onStage: (stage: JourneyStage) => void;
   onOtherRoutes: () => void;
   /** Starts following a bus, by line and vehicle, to warn before a stop. False when it is not on the map. */
   onAlightAlert: (busKey: string, stopId: number) => boolean;
@@ -201,6 +205,16 @@ export default function JourneyGuide({
   const boardStop = boardLeg && watchedStop(boardLeg, "from");
   const alightStop = current?.step === "alight" ? watchedStop(current.leg, "to") : null;
   const ridingVehicle = alightStop && liveArrival(alightStop)?.vehicleId;
+  // Past the planned arrival, it is still the last leg.
+  const stageLeg = current?.leg ?? journey.legs[journey.legs.length - 1];
+  const stageStep = current?.step ?? (stageLeg.mode === "bus" || stageLeg.mode === "metro" ? "alight" : "go");
+  const stageStop = stageStep === "go" ? null : watchedStop(stageLeg, stageStep === "board" ? "from" : "to");
+  const stageVehicle = stageStop ? liveArrival(stageStop)?.vehicleId : undefined;
+  const stageVehicleId = stageVehicle === undefined ? undefined : String(stageVehicle);
+  useEffect(
+    () => onStage({ leg: stageLeg, step: stageStep, vehicleId: stageVehicleId }),
+    [onStage, stageLeg, stageStep, stageVehicleId],
+  );
   const fare = summarizeJourneyFare(journey);
   const departure = getOptionDepartureAt(journey);
   const arrival = current ? moments[moments.length - 1].until : Date.parse(journey.arrivalAt);

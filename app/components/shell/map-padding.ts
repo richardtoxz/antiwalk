@@ -25,6 +25,7 @@ export function visibleMapPadding(
       .find(({ height }) => height > 0);
   const sheet = box("sheet");
   const sidebar = box("nav");
+  const routeCard = container?.hasAttribute("data-route-card");
 
   const padding: MapPadding =
     vw >= 768
@@ -42,13 +43,14 @@ export function visibleMapPadding(
                 : (sidebar?.right ?? 80)) + 32,
         }
       : {
-          top: ((box("guide") ?? box("search"))?.bottom ?? 80) + 24,
+          // With the card of a route, the credits and the buttons of the map are up there too.
+          top: ((box("guide") ?? box("search"))?.bottom ?? 80) + (routeCard ? 64 : 24),
           // Beside the column of map buttons, with room for half a marker.
           right: 84,
           bottom:
             !focusedSheet && !sheet
               ? 100
-              : Math.max(sheet ? vh - sheet.top : 0, focusedSheet ? vh * 0.5 : vh * 0.15) + 24,
+              : Math.max(sheet ? vh - sheet.top : 0, focusedSheet ? vh * 0.5 : vh * 0.15) + (routeCard ? 40 : 24),
           left: 40,
         };
 

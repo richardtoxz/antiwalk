@@ -18,6 +18,7 @@ import type {
   MobilityLayersState,
   MobilityLayerStatus,
 } from "./useMobilityMapLayers";
+import type { JourneyStage } from "@/lib/navigation/journey-map";
 import type { SnapPoint } from "../sheet/useDraggableSheet";
 import type { PickingTarget, PlannerView } from "./useTransitSelection";
 
@@ -67,6 +68,7 @@ export interface ShellOverlaysProps {
   guideAside: boolean;
   onGuideAside: (aside: boolean) => void;
   onRouteCardSnap: (snap: SnapPoint) => void;
+  onJourneyStage: (stage: JourneyStage) => void;
   onOtherRoutes: () => void;
   onAlightAlert: (busKey: string, stopId: number) => boolean;
   onClearJourney: () => void;
@@ -108,6 +110,7 @@ export default function ShellOverlays({
   guideAside,
   onGuideAside,
   onRouteCardSnap,
+  onJourneyStage,
   onOtherRoutes,
   onAlightAlert,
   onClearJourney,
@@ -224,6 +227,7 @@ export default function ShellOverlays({
           aside={guideAside}
           onAside={onGuideAside}
           onSnap={onRouteCardSnap}
+          onStage={onJourneyStage}
           onOtherRoutes={onOtherRoutes}
           onAlightAlert={onAlightAlert}
           onClose={onClearJourney}
