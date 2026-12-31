@@ -30,6 +30,8 @@ function closeCreditOnceSeen(container: HTMLElement): () => void {
     const credit = container.querySelector(".maplibregl-compact-show");
     const text = credit?.querySelector(".maplibregl-ctrl-attrib-inner");
     if (!credit || !text?.childNodes.length || document.hidden || window.innerWidth >= 768) return;
+    // Someone is on its links with the keyboard or a screen reader.
+    if (credit.contains(document.activeElement)) return;
     const { x, y, width, height } = text.getBoundingClientRect();
     if (!credit.contains(document.elementFromPoint(x + width / 2, y + height / 2))) return;
     if (++seen < CREDIT_SECONDS) return;
