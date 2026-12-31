@@ -20,6 +20,13 @@ export class HttpError extends Error {
   }
 }
 
+const REFUSED_PAUSE_MS = 5 * 60_000;
+
+/** False for a while after the server refused a request for being one too many: asking by itself only prolongs it. */
+export function mayAskAgain({ error, errorUpdatedAt }: { error: unknown; errorUpdatedAt: number }, now = Date.now()): boolean {
+  return !(error instanceof HttpError && error.status === 429 && now - errorUpdatedAt < REFUSED_PAUSE_MS);
+}
+
 function buildUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) {
     return path;

@@ -5,9 +5,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
-import { formatDurationMinutes } from "@/lib/navigation/journey-fare";
 import { watchedStop } from "@/lib/navigation/journey-guide";
-import { emptyRouteReason, firstBus, firstBusesToWatch, soonestBus, worthWaiting } from "@/lib/navigation/next-bus";
+import { HttpError } from "@/lib/transport/http";
+import { emptyRouteReason, firstBus, firstBusesToWatch, rulesOutNearby, soonestBus, worthWaiting } from "@/lib/navigation/next-bus";
 import { recordRecentJourney, type RecentJourney } from "@/lib/navigation/recent-journeys";
 import {
   CURRENT_LOCATION,
@@ -621,22 +621,6 @@ export default function JourneyPanel({
     () => journeyData?.options ?? [],
     [journeyData],
   );
-  const latestArrivals = useTripArrivals(isOpen ? firstBusesToWatch(rawOptions, now) : []);
-  const firstBuses = new Map(
-    rawOptions.map((option) => {
-      const leg = option.legs.find(({ mode }) => mode === "bus");
-      return [option.id, firstBus(option, now, journeyData!.calculatedAt, latestArrivals(leg ? watchedStop(leg, "from") : null))];
-    }),
-  );
-  const currentOptions = rawOptions.map((option) => firstBuses.get(option.id)?.option ?? option);
-  const badgesByOptionId = computeJourneyBadges(currentOptions);
-  const sortedOptions = sortJourneyOptions(currentOptions, sort);
-  // Whoever has a time to arrive, or looks at earlier times, did not ask for the next bus.
-  const nextBus = lastSubmitted?.timeMode === "arrive" || lastSubmitted?.page?.direction === "earlier" ? null : soonestBus([...firstBuses.values()]);
-  const allMissed = rawOptions.length > 0 && rawOptions.every(({ id }) => firstBuses.get(id)?.inTime === false);
-  const otherOptions = sortedOptions.filter(({ id }) => id !== nextBus?.option.id);
-  const nextBusMinutes = nextBus ? Math.max(0, Math.ceil((nextBus.at - now) / 60_000)) : 0;
-
   const effectiveTimeMode: JourneyTimeMode =
     !temporalPlanning && timeMode === "arrive" ? "depart" : timeMode;
   const effectiveTargetTime =
@@ -654,6 +638,22 @@ export default function JourneyPanel({
     lastSubmitted.timeMode === effectiveTimeMode &&
     lastSubmitted.targetTime === effectiveTargetTime &&
     lastSubmitted.includeBike === effectiveIncludeBike;
+
+  const latestArrivals = useTripArrivals(isOpen && isCurrentSubmission ? firstBusesToWatch(rawOptions, now) : []);
+  const firstBuses = new Map(
+    rawOptions.map((option) => {
+      const leg = option.legs.find(({ mode }) => mode === "bus");
+      return [option.id, firstBus(option, now, journeyData!.calculatedAt, latestArrivals(leg ? watchedStop(leg, "from") : null))];
+    }),
+  );
+  const currentOptions = rawOptions.map((option) => firstBuses.get(option.id)?.option ?? option);
+  const badgesByOptionId = computeJourneyBadges(currentOptions);
+  const sortedOptions = sortJourneyOptions(currentOptions, sort);
+  // Whoever has a time to arrive, or looks at earlier times, did not ask for the next bus.
+  const nextBus = lastSubmitted?.timeMode === "arrive" || lastSubmitted?.page?.direction === "earlier" ? null : soonestBus([...firstBuses.values()]);
+  const allMissed = rawOptions.length > 0 && rawOptions.every(({ id }) => firstBuses.get(id)?.inTime === false);
+  const otherOptions = sortedOptions.filter(({ id }) => id !== nextBus?.option.id);
+
 
   // Looking onwards, the server also counts the wait before leaving: that order is of arrival.
   const byArrival = lastSubmitted?.page ? lastSubmitted.page.direction === "later" : lastSubmitted?.timeMode !== "arrive";
@@ -728,8 +728,8 @@ export default function JourneyPanel({
         next={isNext ? nextBus! : undefined}
         quicker={isNext ? worthWaiting(nextBus!, [...firstBuses.values()]) : undefined}
         problem={
-          bus?.gone
-            ? "Pelo GPS, este ônibus já passou pela parada, antes do horário."
+          bus?.maybeGone
+            ? "Pelo GPS, este ônibus pode já ter passado pela parada."
             : bus?.inTime === false
               ? "Saindo agora, não dá mais tempo de pegar este ônibus."
               : bus?.losesTransfer
@@ -837,7 +837,7 @@ export default function JourneyPanel({
               ? rawOptions.length === 0
                 ? "Nenhuma rota encontrada"
                 : `${rawOptions.length === 1 ? "1 rota encontrada" : `${rawOptions.length} rotas encontradas`}${
-                    nextBus ? `. Próximo ônibus: linha ${nextBus.leg.line} em ${formatDurationMinutes(nextBusMinutes)}` : ""
+                    nextBus ? `. Próximo ônibus: linha ${nextBus.leg.line}` : ""
                   }`
               : ""}
         </p>
@@ -880,7 +880,13 @@ export default function JourneyPanel({
           </div>
         )}
         {!isLoading && isCurrentSubmission && Boolean(journeyError) && isOpen && (
-          <NearbyBuses origin={lastSubmitted.origin} now={now} ruledOut={false} onOpenStop={onOpenStop} />
+          <NearbyBuses
+            origin={lastSubmitted.origin}
+            now={now}
+            ruledOut={false}
+            onRequest={journeyError instanceof HttpError && journeyError.status === 429}
+            onOpenStop={onOpenStop}
+          />
         )}
 
         {!isLoading && isCurrentSubmission && journeyData && (
@@ -1017,7 +1023,7 @@ export default function JourneyPanel({
               <NearbyBuses
                 origin={lastSubmitted!.origin}
                 now={now}
-                ruledOut={["no_origin_stop", "no_destination_stop", "no_trip"].includes(journeyData.emptyReason ?? "")}
+                ruledOut={rulesOutNearby(journeyData, lastSubmitted!.timeMode === "now")}
                 onOpenStop={onOpenStop}
               />
             )}
@@ -1043,10 +1049,12 @@ export default function JourneyPanel({
                   Primeiro ônibus que serve
                 </h3>
                 <ol>{renderOption(nextBus.option)}</ol>
-                {otherOptions.length > 0 && (
-                  <h3 className="mb-2 mt-5 text-base font-semibold tracking-[-0.01em]">Outras opções</h3>
-                )}
               </section>
+            )}
+            {nextBus && otherOptions.length > 0 && (
+              <h3 id="other-options-title" className="mb-2 mt-5 text-base font-semibold tracking-[-0.01em]">
+                Outras opções
+              </h3>
             )}
 
             {otherOptions.length >= 2 && (
@@ -1077,7 +1085,11 @@ export default function JourneyPanel({
               </div>
             )}
 
-            <ol className="mt-3 space-y-3">{otherOptions.map(renderOption)}</ol>
+            {otherOptions.length > 0 && (
+              <ol className="mt-3 space-y-3" aria-labelledby={nextBus ? "other-options-title" : undefined}>
+                {otherOptions.map(renderOption)}
+              </ol>
+            )}
 
             {allMissed && isOpen && (
               <NearbyBuses origin={lastSubmitted!.origin} now={now} ruledOut={false} onOpenStop={onOpenStop} />

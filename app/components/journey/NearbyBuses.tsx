@@ -1,19 +1,25 @@
 "use client";
 
+import { useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { formatDistanceMeters, formatDurationMinutes } from "@/lib/navigation/journey-fare";
 import { nearbyBusesState, type StopBoardResult } from "@/lib/navigation/next-bus";
 import { CURRENT_LOCATION, clockWithDay, type Place } from "@/lib/transport/journeys";
+import { mayAskAgain } from "@/lib/transport/http";
 import { getNearbyPlaces } from "@/lib/transport/nearby";
 import { getStopBoardArrivals, minutesUntil, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible } from "@/lib/transport/visibility";
+import { cn } from "@/lib/utils";
 import LineChip from "../LineChip";
 import SourceBadge from "../sheet/SourceBadge";
 import { LIVE_STOPS } from "../sheet/NextDepartures";
 
-const RADIUS_METERS = 2000;
+// As far as the planner itself walks to a stop: 2 km by the streets.
+const RADIUS_METERS = 1500;
+const BUTTON =
+  "glass-interactive inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/20 bg-background/75 px-3.5 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const CARD = "glass-card rounded-[1.25rem] p-3.5 text-sm leading-relaxed";
 
 /** What passes around the origin when there is no route to show, so the search never ends in nothing. */
@@ -21,19 +27,25 @@ export default function NearbyBuses({
   origin,
   now,
   ruledOut,
+  onRequest = false,
   onOpenStop,
 }: {
   origin: Place;
   now: number;
   /** The server knows they do not get there, instead of having failed to tell. */
   ruledOut: boolean;
+  /** Ask only when the passenger does: the server just refused a search for being one too many. */
+  onRequest?: boolean;
   onOpenStop: (stop: FavoriteStop) => void;
 }) {
   const visible = usePageVisible();
+  const [asked, setAsked] = useState(!onRequest);
+  const enabled = ({ state }: { state: { error: unknown; errorUpdatedAt: number } }) => asked && visible && mayAskAgain(state);
   const places = useQuery({
     queryKey: ["journey", "nearby-stops", origin.lat, origin.lng],
     queryFn: ({ signal }) =>
       getNearbyPlaces(origin.lat, origin.lng, { radius: RADIUS_METERS, limit: LIVE_STOPS, kinds: ["bus"] }, signal),
+    enabled,
     staleTime: 5 * 60_000,
     retry: false,
   });
@@ -43,7 +55,8 @@ export default function NearbyBuses({
       queryKey: stopBoardQueryKey(stopId),
       queryFn: ({ signal }: { signal: AbortSignal }) => getStopBoardArrivals(stopId, signal),
       staleTime: 30_000,
-      refetchInterval: visible ? 60_000 : (false as const),
+      enabled,
+      refetchInterval: 60_000,
       retry: false,
     })),
   });
@@ -52,7 +65,7 @@ export default function NearbyBuses({
   const here = origin.name === CURRENT_LOCATION ? "você" : origin.name;
 
   const retry = () => {
-    if (places.error) void places.refetch();
+    if (places.error || !boards.length) void places.refetch();
     for (const board of boards) if (board.error) void board.refetch();
   };
 
@@ -70,14 +83,22 @@ export default function NearbyBuses({
         </p>
       )}
       <div role="status" className="mt-2.5">
-        {state.kind === "loading" && (
+        {!asked && (
+          <div className={CARD}>
+            <button type="button" onClick={() => setAsked(true)} className={BUTTON}>
+              Ver ônibus perto
+            </button>
+          </div>
+        )}
+        {state.kind === "buses" && <span className="sr-only">Ônibus encontrados perto de {here}.</span>}
+        {asked && state.kind === "loading" && (
           <>
             <span className="sr-only">Procurando ônibus perto de {here}…</span>
             <div className="skeleton-shimmer h-16 w-full rounded-[1.25rem]" aria-hidden />
           </>
         )}
         {state.kind === "no-stop" && (
-          <p className={CARD}>Não encontramos parada de ônibus a até 2 km. Escolha no mapa outro ponto de partida.</p>
+          <p className={CARD}>Não encontramos parada de ônibus a até 1,5 km. Escolha no mapa outro ponto de partida.</p>
         )}
         {state.kind === "no-bus" && (
           <p className={CARD}>
@@ -90,7 +111,7 @@ export default function NearbyBuses({
             <button
               type="button"
               onClick={retry}
-              className="glass-interactive mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-foreground/20 bg-background/75 px-3.5 text-xs font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className={cn(BUTTON, "mt-3")}
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden />
               <span>Ver ônibus perto</span>
@@ -121,7 +142,7 @@ export default function NearbyBuses({
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5">
                       <LineChip line={arrival.line} color={null} />
-                      <SourceBadge live={arrival.source === "realtime"} />
+                      <SourceBadge source={arrival.source} />
                     </span>
                     <span className="mt-1 line-clamp-2 text-xs font-medium text-foreground/80">Sentido {arrival.headsign}</span>
                     <span className="mt-0.5 line-clamp-2 text-xs text-foreground/75">

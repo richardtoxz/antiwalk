@@ -10,8 +10,13 @@ const BOARD_MS = 30_000;
 // As the server estimates a walk it did not measure.
 const STREET_FACTOR = 1.3;
 const WALK_METERS_PER_MS = 1.2 / 1000;
-const MAX_WATCHED = 3;
+const MAX_WATCHED_AHEAD = 3;
 const WATCH_AHEAD_MS = 90 * 60_000;
+const WATCH_LATE_MS = 30 * 60_000;
+// Later than this, the bus at the stop is more likely on the next lap of its loop.
+const MAX_DELAY_MS = 60 * 60_000;
+// The search does not say how old its GPS was, only that it was still valid.
+const SEARCH_LIVE_MS = 60_000;
 // How far ahead the arrivals of a trip go.
 const ARRIVALS_AHEAD_MS = 2 * 60 * 60_000;
 
@@ -21,15 +26,15 @@ export interface FirstBus {
   leg: JourneyLeg;
   /** When it passes, in milliseconds. */
   at: number;
-  /** True when recent GPS says so. */
-  live: boolean;
+  /** Recent GPS, GPS that got old, or the timetable. */
+  source: JourneyLeg["source"];
   walkMeters: number;
   /** The last moment to leave and still board it. */
   leaveBy: number;
   /** Whoever leaves now still gets there on foot. */
   inTime: boolean;
-  /** Its GPS shows it already passed the stop, ahead of the timetable. */
-  gone: boolean;
+  /** A newer answer with GPS no longer has it coming to the stop: it passed early, or its signal was lost. */
+  maybeGone: boolean;
   /** It is so late that the next ride of the journey leaves without them. */
   losesTransfer: boolean;
 }
@@ -42,11 +47,13 @@ function startingBus(option: JourneyOption): { leg: JourneyLeg; walks: JourneyLe
 }
 
 /** Moves what the first bus carries with it: the walk before, its ride and the walk after, up to the next ride. */
-function moveStart(option: JourneyOption, bus: JourneyLeg, at: number, live: boolean): Pick<FirstBus, "option" | "losesTransfer"> {
+function moveStart(option: JourneyOption, bus: JourneyLeg, at: number, source: JourneyLeg["source"]): Pick<FirstBus, "option" | "losesTransfer"> {
   const delay = at - Date.parse(bus.departureAt);
-  const source = live ? "realtime" : "scheduled";
   if (!delay && bus.source === source) return { option, losesTransfer: false };
-  const move = (time: string) => new Date(Date.parse(time) + delay).toISOString();
+  const move = (time: string) => {
+    const moved = Date.parse(time) + delay;
+    return Number.isFinite(moved) ? new Date(moved).toISOString() : time;
+  };
   const busIndex = option.legs.indexOf(bus);
   const nextRide = option.legs.findIndex(({ mode }, index) => index > busIndex && mode !== "walk");
   const legs = option.legs.map((leg, index) =>
@@ -66,31 +73,33 @@ export function firstBus(option: JourneyOption, now: number, calculatedAt: strin
   if (!start) return null;
   const { leg, walks } = start;
   let at = Date.parse(leg.departureAt);
-  let live = leg.source === "realtime" && now - Date.parse(calculatedAt) <= EXPIRED_POSITION_MS;
-  let gone = false;
+  if (!Number.isFinite(at)) return null;
+  const known = (gps: boolean, recent: boolean) => (!gps ? "scheduled" : recent ? "realtime" : "estimated");
+  let source: JourneyLeg["source"] = known(leg.source === "realtime", now - Date.parse(calculatedAt) <= SEARCH_LIVE_MS);
+  let maybeGone = false;
   const stop = watchedStop(leg, "from");
   // Without GPS, the answer knows less than the search did.
-  if (stop && latest?.realtimeStatus === "available") {
-    const own = sameBus(latest.arrivals, stop);
+  if (stop && latest?.arrivals && latest.realtimeStatus === "available") {
+    const own = sameBus(latest.arrivals, stop, MAX_DELAY_MS);
     if (own) {
       at = Date.parse(own.arrivalAt);
-      live = own.source === "realtime" && now - Date.parse(own.observedAt ?? "") <= EXPIRED_POSITION_MS;
-    } else {
-      // The server drops the scheduled time of a bus whose GPS says it passed early.
+      source = known(own.source === "realtime", now - Date.parse(own.observedAt ?? "") <= EXPIRED_POSITION_MS);
+    } else if (latest.arrivals.every(({ arrivalAt, startsAt }) => startsAt && Number.isFinite(Date.parse(arrivalAt)))) {
+      // The server drops a bus from the stop once its GPS is past it.
       const asked = Date.parse(latest.calculatedAt);
-      gone = leg.source === "scheduled" && at > asked && at < asked + ARRIVALS_AHEAD_MS;
+      maybeGone = at > asked && at < asked + ARRIVALS_AHEAD_MS;
     }
   }
   const walkMs = walks.reduce((sum, walk) => sum + Date.parse(walk.arrivalAt) - Date.parse(walk.departureAt), 0);
   return {
-    ...moveStart(option, leg, at, live),
+    ...moveStart(option, leg, at, source),
     leg,
     at,
-    live,
+    source,
     walkMeters: walks.reduce((sum, walk) => sum + (walk.distanceMeters ?? 0), 0),
     leaveBy: at - walkMs - BOARD_MS,
-    gone,
-    inTime: !gone && now + walkMs <= at,
+    maybeGone,
+    inTime: !maybeGone && now + walkMs <= at,
   };
 }
 
@@ -112,15 +121,17 @@ export function worthWaiting(soonest: FirstBus, buses: readonly (FirstBus | null
   return quickest && arrival(soonest) - arrival(quickest) >= WORTH_WAITING_MS ? quickest : null;
 }
 
-/** The first buses worth following live: each costs one request a minute. */
+/** The first buses worth following live, each for one request a minute: the next ones, and those that may be late. */
 export function firstBusesToWatch(options: readonly JourneyOption[], now: number): WatchedStop[] {
   const stops = options.flatMap((option) => {
     const leg = startingBus(option)?.leg;
     const stop = leg && watchedStop(leg, "from");
-    return stop && Math.abs(stop.scheduledAt - now) < WATCH_AHEAD_MS ? [stop] : [];
+    return stop && stop.scheduledAt > now - WATCH_LATE_MS && stop.scheduledAt < now + WATCH_AHEAD_MS ? [stop] : [];
   });
   const unique = new Map(stops.map((stop) => [`${stop.tripId}:${stop.stopId}`, stop]));
-  return [...unique.values()].sort((a, b) => a.scheduledAt - b.scheduledAt).slice(0, MAX_WATCHED);
+  const watched = [...unique.values()].sort((a, b) => a.scheduledAt - b.scheduledAt);
+  const due = watched.filter(({ scheduledAt }) => scheduledAt < now).length;
+  return watched.slice(0, due + MAX_WATCHED_AHEAD);
 }
 
 /** Why a search came back empty, without guessing what the server did not say. */
@@ -140,6 +151,20 @@ export function emptyRouteReason({ emptyReason, hint }: Pick<JourneyResponse, "e
   }
 }
 
+/** True when the search proves the buses passing now do not get to the destination: complete, from now, for the whole day. */
+export function rulesOutNearby(
+  { emptyReason, hint, coverage }: Pick<JourneyResponse, "emptyReason" | "hint" | "coverage">,
+  leavingNow: boolean,
+): boolean {
+  return (
+    leavingNow &&
+    hint === null &&
+    coverage.state === "ready" &&
+    !coverage.stale &&
+    (emptyReason === "no_trip" || emptyReason === "no_destination_stop")
+  );
+}
+
 export interface StopBoardResult {
   stop: NearbyPlace;
   board?: ArrivalsResponse;
@@ -155,7 +180,7 @@ export interface PassingBus {
 export function passingBuses(results: readonly StopBoardResult[], now: number, limit = 6): PassingBus[] {
   const buses = results.flatMap(({ stop, board }) => {
     if (!board) return [];
-    const coming = upcomingArrivals(board.arrivals, now);
+    const coming = upcomingArrivals(board.arrivals ?? [], now);
     const walkMs = (stop.distanceMeters * STREET_FACTOR) / WALK_METERS_PER_MS;
     return (coming.length ? coming : upcomingArrivals(board.next ? [board.next] : [], now))
       .filter(({ arrivalAt }) => now + walkMs <= Date.parse(arrivalAt))

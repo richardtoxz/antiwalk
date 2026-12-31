@@ -1,5 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
 import type { WatchedStop } from "@/lib/navigation/journey-guide";
+import { mayAskAgain } from "@/lib/transport/http";
 import { getTripArrivals } from "@/lib/transport/journeys";
 import { usePageVisible } from "@/lib/transport/visibility";
 
@@ -13,7 +14,8 @@ export function useTripArrivals(watched: WatchedStop[]) {
       queryKey: ["bus", "trip-arrivals", routeId, tripId, stopId],
       queryFn: ({ signal }: { signal: AbortSignal }) => getTripArrivals(routeId, tripId, stopId, signal),
       staleTime: LIVE_REFRESH_MS / 2,
-      refetchInterval: visible ? LIVE_REFRESH_MS : (false as const),
+      enabled: ({ state }: { state: { error: unknown; errorUpdatedAt: number } }) => visible && mayAskAgain(state),
+      refetchInterval: LIVE_REFRESH_MS,
       retry: false,
     })),
   });

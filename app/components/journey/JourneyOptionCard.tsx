@@ -87,7 +87,7 @@ function busSourceLabel(source: JourneyOption["legs"][number]["source"]): string
 
 /** Which bus to take, where and when: what matters before the rest of the journey. */
 function NextBusHeadline({
-  bus: { option, leg, at, live, walkMeters, leaveBy },
+  bus: { option, leg, at, source, walkMeters, leaveBy },
   quicker,
   now,
 }: {
@@ -101,7 +101,7 @@ function NextBusHeadline({
     <div className="mb-3.5 border-b border-foreground/12 pb-3.5">
       <div className="flex flex-wrap items-center gap-2">
         <LineChip line={leg.line ?? "Ônibus"} color={null} />
-        <SourceBadge live={live} />
+        <SourceBadge source={source} />
       </div>
       <p className="mt-2 text-2xl font-bold leading-tight tracking-[-0.02em] tabular-nums">
         {minutes <= 0 ? "Passa agora" : `Passa em ${formatDurationMinutes(minutes)}`}

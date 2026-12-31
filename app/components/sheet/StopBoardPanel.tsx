@@ -456,7 +456,7 @@ export default function StopBoardPanel({
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <LineChip line={arrival.line} color={null} />
-                          <SourceBadge live={live} />
+                          <SourceBadge source={arrival.source} />
                           <WheelchairBadge accessible={arrival.wheelchairAccessible} />
                           {catchability && (
                             <span

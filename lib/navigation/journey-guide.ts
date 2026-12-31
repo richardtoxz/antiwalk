@@ -46,12 +46,12 @@ const SAME_BUS_MS = 30 * 60_000;
 const SAME_START_MS = 60_000;
 
 /** The journey's own bus among the arrivals of its trip. */
-export function sameBus(arrivals: readonly Arrival[], { scheduledAt, startsAt }: WatchedStop): Arrival | undefined {
+export function sameBus(arrivals: readonly Arrival[], { scheduledAt, startsAt }: WatchedStop, within = SAME_BUS_MS): Arrival | undefined {
   const offSchedule = (arrival: Arrival) => Math.abs(Date.parse(arrival.arrivalAt) - scheduledAt);
   return arrivals
     .filter(
       (arrival) =>
-        offSchedule(arrival) < SAME_BUS_MS &&
+        offSchedule(arrival) < within &&
         // Journeys kept on the device from before the server said it do not have it.
         (!startsAt || Math.abs(Date.parse(arrival.startsAt ?? "") - Date.parse(startsAt)) < SAME_START_MS),
     )
