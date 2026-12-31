@@ -211,7 +211,7 @@ export default function TransitShell() {
   // Of a route only what the passenger does is drawn: their stretch of each line and their buses. Beside the
   // panel of a line, on wide screens, the rest of it stays faint.
   const routeOnly = Boolean(shownJourney) && (state.plannerOpen || guideAlone);
-  const { activeBusRoutesData, directionMatchedVehicles, routeLineFeatures, routeStopsFeatures } = bus;
+  const { activeBusRoutesData, effectiveLineDirections, directionMatchedVehicles, routeLineFeatures, routeStopsFeatures } = bus;
   const mapLines = useMemo(() => {
     if (routeOnly) return NO_LINES;
     if (!following) return routeLineFeatures;
@@ -225,13 +225,14 @@ export default function TransitShell() {
     () =>
       shownJourney
         ? journeyVehicles(shownJourney, stage, directionMatchedVehicles, (leg) => {
-            const direction = activeBusRoutesData[leg.line?.trim() ?? ""]?.directions.find(
-              ({ directionId }) => directionId === (leg.directionId ?? 0),
-            );
-            return (direction?.tripDetails?.coordinates ?? []).map(([lat, lng]) => [lng, lat] as LngLat);
+            const line = leg.line?.trim() ?? "";
+            const trip = activeBusRoutesData[line]?.directions.find(
+              ({ directionId }) => directionId === (effectiveLineDirections[line] ?? leg.directionId ?? 0),
+            )?.tripDetails;
+            return trip ? { stops: trip.stops, line: trip.coordinates.map(([lat, lng]) => [lng, lat] as LngLat) } : null;
           })
         : [],
-    [shownJourney, stage, directionMatchedVehicles, activeBusRoutesData],
+    [shownJourney, stage, directionMatchedVehicles, activeBusRoutesData, effectiveLineDirections],
   );
   const mapVehicles = routeOnly ? takenVehicles : directionMatchedVehicles;
   const stageBus = useMemo<LngLat | null>(() => {
@@ -477,7 +478,7 @@ export default function TransitShell() {
           bus={stageBus}
           asked={state.origin?.name === CURRENT_LOCATION}
           active={state.plannerOpen || following}
-          cardSnap={cardSnap}
+          cardSnap={phone ? cardSnap : "half"}
           fit={fitJourneyBounds}
         />
       )}

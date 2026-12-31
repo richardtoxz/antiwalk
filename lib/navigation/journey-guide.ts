@@ -193,6 +193,15 @@ export function journeyMoments(option: JourneyOption, liveTime: LiveTime = () =>
   return moments;
 }
 
+/**
+ * What the passenger does now: by the clock, or right after the walk whose end their GPS says they reached.
+ * -1 when nothing is left.
+ */
+export function currentMoment(moments: readonly JourneyMoment[], now: number, arrived: JourneyLeg | null): number {
+  const walked = arrived ? moments.findLastIndex(({ leg }) => leg === arrived) : -1;
+  return moments.findIndex(({ until }, index) => index > walked && until > now);
+}
+
 /** The journey in one line: the next bus to catch or stop to get off at and in how long, or the walk that is left. */
 export function journeyHeadline(moments: readonly JourneyMoment[], now: number): { line?: string; text: string; live?: boolean } | null {
   const ahead = moments.filter(({ until }) => until > now);

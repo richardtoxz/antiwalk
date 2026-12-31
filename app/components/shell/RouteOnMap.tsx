@@ -7,7 +7,7 @@ import { LocateFixed } from "lucide-react";
 import { useOwnPosition } from "@/lib/hooks/useWalkRemaining";
 import type { LngLat } from "@/lib/geo/route-geometry";
 import { safelyRunMapOperation, upsertGeoJsonSource } from "@/lib/map/features";
-import { movedInView, stagePoints, type JourneyStage } from "@/lib/navigation/journey-map";
+import { needsFraming, stagePoints, type Framing, type JourneyStage } from "@/lib/navigation/journey-map";
 import type { JourneyOption } from "@/lib/transport/journeys";
 import type { SnapPoint } from "../sheet/useDraggableSheet";
 
@@ -80,12 +80,13 @@ export default function RouteOnMap({
         if (map.getLayer(LAYER)) map.removeLayer(LAYER);
         if (map.getSource(SOURCE)) map.removeSource(SOURCE);
         // Routes are framed from above; the lines go back to how the passenger had the map.
-        if (map.getPitch() === 0 && pitch > 0) map.easeTo({ pitch, duration: 300 });
+        if (map.getPitch() === 0 && pitch > 0) map.easeTo({ pitch, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300 });
       });
   }, [map]);
 
-  // Moving the map by hand holds for what was on it: another route, or coming back to this one, is framed again.
-  const view = useMemo(() => ({ journey, following: stage !== null, active }), [journey, stage, active]);
+  // Moving the map by hand holds until they ask, whatever step comes next. Another route, or coming back to this one, is framed again.
+  const following = stage !== null;
+  const view = useMemo(() => ({ journey, following, active }), [journey, following, active]);
   const [movedOn, setMovedOn] = useState<object | null>(null);
   const moved = movedOn === view;
   useEffect(() => {
@@ -98,30 +99,25 @@ export default function RouteOnMap({
     };
   }, [map, view]);
 
-  const now = useMemo(() => stage && stagePoints(stage, own, bus), [stage, own, bus]);
-  const latest = useRef({ own, now });
-  const framed = useRef<LngLat[]>([]);
-  useEffect(() => {
-    latest.current = { own, now };
-  }, [own, now]);
+  const located = own !== null;
+  const latest = useRef<{ own: LngLat | null; framing: Framing } | null>(null);
+  const framed = useRef<Framing | null>(null);
   const frame = useCallback(() => {
-    framed.current = latest.current.now ?? [];
-    fit(journey, latest.current.own, latest.current.now);
-  }, [fit, journey]);
+    if (!latest.current) return;
+    const { own, framing } = latest.current;
+    framed.current = framing;
+    fit(framing.journey, own, framing.points);
+  }, [fit]);
 
-  // Another route, another step, or the card in another place.
-  const hasOwn = own !== null;
+  // One movement for all that changes together: the route, the step, the card, the passenger and their bus.
   useEffect(() => {
-    if (!active || moved || cardSnap === "full") return;
+    const framing = { journey, stage, cardSnap, located, points: stage && stagePoints(stage, own, bus) };
+    latest.current = { own, framing };
+    if (!active || moved) return void (framed.current = null);
+    if (cardSnap === "full" || !needsFraming(framed.current, framing)) return;
     const timer = setTimeout(frame, SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [active, moved, cardSnap, view, hasOwn, frame]);
-
-  // The passenger or their bus moved.
-  useEffect(() => {
-    if (!active || moved || cardSnap === "full" || !now || !framed.current.length || !movedInView(framed.current, now)) return;
-    frame();
-  }, [active, moved, cardSnap, now, frame]);
+  }, [journey, stage, cardSnap, located, own, bus, active, moved, frame]);
 
   // The bar of the browser came in or out, or the phone was turned.
   useEffect(() => {

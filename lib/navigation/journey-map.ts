@@ -1,22 +1,20 @@
 // What the map shows of a journey: the buses the passenger takes and the place of what they do now.
-import { distanceMeters, locateOnLine, type LngLat } from "../geo/route-geometry.ts";
+import { distanceMeters, type LngLat } from "../geo/route-geometry.ts";
 import type { JourneyLeg, JourneyOption } from "../transport/journeys.ts";
+import { projectVehiclesOntoStops } from "../transport/stop-board.ts";
+import type { BusStop, BusVehicle } from "../transport/types.ts";
 import type { JourneyMoment } from "./journey-guide.ts";
 
 /** What the passenger does now, as the guide of the journey says it. */
 export interface JourneyStage {
   leg: JourneyLeg;
   step: JourneyMoment["step"];
-  /** Their bus, when the GPS tells which one it is. */
+  /** Their bus, or the one they walk to, when the GPS tells which one it is. */
   vehicleId?: string;
 }
 
-interface VehicleOnLine {
+interface VehicleOnLine extends BusVehicle {
   lineShortName: string;
-  vehicleId: string | number;
-  tripId: string | number;
-  lat: number;
-  lng: number;
 }
 
 /** About as far as the planner walks: from farther, the journey was planned for somewhere else. */
@@ -32,35 +30,32 @@ export const isNearPath = (point: LngLat, path: readonly LngLat[]) =>
   path.some((vertex) => distanceMeters(vertex, point) < NEAR_ROUTE_METERS);
 
 /**
- * Among the buses of the lines of a journey, those the passenger is to take. While the next one is
- * not known, the closest still on their way to its stop. `lineOf` gives the streets a leg's line takes.
+ * Among the buses of the lines of a journey, those that may be the next one to take: theirs when the GPS
+ * says which it is, or the closest still on their way to its stop. One that went by the stop is not theirs.
+ * `tripOf` gives the stops and the streets of a leg's line.
  */
 export function journeyVehicles<V extends VehicleOnLine>(
   option: JourneyOption,
   stage: JourneyStage | null,
   vehicles: readonly V[],
-  lineOf: (leg: JourneyLeg) => LngLat[],
+  tripOf: (leg: JourneyLeg) => { stops: readonly BusStop[]; line: LngLat[] } | null,
+  now = Date.now(),
 ): V[] {
-  const legs = option.legs.slice(stage ? option.legs.indexOf(stage.leg) : 0).filter(({ mode }) => mode === "bus");
-  return legs.flatMap((leg, index) => {
-    const ofLine = vehicles.filter(({ lineShortName }) => lineShortName.trim() === leg.line?.trim());
-    const known = stage?.leg === leg && stage.vehicleId;
-    const own = known ? ofLine.filter(({ vehicleId }) => String(vehicleId) === known) : [];
-    if (own.length) return own;
-    const ofTrip = ofLine.filter(({ tripId }) => String(tripId) === String(leg.tripId));
-    if (ofTrip.length === 1) return ofTrip;
-    // On board or for a later bus, a guess would only be one more bus in the way.
-    if (index > 0 || (stage?.leg === leg && stage.step === "alight")) return [];
-    const line = lineOf(leg);
-    const stop = locateOnLine(line, at(leg.from));
-    if (!stop) return [];
-    return (ofTrip.length ? ofTrip : ofLine)
-      .map((vehicle) => ({ vehicle, ahead: stop.along - (locateOnLine(line, at(vehicle))?.along ?? Infinity) }))
-      .filter(({ ahead }) => ahead >= 0 && Number.isFinite(ahead))
-      .sort((a, b) => a.ahead - b.ahead)
-      .slice(0, POSSIBLE_BUSES)
-      .map(({ vehicle }) => vehicle);
-  });
+  const leg = option.legs.slice(stage ? option.legs.indexOf(stage.leg) : 0).find(({ mode }) => mode === "bus" || mode === "metro");
+  if (leg?.mode !== "bus") return [];
+  const ofLine = vehicles.filter(({ lineShortName }) => lineShortName.trim() === leg.line?.trim());
+  if (stage?.vehicleId) return ofLine.filter(({ vehicleId }) => String(vehicleId) === stage.vehicleId);
+  const trip = tripOf(leg);
+  if (stage?.step === "alight" || !trip) return [];
+  const board = trip.stops.findIndex(
+    ({ stopId }, index) => stopId === leg.from.stopId && trip.stops.slice(index + 1).some((stop) => stop.stopId === leg.to.stopId),
+  );
+  const coming = projectVehiclesOntoStops(ofLine, trip.stops, trip.line, now)
+    .filter(({ nextStopIndex }) => nextStopIndex !== null && nextStopIndex <= board)
+    .reverse()
+    .flatMap(({ vehicleId }) => ofLine.find((vehicle) => String(vehicle.vehicleId) === vehicleId) ?? []);
+  const ofTrip = coming.filter(({ tripId }) => String(tripId) === String(leg.tripId));
+  return (ofTrip.length ? ofTrip : coming).slice(0, POSSIBLE_BUSES);
 }
 
 /** The places the map brings together for what the passenger does now. */
@@ -80,4 +75,28 @@ export function movedInView(before: readonly LngLat[], after: readonly LngLat[])
   if (before.length !== after.length) return true;
   const span = Math.max(...after.map((point) => distanceMeters(after[0], point)));
   return after.some((point, index) => distanceMeters(before[index], point) > Math.max(25, span * 0.1));
+}
+
+/** What the map was last framed for. */
+export interface Framing {
+  journey: JourneyOption;
+  stage: JourneyStage | null;
+  cardSnap: string;
+  /** Whether it is known where the passenger is. */
+  located: boolean;
+  /** The places of the current step, or null for the whole route. */
+  points: LngLat[] | null;
+}
+
+/** Whether the map has to be framed again: once for each change, however many things change with it. */
+export function needsFraming(before: Framing | null, after: Framing): boolean {
+  return (
+    !before ||
+    before.journey !== after.journey ||
+    before.stage?.leg !== after.stage?.leg ||
+    before.stage?.step !== after.stage?.step ||
+    before.cardSnap !== after.cardSnap ||
+    before.located !== after.located ||
+    (after.points !== null && movedInView(before.points ?? [], after.points))
+  );
 }

@@ -12,6 +12,7 @@ import {
 } from "@/lib/navigation/journey-fare";
 import {
   busToLeaveFor,
+  currentMoment,
   journeyHeadline,
   journeyMoments,
   journeyStopsToWatch,
@@ -24,7 +25,7 @@ import {
 } from "@/lib/navigation/journey-guide";
 import type { JourneyStage } from "@/lib/navigation/journey-map";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
-import { CURRENT_LOCATION, clockWithDay, localTime, type Arrival, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import { CURRENT_LOCATION, clockWithDay, localTime, type Arrival, type JourneyLeg, type JourneyOption, type Place } from "@/lib/transport/journeys";
 import { getStopBoardArrivals, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -186,7 +187,9 @@ export default function JourneyGuide({
     const arrival = liveArrival(stop);
     return arrival ? Date.parse(arrival.arrivalAt) : null;
   });
-  const index = moments.findIndex((moment) => moment.until > now);
+  // The walk whose end the GPS saw them reach.
+  const [arrived, setArrived] = useState<JourneyLeg | null>(null);
+  const index = currentMoment(moments, now, arrived);
   const current = moments[index];
   const next = current && moments[index + 1];
   // Leaving and the walk it starts are one thing to do.
@@ -196,8 +199,10 @@ export default function JourneyGuide({
   const waitingBoard = useWaitingBoard(current);
   // Past the planned arrival, whoever walks slower may still be on the last walk.
   const walkLeg = (current ?? moments.at(-1))?.leg;
+  const over = !current && walkLeg === arrived;
   const walk = walkLeg?.mode === "walk" ? walkLeg : null;
-  const { meters: walkRemaining, canFollow, follow } = useWalkRemaining(walk, origin?.name === CURRENT_LOCATION);
+  const { meters: walkRemaining, arrived: atWalkEnd, canFollow, follow } = useWalkRemaining(walk, origin?.name === CURRENT_LOCATION);
+  if (walk && atWalkEnd && arrived !== walk) setArrived(walk);
   const stillWalking = !current && walkRemaining !== null && walkRemaining > WALK_ARRIVED_METERS;
   const boarding = [current, next].find((moment) => moment?.step === "board" && moment.until - now < BOARDING_ALERT_MS);
   const leaving = busToLeaveFor(journey, now);
@@ -208,7 +213,9 @@ export default function JourneyGuide({
   // Past the planned arrival, it is still the last leg.
   const stageLeg = current?.leg ?? journey.legs[journey.legs.length - 1];
   const stageStep = current?.step ?? (stageLeg.mode === "bus" || stageLeg.mode === "metro" ? "alight" : "go");
-  const stageStop = stageStep === "go" ? null : watchedStop(stageLeg, stageStep === "board" ? "from" : "to");
+  // On foot, the bus on the map is already the one they walk to.
+  const rideLeg = journey.legs.slice(journey.legs.indexOf(stageLeg)).find(({ mode }) => mode === "bus" || mode === "metro");
+  const stageStop = rideLeg ? watchedStop(rideLeg, stageStep === "alight" ? "to" : "from") : null;
   const stageVehicle = stageStop ? liveArrival(stageStop)?.vehicleId : undefined;
   const stageVehicleId = stageVehicle === undefined ? undefined : String(stageVehicle);
   useEffect(
@@ -242,7 +249,8 @@ export default function JourneyGuide({
     }
   };
 
-  const headline = journeyHeadline(moments, now);
+  const done = over ? "Você chegou." : "Pelo horário, você já chegou.";
+  const headline = journeyHeadline(current ? moments.slice(index) : [], now);
   const tripLine = headline ? (
     <TripLine
       line={headline.line}
@@ -250,7 +258,7 @@ export default function JourneyGuide({
       source={headline.live === undefined ? undefined : headline.live ? "realtime" : "scheduled"}
     />
   ) : (
-    <TripLine text={stillWalking ? `Continue até ${walk?.to.name}` : "Pelo horário, você já chegou."} />
+    <TripLine text={stillWalking ? `Continue até ${walk?.to.name}` : done} />
   );
 
   if (phone && aside) {
@@ -347,7 +355,7 @@ export default function JourneyGuide({
           )}
           {!current && (
             <p role="status" className="text-base font-bold">
-              {stillWalking ? `Continue até ${walk?.to.name}` : "Pelo horário, você já chegou."}
+              {stillWalking ? `Continue até ${walk?.to.name}` : done}
             </p>
           )}
           {walk?.distanceMeters != null && (current || stillWalking) && (
