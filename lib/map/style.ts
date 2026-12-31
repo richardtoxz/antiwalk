@@ -61,7 +61,7 @@ export function buildMapStyle(theme: MapTheme): StyleSpecification {
       protomaps: {
         type: "vector",
         url: `pmtiles://${tilesUrl}`,
-        attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
+        attribution: '<a href="https://protomaps.com">Protomaps</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       },
     },
     layers: layers("protomaps", paletteFlavor(theme), { lang: "pt" }),

@@ -141,7 +141,7 @@ export default function RouteOnMap({
     <button
       type="button"
       onClick={() => setMovedOn(null)}
-      className="glass-bar glass-interactive fixed left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)] z-20 flex min-h-11 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-6 md:top-auto"
+      className="glass-bar glass-interactive in-data-[map-room=none]:invisible fixed left-1/2 top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)] z-20 flex min-h-11 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-6 md:top-auto"
     >
       <LocateFixed className="h-4 w-4" aria-hidden />
       {stage ? "Voltar à etapa" : "Ver a rota toda"}

@@ -374,7 +374,8 @@ export function useMapLayers({
       const pad = visibleMapPadding(false, shellRef.current);
       const right = window.innerWidth - pad.right;
       const bottom = window.innerHeight - pad.bottom;
-      const x = box.right > right ? box.right - right : Math.min(0, box.left - pad.left);
+      // On narrow screens it goes under the buttons rather than out of the other side.
+      const x = box.right > right ? Math.min(box.right - right, Math.max(0, box.left - 8)) : Math.min(0, box.left - pad.left);
       const y = box.bottom > bottom ? box.bottom - bottom : Math.min(0, box.top - pad.top);
       if (x || y) map.panBy([x, y], { duration: 300 });
     },

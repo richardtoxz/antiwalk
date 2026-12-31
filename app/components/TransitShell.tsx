@@ -43,6 +43,7 @@ import SearchBar from "./SearchBar";
 import { useTheme } from "./ThemeProvider";
 import ShellOverlays from "./shell/ShellOverlays";
 import { visibleMapPadding } from "./shell/map-padding";
+import { useMapControls } from "./shell/useMapControls";
 import { useBusLineData } from "./shell/useBusLineData";
 import { useMapLayers } from "./shell/useMapLayers";
 import { useMetroRealtime } from "./shell/useMetroRealtime";
@@ -271,6 +272,8 @@ export default function TransitShell() {
     bus.activeBusRoutesData,
     bus.effectiveLineDirections,
   ]);
+
+  useMapControls(mapInstance, shellRef);
 
   const focusMapLocation = useCallback(
     (lat: number, lng: number) => {

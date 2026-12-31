@@ -722,21 +722,30 @@
   left: var(--map-ctrl-left);
 }
 
-/* The card of a route is at the bottom and moves: the controls go to the top, under its buttons. */
 @media (max-width: 767.98px) {
   main:has([data-trip-bar]) {
     --trip-bar: 3.5rem;
   }
-  main[data-route-card] {
-    --map-ctrl-top: calc(max(0.75rem, var(--safe-top)) + 3.25rem);
-    --map-ctrl-bottom: auto;
-  }
-}
 
-/* A lowered sheet leaves the map in use: keep the controls and the attribution above it. */
-@media (max-width: 767.98px) {
-  main:not([data-route-card]):has([data-map-inset="sheet"][data-snap="peek"]) {
-    --map-ctrl-bottom: calc(max(18dvh, 104px) + max(0.75rem, var(--safe-bottom)) + 5.5rem);
+  /* Both corners sit on the card (useMapControls). Out of view, they are out of reach of the keyboard too. */
+  .maplibregl-map :is(.maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left) {
+    transition: opacity 150ms var(--ease-glass), visibility 150ms;
+  }
+  [data-map-room="none"] .maplibregl-map :is(.maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left) {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  /* The map still zooms with two fingers, and the buttons for it come back as the card comes down. */
+  [data-map-room="tight"] .maplibregl-map .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) {
+    display: none;
+  }
+
+  /* A finger gets 44px around the icon of the credit. */
+  .maplibregl-map .maplibregl-ctrl-attrib-button::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
   }
 }
 

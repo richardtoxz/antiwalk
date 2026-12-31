@@ -171,7 +171,7 @@ export default function MapLayersMenu({
         aria-haspopup="dialog"
         aria-controls={isDialogOpen ? popoverId : undefined}
         className={cn(
-          "glass-pill glass-interactive fixed bottom-[calc(314px+env(safe-area-inset-bottom,0px))] right-[calc(max(12px,env(safe-area-inset-right,0px))+10px)] z-20 min-h-11 min-w-11 h-[46px] w-[46px] items-center justify-center rounded-full shadow-[var(--glass-specular),inset_0_0_0_1px_var(--glass-border),var(--glass-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-[calc(242px+env(safe-area-inset-bottom,0px))]",
+          "glass-pill glass-interactive fixed bottom-[calc(314px+env(safe-area-inset-bottom,0px))] right-[calc(max(12px,env(safe-area-inset-right,0px))+10px)] z-20 min-h-11 min-w-11 h-[46px] w-[46px] items-center justify-center rounded-full shadow-[var(--glass-specular),inset_0_0_0_1px_var(--glass-border),var(--glass-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:bottom-[calc(242px+env(safe-area-inset-bottom,0px))] max-md:[@media(max-height:30rem)]:bottom-[calc(158px+env(safe-area-inset-bottom,0px))] max-md:[@media(max-height:30rem)]:right-[calc(max(12px,env(safe-area-inset-right,0px))+66px)]",
           isOpenExplore ? "flex" : "hidden md:flex",
           isDialogOpen || activeCount > 0
             ? "bg-white/80 text-foreground ring-2 ring-foreground/25 dark:bg-white/20 dark:ring-white/35"

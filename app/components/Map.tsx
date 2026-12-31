@@ -15,9 +15,30 @@ import { CachedSource, createIndexedDbByteStore, type ByteStore } from "@/lib/ma
 import { buildMapStyle, mapTilesAbsoluteUrl } from "@/lib/map/style";
 import { BUS_ICON_PREFIX, drawBusIcon } from "@/lib/map/bus-icon";
 import { setPopupClass } from "@/lib/map/popup";
+import { paddingAroundCard } from "./shell/map-padding";
 import { useTheme } from "./ThemeProvider";
 
 setPopupClass(maplibregl.Popup);
+
+/** The credit may close by itself after this long in view: https://osmfoundation.org/wiki/Licence/Attribution_Guidelines */
+const CREDIT_SECONDS = 5;
+
+/** On phones, leaves only the icon of the credit once its text was in view for long enough. */
+function closeCreditOnceSeen(container: HTMLElement): () => void {
+  let seen = 0;
+  const timer = setInterval(() => {
+    const credit = container.querySelector(".maplibregl-compact-show");
+    const text = credit?.querySelector(".maplibregl-ctrl-attrib-inner");
+    if (!credit || !text?.childNodes.length || document.hidden || window.innerWidth >= 768) return;
+    const { x, y, width, height } = text.getBoundingClientRect();
+    if (!credit.contains(document.elementFromPoint(x + width / 2, y + height / 2))) return;
+    if (++seen < CREDIT_SECONDS) return;
+    clearInterval(timer);
+    credit.classList.remove("maplibregl-compact-show");
+    credit.removeAttribute("open");
+  }, 1000);
+  return () => clearInterval(timer);
+}
 
 // Lets MapLibre read tiles straight from a PMTiles archive with range requests.
 let registeredPmtilesUrl: string | null = null;
@@ -130,6 +151,20 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
       (window as unknown as { __antiwalkMap?: maplibregl.Map }).__antiwalkMap = map.current;
     }
 
+    // The buttons zoom on what is in view, and not on what is under the card.
+    const instance = map.current;
+    const inView = () => {
+      const padding = paddingAroundCard(instance.getContainer());
+      if (!padding) return {};
+      const { clientWidth, clientHeight } = instance.getContainer();
+      const { top, right, bottom, left } = padding;
+      return { around: instance.unproject([(left + clientWidth - right) / 2, (top + clientHeight - bottom) / 2]) };
+    };
+    const zoomIn = instance.zoomIn.bind(instance);
+    const zoomOut = instance.zoomOut.bind(instance);
+    instance.zoomIn = (options, eventData) => zoomIn({ ...inView(), ...options }, eventData);
+    instance.zoomOut = (options, eventData) => zoomOut({ ...inView(), ...options }, eventData);
+
     map.current.setMissingStyleImageResolver((id) => {
       if (!map.current || map.current.hasImage(id)) {
         return;
@@ -168,6 +203,12 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
           enableHighAccuracy: true,
         },
         trackUserLocation: true,
+        fitBoundsOptions: {
+          maxZoom: 15,
+          get padding() {
+            return paddingAroundCard(instance.getContainer()) ?? 0;
+          },
+        },
       }),
       "bottom-right",
     );
@@ -189,8 +230,10 @@ export default function Map({ onMapReady, onMapDestroy }: MapProps) {
 
   useEffect(() => {
     initializeMap();
+    const stopCredit = mapContainer.current && closeCreditOnceSeen(mapContainer.current);
 
     return () => {
+      stopCredit?.();
       const instance = map.current;
       map.current = null;
       if (import.meta.env.DEV) {
