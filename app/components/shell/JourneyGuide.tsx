@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Bell, Bike, Bus, Check, ChevronDown, Footprints, Share2, TrainFront, X } from "lucide-react";
 import {
   formatDurationMinutes,
@@ -22,7 +22,7 @@ import {
   type WatchedStop,
 } from "@/lib/navigation/journey-guide";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
-import { clockWithDay, getTripArrivals, localTime, type Arrival, type JourneyOption, type Place } from "@/lib/transport/journeys";
+import { clockWithDay, localTime, type Arrival, type JourneyOption, type Place } from "@/lib/transport/journeys";
 import { getStopBoardArrivals, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
@@ -31,8 +31,8 @@ import { WALK_ARRIVED_METERS } from "@/lib/navigation/walk-progress";
 import WalkProgress from "../WalkProgress";
 import BoardingAlerts from "../sheet/BoardingAlerts";
 import { useTransientStatus } from "../sheet/useTransientStatus";
+import { LIVE_REFRESH_MS, useTripArrivals } from "./useTripArrivals";
 
-const LIVE_REFRESH_MS = 60_000;
 // How long the server keeps a boarding alert.
 const BOARDING_ALERT_MS = 60 * 60_000;
 const MODE_ICONS = { walk: Footprints, bike: Bike, bus: Bus, metro: TrainFront };
@@ -43,21 +43,8 @@ const clock = (at: number) => localTime(new Date(at).toISOString());
 
 /** The live arrivals of the journey's buses at its stops, for those with recent GPS. */
 function useLiveArrivals(journey: JourneyOption, now: number) {
-  const visible = usePageVisible();
-  const watched = journeyStopsToWatch(journey, now);
-  const results = useQueries({
-    queries: watched.map(({ routeId, tripId, stopId }) => ({
-      queryKey: ["bus", "trip-arrivals", routeId, tripId, stopId],
-      queryFn: ({ signal }: { signal: AbortSignal }) => getTripArrivals(routeId, tripId, stopId, signal),
-      staleTime: LIVE_REFRESH_MS / 2,
-      refetchInterval: visible ? LIVE_REFRESH_MS : (false as const),
-      retry: false,
-    })),
-  });
-  return (stop: WatchedStop) => {
-    const index = watched.findIndex(({ tripId, stopId }) => tripId === stop.tripId && stopId === stop.stopId);
-    return ownArrival(results[index]?.data?.arrivals ?? [], stop);
-  };
+  const latest = useTripArrivals(journeyStopsToWatch(journey, now));
+  return (stop: WatchedStop) => ownArrival(latest(stop)?.arrivals ?? [], stop);
 }
 
 /** Every bus coming to the stop where the passenger waits, when other lines serve them too. */

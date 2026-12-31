@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useEffect } from "react";
 import { BusFront, MapPin, X } from "lucide-react";
+import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import type { JourneyOption, Place } from "@/lib/transport/journeys";
 import type { OwnRide } from "@/lib/transport/rides";
 import { useVisibleClock } from "@/lib/transport/visibility";
@@ -73,6 +74,7 @@ export interface ShellOverlaysProps {
   onClosePlanner: () => void;
   onSelectJourney: (option: JourneyOption) => void;
   onPickJourneyField: (field: "origin" | "destination") => void;
+  onOpenStop: (stop: FavoriteStop) => void;
 }
 
 export default function ShellOverlays({
@@ -105,6 +107,7 @@ export default function ShellOverlays({
   onClosePlanner,
   onSelectJourney,
   onPickJourneyField,
+  onOpenStop,
 }: ShellOverlaysProps) {
   useEffect(() => {
     // Fetched soon after the start, so the planner also opens offline or after a deploy removed the file.
@@ -240,6 +243,7 @@ export default function ShellOverlays({
               onClose={onClosePlanner}
               onSelect={onSelectJourney}
               onPick={onPickJourneyField}
+              onOpenStop={onOpenStop}
             />
           </Suspense>
         </div>

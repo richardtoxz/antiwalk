@@ -1,0 +1,126 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  emptyRouteReason,
+  firstBus,
+  firstBusesToWatch,
+  nearbyBusesState,
+  soonestBus,
+  type StopBoardResult,
+} from "../lib/navigation/next-bus.ts";
+import { HttpError } from "../lib/transport/http.ts";
+import type { Arrival, ArrivalsResponse, JourneyLeg, JourneyOption } from "../lib/transport/journeys.ts";
+import type { NearbyPlace } from "../lib/transport/nearby.ts";
+
+const NOW = Date.parse("2026-12-31T09:52:00.000Z");
+const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+const CALCULATED = at(0);
+const place = (name: string, stopId?: number) => ({ name, lat: -15.79, lng: -47.88, stopId });
+
+function leg(mode: JourneyLeg["mode"], from: number, to: number, extra: Partial<JourneyLeg> = {}): JourneyLeg {
+  return { mode, from: place("Parada A", 10), to: place("Parada B", 20), departureAt: at(from), arrivalAt: at(to), source: "scheduled", path: [], ...extra };
+}
+
+/** Walk of 5 minutes, then the bus. */
+function journey(id: string, busAt: number, arrival: number, extra: Partial<JourneyLeg> = {}): JourneyOption {
+  return {
+    id, departureAt: at(busAt - 5.5), arrivalAt: at(arrival), durationMinutes: arrival, transfers: 0, walkMeters: 360, baseFare: 5.5, tightConnection: false,
+    legs: [
+      leg("walk", busAt - 5.5, busAt - 0.5, { distanceMeters: 360 }),
+      leg("bus", busAt, arrival, { line: id, routeId: 1, tripId: `9${busAt}`, startsAt: at(busAt - 20), ...extra }),
+    ],
+  };
+}
+
+function arrival(line: string, minutes: number, extra: Partial<Arrival> = {}): Arrival {
+  return { line, routeId: 1, tripId: 900 + minutes, headsign: "Centro", source: "scheduled", arrivalAt: at(minutes), startsAt: at(minutes - 20), minutes, ...extra };
+}
+
+const answer = (arrivals: Arrival[], extra: Partial<ArrivalsResponse> = {}): ArrivalsResponse => ({
+  arrivals, next: null, realtimeStatus: "available", notice: "", calculatedAt: CALCULATED, ...extra,
+});
+
+test("a route with a live bus: the soonest to pass comes first, at the time its GPS gives", () => {
+  const later = journey("0.147", 12, 40);
+  const sooner = journey("0.110", 8, 45, { source: "realtime" });
+  assert.equal(soonestBus([later, sooner].map((option) => firstBus(option, NOW, CALCULATED)))?.leg.line, "0.110");
+
+  const latest = answer([arrival("0.110", 10, { source: "realtime", observedAt: at(-1), startsAt: at(-12) })]);
+  const bus = firstBus(sooner, NOW, CALCULATED, latest)!;
+  assert.deepEqual([bus.live, bus.at, bus.walkMeters, bus.leaveBy, bus.inTime], [true, NOW + 10 * 60_000, 360, NOW + 4.5 * 60_000, true]);
+  // The GPS of that answer got old.
+  assert.equal(firstBus(sooner, NOW + 5 * 60_000, CALCULATED, latest)!.live, false);
+  // Without any newer answer, what the search knew is live only while it is recent.
+  assert.equal(firstBus(sooner, NOW, CALCULATED)!.live, true);
+  assert.equal(firstBus(sooner, NOW + 6 * 60_000, CALCULATED)!.live, false);
+});
+
+test("a route with only the timetable is not live, and a bus out of reach is not offered", () => {
+  const near = journey("0.110", 6, 30);
+  const next = journey("0.147", 15, 50);
+  const pick = (now: number) => soonestBus([near, next].map((option) => firstBus(option, now, CALCULATED)));
+  assert.deepEqual([pick(NOW)?.leg.line, pick(NOW)?.live], ["0.110", false]);
+  // Two minutes later, the walk of 5 does not fit in the 4 that are left.
+  assert.equal(pick(NOW + 2 * 60_000)?.leg.line, "0.147");
+  assert.equal(pick(NOW + 20 * 60_000), null);
+});
+
+test("a scheduled bus its GPS says already passed is not offered, but no GPS proves nothing", () => {
+  const option = journey("0.110", 8, 30);
+  assert.equal(firstBus(option, NOW, CALCULATED, answer([]))!.inTime, false);
+  assert.equal(firstBus(option, NOW, CALCULATED, answer([], { realtimeStatus: "unavailable" }))!.inTime, true);
+  assert.equal(firstBus(journey("0.110", 200, 230), NOW, CALCULATED, answer([]))!.inTime, true);
+});
+
+test("a journey that starts by metro or bike has no first bus, and few buses are followed", () => {
+  const metro = { ...journey("x", 8, 30), legs: [leg("metro", 3, 9), leg("bus", 12, 30, { line: "x" })] };
+  assert.equal(firstBus(metro, NOW, CALCULATED), null);
+  const options = [30, 9, 20, 9, 14, 600].map((minutes) => journey(`l${minutes}`, minutes, minutes + 20));
+  assert.deepEqual(firstBusesToWatch([metro, ...options], NOW).map(({ tripId }) => tripId), ["99", "914", "920"]);
+});
+
+test("an empty search says why only when the server knows", () => {
+  assert.match(emptyRouteReason({ emptyReason: "no_origin_stop" }, false), /de onde você sai/);
+  assert.match(emptyRouteReason({ emptyReason: "no_destination_stop" }, false), /destino/);
+  assert.match(emptyRouteReason({ emptyReason: "no_trip", hint: null }, false), /nas próximas 24 horas/);
+  assert.match(emptyRouteReason({ emptyReason: "schedule_unavailable", hint: null }, false), /incompletos/);
+  assert.equal(emptyRouteReason({ hint: null }, false), "Não encontramos uma rota nas próximas 24 horas.");
+  assert.equal(emptyRouteReason({ emptyReason: "new_reason", hint: { departureAt: at(300) } }, false), "Não encontramos uma rota nesse horário.");
+  assert.equal(emptyRouteReason({ hint: null }, true), "Não encontramos uma rota que chegue até esse horário.");
+});
+
+const stop = (stopId: number, distanceMeters: number): NearbyPlace => ({ ...place(`Parada ${stopId}`), id: `stop:${stopId}`, kind: "bus", stopId, distanceMeters });
+const places = (...found: NearbyPlace[]) => ({ data: { places: found } });
+const stateOf = (results: StopBoardResult[]) => nearbyBusesState(places(...results.map((r) => r.stop)), results, NOW);
+
+test("no route with buses near: each line once, soonest first, at the closest stop still in reach", () => {
+  const same = { tripId: 1, startsAt: at(-30) };
+  const state = stateOf([
+    { stop: stop(2, 500), board: answer([arrival("0.110", 9, same), arrival("0.500", 5)]) },
+    { stop: stop(1, 100), board: answer([arrival("0.110", 10, same), arrival("0.110", 40), arrival("0.300", 1), arrival("0.147", 7)]) },
+  ]);
+  assert.equal(state.kind, "buses");
+  assert.deepEqual(
+    state.kind === "buses" && state.buses.map((bus) => [bus.arrival.line, bus.stop.stopId, bus.arrival.minutes]),
+    [["0.147", 1, 7], ["0.110", 1, 10]],
+  );
+  const tomorrow = stateOf([{ stop: stop(1, 100), board: answer([], { next: arrival("0.110", 600) }) }]);
+  assert.equal(tomorrow.kind === "buses" && tomorrow.buses[0].arrival.minutes, 600);
+});
+
+test("no route and no bus: a stop without buses is not a failed answer", () => {
+  assert.equal(stateOf([{ stop: stop(1, 100), board: answer([]) }]).kind, "no-bus");
+  assert.equal(stateOf([{ stop: stop(1, 100), error: new HttpError("", 404, null) }]).kind, "no-bus");
+  assert.equal(nearbyBusesState(places(), [], NOW).kind, "no-stop");
+  assert.equal(nearbyBusesState({ error: new HttpError("", 400, null) }, [], NOW).kind, "no-stop");
+});
+
+test("a failing server is told as a failure, and waiting is not an answer", () => {
+  const failure = new HttpError("", 503, null);
+  assert.equal(nearbyBusesState({ error: failure }, [], NOW).kind, "failed");
+  assert.equal(stateOf([{ stop: stop(1, 100), board: answer([]) }, { stop: stop(2, 200), error: failure }]).kind, "failed");
+  assert.equal(stateOf([{ stop: stop(1, 100), board: answer([arrival("0.110", 9)]) }, { stop: stop(2, 200), error: failure }]).kind, "buses");
+  assert.equal(nearbyBusesState({ data: { places: [], coverage: { state: "loading", indexed: 1, total: 9, failed: 0, stale: false } } }, [], NOW).kind, "failed");
+  assert.equal(nearbyBusesState({}, [], NOW).kind, "loading");
+  assert.equal(stateOf([{ stop: stop(1, 100) }]).kind, "loading");
+});

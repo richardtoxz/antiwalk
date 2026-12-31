@@ -45,19 +45,22 @@ export function watchedStop(leg: JourneyLeg, end: "from" | "to"): WatchedStop | 
 const SAME_BUS_MS = 30 * 60_000;
 const SAME_START_MS = 60_000;
 
-/** The live arrival of the journey's own bus among those of its trip, or undefined without recent GPS. */
-export function ownArrival(arrivals: readonly Arrival[], { scheduledAt, startsAt }: WatchedStop): Arrival | undefined {
+/** The journey's own bus among the arrivals of its trip. */
+export function sameBus(arrivals: readonly Arrival[], { scheduledAt, startsAt }: WatchedStop): Arrival | undefined {
   const offSchedule = (arrival: Arrival) => Math.abs(Date.parse(arrival.arrivalAt) - scheduledAt);
   return arrivals
     .filter(
       (arrival) =>
-        arrival.source === "realtime" &&
         offSchedule(arrival) < SAME_BUS_MS &&
         // Journeys kept on the device from before the server said it do not have it.
         (!startsAt || Math.abs(Date.parse(arrival.startsAt ?? "") - Date.parse(startsAt)) < SAME_START_MS),
     )
     .sort((a, b) => offSchedule(a) - offSchedule(b))[0];
 }
+
+/** The live arrival of the journey's own bus among those of its trip, or undefined without recent GPS. */
+export const ownArrival = (arrivals: readonly Arrival[], stop: WatchedStop) =>
+  sameBus(arrivals.filter(({ source }) => source === "realtime"), stop);
 
 // The server takes an alert for a planned bus up to a day ahead, at most this long before it passes.
 const PLANNED_ALERT_MS = 24 * 60 * 60_000;

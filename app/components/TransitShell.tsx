@@ -462,6 +462,7 @@ export default function TransitShell() {
         onClosePlanner={selection.closePlanner}
         onSelectJourney={handleSelectJourney}
         onPickJourneyField={selection.startPicking}
+        onOpenStop={openStopBoard}
       />
 
       <div

@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
+import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
+import { formatDurationMinutes } from "@/lib/navigation/journey-fare";
+import { watchedStop } from "@/lib/navigation/journey-guide";
+import { emptyRouteReason, firstBus, firstBusesToWatch, soonestBus } from "@/lib/navigation/next-bus";
 import { recordRecentJourney, type RecentJourney } from "@/lib/navigation/recent-journeys";
 import {
   CURRENT_LOCATION,
@@ -26,6 +30,8 @@ import { TURNSTILE_ENABLED } from "./TurnstileWidget";
 import { isJourneyTimeWithinBackendWindow, type JourneyTimeMode } from "./journey/DepartureTimePicker";
 import JourneyForm from "./journey/JourneyForm";
 import JourneyOptionCard from "./journey/JourneyOptionCard";
+import NearbyBuses from "./journey/NearbyBuses";
+import { useTripArrivals } from "./shell/useTripArrivals";
 import {
   computeJourneyBadges,
   sortJourneyOptions,
@@ -99,6 +105,7 @@ export interface JourneyPanelProps {
   onPick: (field: "origin" | "destination") => void;
   onClose: () => void;
   onSelect: (option: JourneyOption) => void;
+  onOpenStop: (stop: FavoriteStop) => void;
 }
 
 export default function JourneyPanel({
@@ -112,6 +119,7 @@ export default function JourneyPanel({
   onPick,
   onClose,
   onSelect,
+  onOpenStop,
 }: JourneyPanelProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -622,6 +630,18 @@ export default function JourneyPanel({
     [rawOptions, sort],
   );
 
+  const latestArrivals = useTripArrivals(isOpen ? firstBusesToWatch(rawOptions, now) : []);
+  const firstBuses = new Map(
+    rawOptions.map((option) => {
+      const leg = option.legs.find(({ mode }) => mode === "bus");
+      return [option.id, firstBus(option, now, journeyData!.calculatedAt, latestArrivals(leg ? watchedStop(leg, "from") : null))];
+    }),
+  );
+  // Whoever has a time to arrive, or looks at other times, did not ask for the next bus.
+  const nextBus = lastSubmitted?.timeMode === "arrive" || lastSubmitted?.page ? null : soonestBus([...firstBuses.values()]);
+  const otherOptions = sortedOptions.filter(({ id }) => id !== nextBus?.option.id);
+  const nextBusMinutes = nextBus ? Math.max(0, Math.ceil((nextBus.at - now) / 60_000)) : 0;
+
   const effectiveTimeMode: JourneyTimeMode =
     !temporalPlanning && timeMode === "arrive" ? "depart" : timeMode;
   const effectiveTargetTime =
@@ -699,6 +719,23 @@ export default function JourneyPanel({
       includeBike: effectiveIncludeBike,
       temporalPlanning,
     });
+  };
+
+  const renderOption = (option: JourneyOption) => {
+    const isNext = option.id === nextBus?.option.id;
+    return (
+      <JourneyOptionCard
+        key={option.id}
+        option={option}
+        now={now}
+        badges={badgesByOptionId[option.id] ?? []}
+        next={isNext ? nextBus! : undefined}
+        missed={firstBuses.get(option.id)?.inTime === false}
+        originName={lastSubmitted?.origin.name ?? origin?.name}
+        destinationName={lastSubmitted?.destination.name ?? destination?.name}
+        onSelect={onSelect}
+      />
+    );
   };
 
   return (
@@ -793,9 +830,9 @@ export default function JourneyPanel({
             : isCurrentSubmission && journeyData
               ? rawOptions.length === 0
                 ? "Nenhuma rota encontrada"
-                : rawOptions.length === 1
-                  ? "1 rota encontrada"
-                  : `${rawOptions.length} rotas encontradas`
+                : `${rawOptions.length === 1 ? "1 rota encontrada" : `${rawOptions.length} rotas encontradas`}${
+                    nextBus ? `. Próximo ônibus: linha ${nextBus.leg.line} em ${formatDurationMinutes(nextBusMinutes)}` : ""
+                  }`
               : ""}
         </p>
         {isLoading && (
@@ -835,6 +872,9 @@ export default function JourneyPanel({
               <span>Tentar de novo</span>
             </button>
           </div>
+        )}
+        {!isLoading && isCurrentSubmission && Boolean(journeyError) && isOpen && (
+          <NearbyBuses origin={lastSubmitted.origin} now={now} ruledOut={false} onOpenStop={onOpenStop} />
         )}
 
         {!isLoading && isCurrentSubmission && journeyData && (
@@ -943,20 +983,11 @@ export default function JourneyPanel({
                 ) : (
                   <>
                     <p>
-                      Nenhuma rota{" "}
-                      {effectiveTimeMode === "arrive"
-                        ? "chega até esse horário"
-                        : hint === null
-                          ? "sai nas 24 horas seguintes"
-                          : "sai nesse horário"}
-                      .{" "}
-                      {hint?.departureAt
-                        ? `A próxima sai ${timeWithDay(hint.departureAt, Date.parse(journeyData.calculatedAt))}.`
-                        : effectiveTimeMode === "arrive"
-                          ? "Tente outro horário ou outra parada."
-                          : "Escolha um ponto mais perto de uma parada ou estação."}
+                      {emptyRouteReason(journeyData, effectiveTimeMode === "arrive")}
+                      {hint?.departureAt &&
+                        ` A próxima sai ${timeWithDay(hint.departureAt, Date.parse(journeyData.calculatedAt))}.`}
                     </p>
-                    {hint?.departureAt && (
+                    {hint?.departureAt ? (
                       <button
                         type="button"
                         disabled={!canSearch}
@@ -965,13 +996,39 @@ export default function JourneyPanel({
                       >
                         Ver rotas das {localTime(hint.departureAt)}
                       </button>
+                    ) : (
+                      <button type="button" disabled={!canSearch} onClick={handleSearchAgain} className={cn(HINT_BUTTON, "mt-3")}>
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+                        <span>Buscar de novo</span>
+                      </button>
                     )}
                   </>
                 )}
               </div>
             )}
 
-            {rawOptions.length >= 2 && (
+            {sortedOptions.length === 0 && !lastSubmitted?.page && isOpen && (
+              <NearbyBuses
+                origin={lastSubmitted!.origin}
+                now={now}
+                ruledOut={["no_origin_stop", "no_destination_stop", "no_trip"].includes(journeyData.emptyReason ?? "")}
+                onOpenStop={onOpenStop}
+              />
+            )}
+
+            {nextBus && (
+              <section aria-labelledby="next-bus-title">
+                <h3 id="next-bus-title" className="mb-2 text-base font-semibold tracking-[-0.01em]">
+                  Primeiro ônibus que serve
+                </h3>
+                <ol>{renderOption(nextBus.option)}</ol>
+                {otherOptions.length > 0 && (
+                  <h3 className="mb-2 mt-5 text-base font-semibold tracking-[-0.01em]">Outras opções</h3>
+                )}
+              </section>
+            )}
+
+            {otherOptions.length >= 2 && (
               <div
                 className="flex flex-wrap gap-2"
                 role="group"
@@ -999,21 +1056,7 @@ export default function JourneyPanel({
               </div>
             )}
 
-            <ol className="mt-3 space-y-3">
-              {sortedOptions.map((option) => (
-                <JourneyOptionCard
-                  key={option.id}
-                  option={option}
-                  now={now}
-                  badges={badgesByOptionId[option.id] ?? []}
-                  originName={lastSubmitted?.origin.name ?? origin?.name}
-                  destinationName={
-                    lastSubmitted?.destination.name ?? destination?.name
-                  }
-                  onSelect={onSelect}
-                />
-              ))}
-            </ol>
+            <ol className="mt-3 space-y-3">{otherOptions.map(renderOption)}</ol>
 
             {temporalPlanning && hasPagination && (
               <div

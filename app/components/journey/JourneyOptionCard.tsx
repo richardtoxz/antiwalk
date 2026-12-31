@@ -13,11 +13,13 @@ import {
   TrainFront,
 } from "lucide-react";
 import { nextBusNote, otherLinesNote } from "@/lib/navigation/journey-guide";
+import type { FirstBus } from "@/lib/navigation/next-bus";
 import { shareJourneyOption } from "@/lib/navigation/journey-share";
-import { clockWithDay, localTime, type JourneyOption } from "@/lib/transport/journeys";
+import { clockWithDay, localTime, timeWithDay, type JourneyOption } from "@/lib/transport/journeys";
 import { cn } from "@/lib/utils";
 import WalkProgress from "../WalkProgress";
-import { contrastingTextColor } from "../LineChip";
+import LineChip, { contrastingTextColor } from "../LineChip";
+import SourceBadge from "../sheet/SourceBadge";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 import {
   computeLegProportions,
@@ -44,6 +46,10 @@ export interface JourneyOptionCardProps {
   option: JourneyOption;
   now: number;
   badges: JourneyBadge[];
+  /** The bus this journey starts with, when it is the one to show first. */
+  next?: FirstBus;
+  /** Its first bus passes before anyone leaving now gets to the stop. */
+  missed?: boolean;
   originName?: string;
   destinationName?: string;
   onSelect: (option: JourneyOption) => void;
@@ -76,10 +82,43 @@ function busSourceLabel(source: JourneyOption["legs"][number]["source"]): string
   return "Horário programado";
 }
 
+/** Which bus to take, where and when: what matters before the rest of the journey. */
+function NextBusHeadline({ bus: { leg, at, live, walkMeters, leaveBy }, now }: { bus: FirstBus; now: number }) {
+  const minutes = Math.ceil((at - now) / 60_000);
+  const time = (ms: number) => clockWithDay(new Date(ms).toISOString(), now);
+  return (
+    <div className="mb-3.5 border-b border-foreground/12 pb-3.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <LineChip line={leg.line ?? "Ônibus"} color={null} />
+        <SourceBadge live={live} />
+      </div>
+      <p className="mt-2 text-2xl font-bold leading-tight tracking-[-0.02em] tabular-nums">
+        {minutes <= 0 ? "Passa agora" : `Passa em ${formatDurationMinutes(minutes)}`}
+{" "}
+        <span className="text-sm font-medium tracking-normal text-foreground/80">
+          {timeWithDay(new Date(at).toISOString(), now)}
+        </span>
+      </p>
+      <p className="mt-1.5 break-words text-sm font-medium">
+        Pegue em {leg.from.name}
+        {leg.headsign ? `, sentido ${leg.headsign}` : ""}
+      </p>
+      <p className="mt-0.5 text-sm tabular-nums text-foreground/80">
+        {walkMeters > 0 ? `${formatDistanceMeters(walkMeters)} a pé` : "Sem caminhada"} ·{" "}
+        <span className="font-semibold text-foreground">
+          {leaveBy - now < 60_000 ? "saia agora" : `saia até ${time(leaveBy)}`}
+        </span>
+      </p>
+    </div>
+  );
+}
+
 export default function JourneyOptionCard({
   option,
   now,
   badges,
+  next,
+  missed,
   originName,
   destinationName,
   onSelect,
@@ -120,6 +159,12 @@ export default function JourneyOptionCard({
 
   return (
     <li className={cn(CARD_SURFACE, "rounded-[1.25rem] p-4")}>
+      {next && <NextBusHeadline bus={next} now={now} />}
+      {missed && (
+        <p className="mb-3 rounded-xl border border-amber-700/25 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200">
+          Saindo agora, não dá mais tempo de pegar este ônibus.
+        </p>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
