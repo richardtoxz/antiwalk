@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bell, Bike, Bus, ArrowLeft, Check, ChevronDown, Footprints, Search, Share2, TrainFront, X } from "lucide-react";
 import {
@@ -163,14 +163,33 @@ export default function JourneyGuide({
   const stepsId = useId();
   const currentRow = useRef<HTMLLIElement>(null);
   const { message, announce } = useTransientStatus();
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [fullHeight, setFullHeight] = useState(JOURNEY_SHEET.points.full);
+  const layout = useMemo(
+    () => ({ ...JOURNEY_SHEET, points: { ...JOURNEY_SHEET.points, full: fullHeight } }),
+    [fullHeight],
+  );
   const { sheetRef, currentSnap, sheetStyle, snapTo, toggle, sheetHandlers, handleKeyDown } = useDraggableSheet({
     isDesktop: !phone,
     isMobileDraggable: phone && !aside,
     selectionKey: "",
-    layout: JOURNEY_SHEET,
+    layout,
     onSnap,
   });
   const collapsed = phone && currentSnap === "peek";
+  // Open all the way, the card is no taller than its steps. They change with the clock, which draws it again.
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    const last = content?.lastElementChild;
+    const most = JOURNEY_SHEET.points.full;
+    if (!phone || !open || !content || !last || !sheetRef.current) return setFullHeight(most);
+    const needed =
+      last.getBoundingClientRect().bottom -
+      sheetRef.current.getBoundingClientRect().top +
+      content.scrollTop +
+      parseFloat(getComputedStyle(content).paddingBottom);
+    setFullHeight(Math.min(most, Math.ceil((needed / window.innerHeight) * 100)));
+  }, [phone, open, now, sheetRef]);
   // The button that started the trip is gone: whoever uses a keyboard or a screen reader goes on from here.
   useEffect(() => {
     // The browser only lets go of a hidden button on the next frame.
@@ -341,6 +360,7 @@ export default function JourneyGuide({
         )}
 
         <div
+          ref={contentRef}
           data-sheet-content={phone ? "" : undefined}
           inert={collapsed}
           className={cn(
