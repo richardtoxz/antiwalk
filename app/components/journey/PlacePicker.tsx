@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bus, Loader2, LocateFixed, MapPin, TrainFront, X } from "lucide-react";
 import { useGeolocation } from "@/lib/hooks/useGeolocation";
+import { HERE_REQUEST, placeHere } from "@/lib/navigation/here";
 import {
   CURRENT_LOCATION,
   getPlaces,
@@ -77,13 +78,8 @@ export default function PlacePicker({
   };
 
   const geo = useGeolocation({
-    onSuccess: (coords) => {
-      choose({
-        name: CURRENT_LOCATION,
-        lat: coords.lat,
-        lng: coords.lng,
-      });
-    },
+    maximumAge: HERE_REQUEST.maximumAge,
+    onSuccess: (coords) => choose(placeHere(coords)),
   });
 
   useEffect(() => {

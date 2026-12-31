@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askPosition } from "../geo/current-position.ts";
 
 export type GeolocationStatus =
   | "idle"
@@ -20,6 +21,8 @@ export interface LocateCallOptions {
   maximumAge?: number;
   timeout?: number;
   enableHighAccuracy?: boolean;
+  /** Farther off than this, in meters, a kept position is asked for again. */
+  goodEnough?: number;
   onSuccess?: (coords: GeoCoords) => void;
   onError?: (kind: GeolocationErrorKind, message: string) => void;
 }
@@ -82,6 +85,7 @@ export function useGeolocation(
   const requestIdRef = useRef(0);
   const statusRef = useRef<GeolocationStatus>("idle");
   const positionRef = useRef<GeoCoords | null>(null);
+  const permissionRef = useRef(permission);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
   const autoLocateRef = useRef(autoLocateWhenGranted);
@@ -97,6 +101,10 @@ export function useGeolocation(
   useEffect(() => {
     statusRef.current = status;
   }, [status]);
+
+  useEffect(() => {
+    permissionRef.current = permission;
+  }, [permission]);
 
   useEffect(() => {
     positionRef.current = position;
@@ -152,13 +160,18 @@ export function useGeolocation(
         setStatus("locating");
       }
 
-      navigator.geolocation.getCurrentPosition(
-        (result) => {
+      askPosition(
+        navigator.geolocation,
+        {
+          enableHighAccuracy: callOptions.enableHighAccuracy ?? enableHighAccuracy,
+          timeout: callOptions.timeout ?? timeout,
+          maximumAge: callOptions.maximumAge ?? maximumAge,
+          goodEnough: callOptions.goodEnough,
+          granted: permissionRef.current === "granted",
+        },
+        ({ latitude: lat, longitude: lng }) => {
           if (!mountedRef.current || requestIdRef.current !== requestId) return;
-          const coords: GeoCoords = {
-            lat: result.coords.latitude,
-            lng: result.coords.longitude,
-          };
+          const coords: GeoCoords = { lat, lng };
           positionRef.current = coords;
           statusRef.current = "ready";
           setPosition(coords);
@@ -167,25 +180,17 @@ export function useGeolocation(
           setError(null);
           successCb?.(coords);
         },
-        (geoError) => {
+        (kind) => {
           if (!mountedRef.current || requestIdRef.current !== requestId) return;
-          const isDenied = geoError.code === geoError.PERMISSION_DENIED;
-          const kind: GeolocationErrorKind = isDenied ? "denied" : "unavailable";
-          const message = isDenied ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE;
+          const message = kind === "denied" ? DENIED_MESSAGE : UNAVAILABLE_MESSAGE;
 
           setIsLocating(false);
           setError(message);
-          if (isDenied || !positionRef.current) {
+          if (kind === "denied" || !positionRef.current) {
             statusRef.current = kind;
             setStatus(kind);
           }
           errorCb?.(kind, message);
-        },
-        {
-          enableHighAccuracy:
-            callOptions.enableHighAccuracy ?? enableHighAccuracy,
-          timeout: callOptions.timeout ?? timeout,
-          maximumAge: callOptions.maximumAge ?? maximumAge,
         },
       );
 

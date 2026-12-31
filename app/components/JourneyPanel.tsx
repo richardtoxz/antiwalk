@@ -8,6 +8,7 @@ import type { FavoriteStop } from "@/lib/navigation/favorite-stops";
 import { watchedStop } from "@/lib/navigation/journey-guide";
 import { HttpError } from "@/lib/transport/http";
 import { emptyRouteReason, firstBus, firstBusesToWatch, rulesOutNearby, soonestBus, worthWaiting } from "@/lib/navigation/next-bus";
+import { HERE_REQUEST, isOldHere, placeHere } from "@/lib/navigation/here";
 import { recordRecentJourney, type RecentJourney } from "@/lib/navigation/recent-journeys";
 import {
   CURRENT_LOCATION,
@@ -172,7 +173,8 @@ export default function JourneyPanel({
   const [turnstileRun, setTurnstileRun] = useState(0);
   const [pending, setPending] = useState<SubmittedQuery | null>(null);
   const [chosenId, setChosenId] = useState<string | null>(null);
-  const [autoLocateError, setAutoLocateError] = useState<string | null>(null);
+  /** The place that waits for the GPS, and why it did not come. */
+  const [locateFailure, setLocateFailure] = useState<{ end: "origin" | "destination"; message: string } | null>(null);
   const [lastSubmitted, setLastSubmitted] = useState<SubmittedQuery | null>(
     null,
   );
@@ -277,8 +279,17 @@ export default function JourneyPanel({
     if (turnstileStatusRef.current === "failed") setTurnstileRun((run) => run + 1);
   }, []);
 
+  /** The GPS is being asked for a search, and not to fill the form: changing the search gives it up. */
+  const searchLocatingRef = useRef(false);
+  const cancelSearchLocating = useCallback(() => {
+    if (!searchLocatingRef.current) return;
+    searchLocatingRef.current = false;
+    cancelAutoGeo();
+  }, [cancelAutoGeo]);
+
   // Any change to the search makes its pending automatic plan and its error obsolete.
   const cancelInFlightRequest = useCallback(() => {
+    cancelSearchLocating();
     setPending(null);
     setJourneyError(null);
     if (abortRef.current) {
@@ -286,7 +297,32 @@ export default function JourneyPanel({
       abortRef.current.abort();
       abortRef.current = null;
     }
-  }, []);
+  }, [cancelSearchLocating]);
+
+  /** Puts where the passenger is now in one end of the search. When it does not come, the old place goes away too. */
+  const locateEnd = useCallback(
+    (end: "origin" | "destination", done: (here: Place) => void) => {
+      cancelInFlightRequest();
+      setLocateFailure(null);
+      searchLocatingRef.current = true;
+      const put = end === "origin" ? onOrigin : onDestination;
+      locateAutoOrigin({
+        ...HERE_REQUEST,
+        onSuccess: (coords) => {
+          searchLocatingRef.current = false;
+          const here = placeHere(coords);
+          put(here);
+          done(here);
+        },
+        onError: (_kind, message) => {
+          searchLocatingRef.current = false;
+          put(null);
+          setLocateFailure({ end, message: `${message} Ou escolha ${end === "origin" ? "de onde você sai" : "para onde vai"}.` });
+        },
+      });
+    },
+    [cancelInFlightRequest, locateAutoOrigin, onDestination, onOrigin],
+  );
 
   const submitJourneys = useCallback(
     (params: SubmittedQuery & { token: string; temporalPlanning: boolean }) => {
@@ -349,7 +385,7 @@ export default function JourneyPanel({
       cancelAutoGeo();
       clearAutoGeoError();
       cancelInFlightRequest();
-      setAutoLocateError(null);
+      setLocateFailure(null);
       onOrigin(place);
     },
     [cancelAutoGeo, clearAutoGeoError, cancelInFlightRequest, onOrigin],
@@ -371,20 +407,14 @@ export default function JourneyPanel({
     handleOriginChange(isHere(from) ? null : from);
     handleDestinationChange(isHere(to) ? null : to);
     if (!isHere(from) && !isHere(to)) return;
-    locateAutoOrigin({
-      onSuccess: ({ lat, lng }) => {
-        if ((isHere(from) ? originRef : destinationRef).current) return;
-        (isHere(from) ? onOrigin : onDestination)({ name: CURRENT_LOCATION, lat, lng });
-      },
-      onError: () => setAutoLocateError("Não foi possível obter sua localização. Digite o lugar ou marque no mapa."),
-    });
+    locateEnd(isHere(from) ? "origin" : "destination", () => {});
   };
 
   const handleSwap = useCallback(() => {
     cancelAutoGeo();
     clearAutoGeoError();
     cancelInFlightRequest();
-    setAutoLocateError(null);
+    setLocateFailure(null);
     onDestination(null);
     onOrigin(destination);
     onDestination(origin);
@@ -417,6 +447,7 @@ export default function JourneyPanel({
 
   useEffect(() => {
     if (isOpen) return;
+    searchLocatingRef.current = false;
     cancelAutoGeo();
     const frame = window.requestAnimationFrame(() => setPending(null));
     return () => window.cancelAnimationFrame(frame);
@@ -431,10 +462,11 @@ export default function JourneyPanel({
     if (!isOpen || originFilledRef.current || locationPermission !== "granted") return;
     originFilledRef.current = true;
     locateAutoOrigin({
-      onSuccess: ({ lat, lng }) => {
+      ...HERE_REQUEST,
+      onSuccess: (coords) => {
         const input = document.getElementById("journey-origin") as HTMLInputElement | null;
         if (originRef.current || input?.value) return;
-        onOrigin({ name: CURRENT_LOCATION, lat, lng });
+        onOrigin(placeHere(coords));
         if (document.activeElement === input) document.getElementById("journey-destination")?.focus();
       },
     });
@@ -446,8 +478,9 @@ export default function JourneyPanel({
     const frame = window.requestAnimationFrame(() => {
       if (handledAutoKeyRef.current === autoPlanKey) return;
       handledAutoKeyRef.current = autoPlanKey;
-      setAutoLocateError(null);
-      if (origin) {
+      setLocateFailure(null);
+      const old = !origin || isOldHere(origin) ? "origin" : isOldHere(destination) ? "destination" : null;
+      if (!old) {
         // The chosen time may have gone by since: whoever is still here leaves now.
         const late = !isJourneyTimeWithinBackendWindow(timeModeRef.current, targetTimeRef.current, Date.now());
         if (late) {
@@ -455,7 +488,7 @@ export default function JourneyPanel({
           setTargetTime(null);
         }
         startSearch({
-          origin,
+          origin: origin!,
           destination,
           timeMode: late ? "now" : timeModeRef.current,
           targetTime: late ? null : targetTimeRef.current,
@@ -464,21 +497,11 @@ export default function JourneyPanel({
         });
         return;
       }
-      locateAutoOrigin({
-        // With the origin known, the search starts over from the top.
-        onSuccess: ({ lat, lng }) => {
-          if (!originRef.current) onOrigin({ name: CURRENT_LOCATION, lat, lng });
-        },
-        onError: () => {
-          if (originRef.current) return;
-          setAutoLocateError(
-            "Não foi possível obter sua localização automaticamente. Digite de onde você sai ou marque no mapa.",
-          );
-        },
-      });
+      // With where they are known, the search starts over from the top.
+      locateEnd(old, onPlan);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [autoPlanKey, origin, destination, onOrigin, locateAutoOrigin, startSearch]);
+  }, [autoPlanKey, origin, destination, locateEnd, onPlan, startSearch]);
 
   useEffect(() => {
     if (!pending || (TURNSTILE_ENABLED && !turnstileToken)) return;
@@ -552,8 +575,15 @@ export default function JourneyPanel({
       option.legs.some((leg) => leg.walkingRoute === "geoapify"),
     );
 
-  const handleRequestPage = (cursor: JourneyPageCursor | null) => {
+  /** Other times of the same search keep its places. Any other search leaves from where the passenger is by now. */
+  const withPlacesOfNow = (search: (origin: Place, destination: Place) => void) => {
     if (!origin || !destination || !canSearch) return;
+    if (isOldHere(origin)) locateEnd("origin", (here) => search(here, destination));
+    else if (isOldHere(destination)) locateEnd("destination", (here) => search(origin, here));
+    else search(origin, destination);
+  };
+
+  const requestPage = (cursor: JourneyPageCursor | null, origin: Place, destination: Place) => {
     // The chosen time went by with the routes open: whoever is still here leaves now.
     const late = !cursor && !isJourneyTimeWithinBackendWindow(effectiveTimeMode, effectiveTargetTime, now);
     if (late) handleTimeChange("now", null);
@@ -567,23 +597,28 @@ export default function JourneyPanel({
     });
   };
 
-  const handleSearchAgain = () => handleRequestPage(pageFrom(lastSubmitted?.page, now));
+  const handleRequestPage = (cursor: JourneyPageCursor | null) => {
+    if (origin && destination && canSearch) requestPage(cursor, origin, destination);
+  };
+
+  const handleSearchAgain = () =>
+    withPlacesOfNow((origin, destination) => requestPage(pageFrom(lastSubmitted?.page, now), origin, destination));
 
   // Follows the hint of a search with no routes. Leaves some minutes to spare in case the measured walk is longer.
   const hint = journeyData?.hint;
-  const handleFollowHint = (leaveAt: string) => {
-    if (!origin || !destination || !canSearch) return;
-    const nextTime = new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString();
-    handleTimeChange("depart", nextTime);
-    startSearch({
-      origin,
-      destination,
-      timeMode: "depart",
-      targetTime: nextTime,
-      includeBike: effectiveIncludeBike,
-      page: null,
+  const handleFollowHint = (leaveAt: string) =>
+    withPlacesOfNow((origin, destination) => {
+      const nextTime = new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString();
+      handleTimeChange("depart", nextTime);
+      startSearch({
+        origin,
+        destination,
+        timeMode: "depart",
+        targetTime: nextTime,
+        includeBike: effectiveIncludeBike,
+        page: null,
+      });
     });
-  };
 
   const previewed = isCurrentSubmission && !isLoading
     ? (currentOptions.find(({ id }) => id === chosenId) ?? nextBus?.option ?? sortedOptions[0])
@@ -776,7 +811,10 @@ export default function JourneyPanel({
           </button>
           <button
             type="button"
-            onClick={() => onView("form")}
+            onClick={() => {
+              cancelSearchLocating();
+              onView("form");
+            }}
             className="glass-bar glass-interactive flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-4 text-left text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span className="min-w-0 flex-1 leading-tight">
@@ -883,7 +921,8 @@ export default function JourneyPanel({
           addressesExplicitlyDisabled={services.data?.addresses === false}
           disconnected={disconnected}
           autoLocating={autoLocating}
-          autoLocateError={autoLocateError}
+          autoLocateError={locateFailure?.message ?? null}
+          onRetryLocation={() => locateFailure && locateEnd(locateFailure.end, onPlan)}
           isSubmitting={isDesktop && journeyMutation.isPending}
           waiting={isDesktop && searching}
           automatic={!searched}
@@ -895,7 +934,7 @@ export default function JourneyPanel({
             cancelAutoGeo();
             clearAutoGeoError();
             cancelInFlightRequest();
-            setAutoLocateError(null);
+            setLocateFailure(null);
             onPick("origin");
           }}
           onPickDestination={() => {

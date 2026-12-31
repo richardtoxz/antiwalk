@@ -48,6 +48,7 @@ export interface JourneyFormProps {
   disconnected: boolean;
   autoLocating: boolean;
   autoLocateError: string | null;
+  onRetryLocation: () => void;
   isSubmitting: boolean;
   /** The search waits for the security check. */
   waiting: boolean;
@@ -77,6 +78,7 @@ export default function JourneyForm({
   disconnected,
   autoLocating,
   autoLocateError,
+  onRetryLocation,
   isSubmitting,
   waiting,
   onOriginChange,
@@ -122,6 +124,22 @@ export default function JourneyForm({
 
   return (
     <>
+      {/* First, so that the keyboard of the field to fill does not cover it. */}
+      {autoLocateError && (
+        <div
+          role="alert"
+          className="mb-3 rounded-xl border border-amber-700/25 bg-amber-500/15 px-3 py-2.5 text-xs font-medium leading-relaxed text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200"
+        >
+          <p>{autoLocateError}</p>
+          <button
+            type="button"
+            onClick={onRetryLocation}
+            className="glass-interactive mt-2 inline-flex min-h-11 items-center rounded-xl border border-current px-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Tentar de novo
+          </button>
+        </div>
+      )}
       {(savedPlaces.home || savedPlaces.work) && (
         <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Atalhos rápidos de destino">
           {savedPlaces.home && (
@@ -204,15 +222,6 @@ export default function JourneyForm({
           </div>
         </div>
       </div>
-
-      {autoLocateError && (
-        <p
-          role="alert"
-          className="mt-2.5 rounded-xl border border-amber-700/25 bg-amber-500/15 px-3 py-2 text-xs font-medium leading-relaxed text-amber-950 dark:border-amber-300/25 dark:bg-amber-400/15 dark:text-amber-200"
-        >
-          {autoLocateError}
-        </p>
-      )}
 
       {disconnected && (
         <p
