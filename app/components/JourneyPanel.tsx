@@ -68,7 +68,6 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 interface JourneyRequestVars {
   origin: Place;
   destination: Place;
-  walk: number;
   departureAt?: string;
   arriveBy?: string;
   page?: JourneyPageCursor;
@@ -81,7 +80,6 @@ interface JourneyRequestVars {
 interface SubmittedQuery {
   origin: Place;
   destination: Place;
-  walk: number;
   timeMode: JourneyTimeMode;
   targetTime: string | null;
   includeBike: boolean;
@@ -165,7 +163,6 @@ export default function JourneyPanel({
 
   const temporalPlanning = services.data?.temporalPlanning === true;
 
-  const [maxWalk, setMaxWalk] = useState(800);
   const [timeMode, setTimeMode] = useState<JourneyTimeMode>("now");
   const [targetTime, setTargetTime] = useState<string | null>(null);
   const [includeBike, setIncludeBike] = useState(false);
@@ -185,7 +182,6 @@ export default function JourneyPanel({
   const pendingTurnstilePlanRef = useRef(false);
   const originRef = useRef(origin);
   const destinationRef = useRef(destination);
-  const maxWalkRef = useRef(maxWalk);
   const timeModeRef = useRef(timeMode);
   const targetTimeRef = useRef(targetTime);
   const includeBikeRef = useRef(includeBike);
@@ -199,10 +195,6 @@ export default function JourneyPanel({
   useEffect(() => {
     destinationRef.current = destination;
   }, [destination]);
-
-  useEffect(() => {
-    maxWalkRef.current = maxWalk;
-  }, [maxWalk]);
 
   useEffect(() => {
     timeModeRef.current = timeMode;
@@ -240,7 +232,6 @@ export default function JourneyPanel({
       return getJourneys(
         vars.origin,
         vars.destination,
-        vars.walk,
         vars.signal,
         vars.turnstileToken,
         vars.departureAt,
@@ -307,7 +298,6 @@ export default function JourneyPanel({
     (params: {
       origin: Place;
       destination: Place;
-      walk: number;
       token?: string;
       timeMode: JourneyTimeMode;
       targetTime: string | null;
@@ -333,7 +323,6 @@ export default function JourneyPanel({
       setLastSubmitted({
         origin: params.origin,
         destination: params.destination,
-        walk: params.walk,
         timeMode: effectiveTimeMode,
         targetTime: normalizedTargetTime,
         includeBike: effectiveIncludeBike,
@@ -351,7 +340,6 @@ export default function JourneyPanel({
       mutateJourneysRef.current({
         origin: params.origin,
         destination: params.destination,
-        walk: params.walk,
         departureAt:
           !effectivePage && effectiveTimeMode === "depart"
             ? (normalizedTargetTime ?? undefined)
@@ -421,14 +409,6 @@ export default function JourneyPanel({
     origin,
   ]);
 
-  const handleMaxWalkChange = useCallback(
-    (walk: number) => {
-      cancelInFlightRequest();
-      setMaxWalk(walk);
-    },
-    [cancelInFlightRequest],
-  );
-
   const handleTimeChange = useCallback(
     (nextMode: JourneyTimeMode, nextIso: string | null) => {
       cancelInFlightRequest();
@@ -486,7 +466,6 @@ export default function JourneyPanel({
         submitJourneys({
           origin,
           destination,
-          walk: maxWalkRef.current,
           token: turnstileToken || undefined,
           timeMode: timeModeRef.current,
           targetTime: targetTimeRef.current,
@@ -516,7 +495,6 @@ export default function JourneyPanel({
             submitJourneys({
               origin: located,
               destination: target,
-              walk: maxWalkRef.current,
               token: turnstileTokenRef.current || undefined,
               timeMode: timeModeRef.current,
               targetTime: targetTimeRef.current,
@@ -561,7 +539,6 @@ export default function JourneyPanel({
       submitJourneys({
         origin,
         destination,
-        walk: maxWalkRef.current,
         token: turnstileToken,
         timeMode: timeModeRef.current,
         targetTime: targetTimeRef.current,
@@ -659,7 +636,6 @@ export default function JourneyPanel({
     lastSubmitted.origin.lng === origin.lng &&
     lastSubmitted.destination.lat === destination.lat &&
     lastSubmitted.destination.lng === destination.lng &&
-    lastSubmitted.walk === maxWalk &&
     lastSubmitted.timeMode === effectiveTimeMode &&
     lastSubmitted.targetTime === effectiveTargetTime &&
     lastSubmitted.includeBike === effectiveIncludeBike;
@@ -697,7 +673,6 @@ export default function JourneyPanel({
     submitJourneys({
       origin,
       destination,
-      walk: maxWalk,
       token: turnstileToken || undefined,
       timeMode: late ? "now" : effectiveTimeMode,
       targetTime: late ? null : effectiveTargetTime,
@@ -711,20 +686,15 @@ export default function JourneyPanel({
 
   // Follows the hint of a search with no routes. Leaves some minutes to spare in case the measured walk is longer.
   const hint = journeyData?.hint;
-  const handleFollowHint = (walk: number, leaveAt: string | null) => {
+  const handleFollowHint = (leaveAt: string) => {
     if (!origin || !destination || !canSearch) return;
-    const nextMode = leaveAt ? "depart" : effectiveTimeMode;
-    const nextTime = leaveAt
-      ? new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString()
-      : effectiveTargetTime;
-    handleMaxWalkChange(walk);
-    handleTimeChange(nextMode, nextTime);
+    const nextTime = new Date(Date.parse(leaveAt) - 5 * 60_000).toISOString();
+    handleTimeChange("depart", nextTime);
     submitJourneys({
       origin,
       destination,
-      walk,
       token: turnstileToken || undefined,
-      timeMode: nextMode,
+      timeMode: "depart",
       targetTime: nextTime,
       includeBike: effectiveIncludeBike,
       temporalPlanning,
@@ -767,7 +737,6 @@ export default function JourneyPanel({
         <JourneyForm
           origin={origin}
           destination={destination}
-          maxWalk={maxWalk}
           temporalPlanning={temporalPlanning}
           timeMode={effectiveTimeMode}
           targetTime={effectiveTargetTime}
@@ -796,7 +765,6 @@ export default function JourneyPanel({
             cancelInFlightRequest();
             onPick("destination");
           }}
-          onMaxWalkChange={handleMaxWalkChange}
           onTimeChange={handleTimeChange}
           onIncludeBikeChange={handleIncludeBikeChange}
           onTurnstileToken={setTurnstileToken}
@@ -805,7 +773,6 @@ export default function JourneyPanel({
               submitJourneys({
                 origin,
                 destination,
-                walk: maxWalk,
                 token: turnstileToken || undefined,
                 timeMode: effectiveTimeMode,
                 targetTime: effectiveTargetTime,
@@ -981,38 +948,23 @@ export default function JourneyPanel({
                         ? "chega até esse horário"
                         : hint === null
                           ? "sai nas 24 horas seguintes"
-                          : "sai nesse horário"}{" "}
-                      com até {maxWalk.toLocaleString("pt-BR")} m de caminhada.{" "}
+                          : "sai nesse horário"}
+                      .{" "}
                       {hint?.departureAt
                         ? `A próxima sai ${timeWithDay(hint.departureAt, Date.parse(journeyData.calculatedAt))}.`
-                        : !hint &&
-                          (effectiveTimeMode === "arrive"
-                            ? "Tente outro horário ou outra parada."
-                            : "Escolha um ponto mais perto de uma parada ou estação.")}
+                        : effectiveTimeMode === "arrive"
+                          ? "Tente outro horário ou outra parada."
+                          : "Escolha um ponto mais perto de uma parada ou estação."}
                     </p>
-                    {hint && (
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {hint.departureAt && (
-                          <button
-                            type="button"
-                            disabled={!canSearch}
-                            onClick={() => handleFollowHint(maxWalk, hint.departureAt!)}
-                            className={HINT_BUTTON}
-                          >
-                            Ver rotas das {localTime(hint.departureAt)}
-                          </button>
-                        )}
-                        {hint.maxWalkMeters && (
-                          <button
-                            type="button"
-                            disabled={!canSearch}
-                            onClick={() => handleFollowHint(hint.maxWalkMeters!, null)}
-                            className={HINT_BUTTON}
-                          >
-                            Andar até {(hint.maxWalkMeters / 1000).toLocaleString("pt-BR")} km
-                          </button>
-                        )}
-                      </div>
+                    {hint?.departureAt && (
+                      <button
+                        type="button"
+                        disabled={!canSearch}
+                        onClick={() => handleFollowHint(hint.departureAt!)}
+                        className={cn(HINT_BUTTON, "mt-3")}
+                      >
+                        Ver rotas das {localTime(hint.departureAt)}
+                      </button>
                     )}
                   </>
                 )}

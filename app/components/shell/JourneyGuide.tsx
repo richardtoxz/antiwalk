@@ -26,6 +26,9 @@ import { clockWithDay, getTripArrivals, localTime, type Arrival, type JourneyOpt
 import { getStopBoardArrivals, stopBoardQueryKey } from "@/lib/transport/stop-board";
 import { usePageVisible, useVisibleClock } from "@/lib/transport/visibility";
 import { cn } from "@/lib/utils";
+import { useWalkRemaining } from "@/lib/hooks/useWalkRemaining";
+import { WALK_ARRIVED_METERS } from "@/lib/navigation/walk-progress";
+import WalkProgress from "../WalkProgress";
 import BoardingAlerts from "../sheet/BoardingAlerts";
 import { useTransientStatus } from "../sheet/useTransientStatus";
 
@@ -145,6 +148,11 @@ export default function JourneyGuide({
   const current = moments[index];
   const next = current && moments[index + 1];
   const waitingBoard = useWaitingBoard(current);
+  // Past the planned arrival, whoever walks slower may still be on the last walk.
+  const walkLeg = (current ?? moments.at(-1))?.leg;
+  const walk = walkLeg?.mode === "walk" ? walkLeg : null;
+  const { meters: walkRemaining, canFollow, follow } = useWalkRemaining(walk);
+  const stillWalking = !current && walkRemaining !== null && walkRemaining > WALK_ARRIVED_METERS;
   const boarding = [current, next].find((moment) => moment?.step === "board" && moment.until - now < BOARDING_ALERT_MS);
   const leaving = busToLeaveFor(journey, now);
   const boardLeg = leaving?.leg ?? boarding?.leg;
@@ -204,8 +212,21 @@ export default function JourneyGuide({
       )}
       {!current && (
         <p role="status" className="text-base font-bold">
-          Pelo horário, você já chegou.
+          {stillWalking ? `Continue até ${walk?.to.name}` : "Pelo horário, você já chegou."}
         </p>
+      )}
+      {walk?.distanceMeters != null && (current || stillWalking) && (
+        <WalkProgress
+          meters={walkRemaining ?? walk.distanceMeters}
+          total={walk.distanceMeters}
+          remaining={walkRemaining !== null}
+          className="mt-3"
+        />
+      )}
+      {walk && current && canFollow && (
+        <button type="button" onClick={follow} className={cn(BUTTON, "mt-2 w-full border border-foreground/18 bg-background/60")}>
+          Ver quanto falta pelo GPS
+        </button>
       )}
       {next && !open && (
         <p className="mt-2 break-words text-xs text-foreground/80">

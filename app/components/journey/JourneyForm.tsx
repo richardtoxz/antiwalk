@@ -31,19 +31,12 @@ import DepartureTimePicker, {
 } from "./DepartureTimePicker";
 import PlacePicker from "./PlacePicker";
 
-const WALK_OPTIONS = [
-  { value: 400, label: "Pouco", hint: "até 400 m" },
-  { value: 800, label: "Normal", hint: "até 800 m" },
-  { value: 1500, label: "Mais opções", hint: "até 1,5 km" },
-] as const;
-
 const CARD_SURFACE =
   "glass-card border-foreground/15 shadow-sm [@media(prefers-reduced-transparency:reduce)]:bg-card";
 
 export interface JourneyFormProps {
   origin: Place | null;
   destination: Place | null;
-  maxWalk: number;
   temporalPlanning: boolean;
   timeMode: JourneyTimeMode;
   targetTime: string | null;
@@ -63,7 +56,6 @@ export interface JourneyFormProps {
   onSwap: () => void;
   onPickOrigin: () => void;
   onPickDestination: () => void;
-  onMaxWalkChange: (walk: number) => void;
   onTimeChange: (mode: JourneyTimeMode, targetTime: string | null) => void;
   onIncludeBikeChange: (includeBike: boolean) => void;
   onTurnstileToken: (token: string) => void;
@@ -73,7 +65,6 @@ export interface JourneyFormProps {
 export default function JourneyForm({
   origin,
   destination,
-  maxWalk,
   temporalPlanning,
   timeMode,
   targetTime,
@@ -93,7 +84,6 @@ export default function JourneyForm({
   onSwap,
   onPickOrigin,
   onPickDestination,
-  onMaxWalkChange,
   onTimeChange,
   onIncludeBikeChange,
   onTurnstileToken,
@@ -289,48 +279,6 @@ export default function JourneyForm({
         onChange={onTimeChange}
         now={now}
       />
-
-      <fieldset className="mt-4">
-        <legend className="text-xs font-semibold text-foreground/85">
-          Caminhada máxima por trecho
-        </legend>
-        <div className="mt-2 grid grid-cols-3 gap-2">
-          {WALK_OPTIONS.map((option) => {
-            const selected = maxWalk === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => onMaxWalkChange(option.value)}
-                className={cn(
-                  "glass-interactive flex min-h-12 flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center leading-tight transition-colors sm:px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                  selected
-                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                    : cn(
-                        CARD_SURFACE,
-                        "rounded-xl text-foreground hover:bg-card/85",
-                      ),
-                )}
-              >
-                <span className="text-[13px] font-semibold sm:text-sm">
-                  {option.label}
-                </span>
-                <span
-                  className={cn(
-                    "mt-0.5 text-[11px] tabular-nums sm:text-xs",
-                    selected
-                      ? "text-primary-foreground/85"
-                      : "text-foreground/75",
-                  )}
-                >
-                  {option.hint}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
 
       {temporalPlanning && (
         <div className={cn(CARD_SURFACE, "mt-4 rounded-[1.25rem] p-1")}>

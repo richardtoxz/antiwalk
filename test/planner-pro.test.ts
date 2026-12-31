@@ -676,21 +676,20 @@ test("getJourneys sends departureAt when valid and omits it when absent or inval
     await getJourneys(
       origin,
       destination,
-      800,
       undefined,
       "token-123",
       "2026-12-27T15:30:00.000Z",
     );
     assert.equal(capturedBodies[0].departureAt, "2026-12-27T15:30:00.000Z");
     assert.equal(capturedBodies[0]["cf-turnstile-response"], "token-123");
-    assert.equal(capturedBodies[0].maxWalkMeters, 800);
+    assert.equal("maxWalkMeters" in capturedBodies[0], false);
 
     // 2. Omitted departureAt not present in body
-    await getJourneys(origin, destination, 800);
+    await getJourneys(origin, destination);
     assert.equal("departureAt" in capturedBodies[1], false);
 
     // 3. Invalid departureAt omitted
-    await getJourneys(origin, destination, 800, undefined, undefined, "not-a-date");
+    await getJourneys(origin, destination, undefined, undefined, "not-a-date");
     assert.equal("departureAt" in capturedBodies[2], false);
   } finally {
     globalThis.fetch = originalFetch;

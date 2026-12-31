@@ -151,18 +151,17 @@ test("getJourneys builds Pacote D payloads safely and preserves backwards compat
     const dest = makePlace("Águas Claras", -15.8401, -48.0282);
 
     // 1. Legacy positional call never sends arriveBy, page, or includeBike
-    await getJourneys(origin, dest, 800, undefined, "tok-1", "2026-12-27T15:30:00.000Z");
+    await getJourneys(origin, dest, undefined, "tok-1", "2026-12-27T15:30:00.000Z");
     assert.deepEqual(Object.keys(bodies[0]).sort(), [
       "cf-turnstile-response",
       "departureAt",
       "destination",
-      "maxWalkMeters",
       "origin",
     ]);
     assert.equal(bodies[0].departureAt, "2026-12-27T15:30:00.000Z");
 
     // 2. arriveBy without departureAt
-    await getJourneys(origin, dest, 800, undefined, undefined, undefined, {
+    await getJourneys(origin, dest, undefined, undefined, undefined, {
       arriveBy: "2026-12-27T18:00:00.000Z",
     });
     assert.equal(bodies[1].arriveBy, "2026-12-27T18:00:00.000Z");
@@ -174,7 +173,6 @@ test("getJourneys builds Pacote D payloads safely and preserves backwards compat
     await getJourneys(
       origin,
       dest,
-      800,
       undefined,
       undefined,
       "2026-12-27T16:00:00.000Z",
@@ -187,7 +185,6 @@ test("getJourneys builds Pacote D payloads safely and preserves backwards compat
     await getJourneys(
       origin,
       dest,
-      800,
       undefined,
       "tok-page",
       "2026-12-27T16:00:00.000Z",
@@ -212,13 +209,13 @@ test("getJourneys builds Pacote D payloads safely and preserves backwards compat
     assert.equal(bodies[3]["cf-turnstile-response"], "tok-page");
 
     // 5. includeBike: false is omitted from payload
-    await getJourneys(origin, dest, 800, undefined, undefined, undefined, {
+    await getJourneys(origin, dest, undefined, undefined, undefined, {
       includeBike: false,
     });
     assert.equal("includeBike" in bodies[4], false);
 
     // 6. Invalid page cursor (invalid arriveBy inside page) is ignored safely
-    await getJourneys(origin, dest, 800, undefined, undefined, undefined, {
+    await getJourneys(origin, dest, undefined, undefined, undefined, {
       page: {
         direction: "later",
         departureAt: "2026-12-27T17:10:00.000Z",
