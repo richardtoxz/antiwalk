@@ -262,3 +262,29 @@ test("a page loaded again at another address keeps the journey in progress", () 
   assert.deepEqual(linkToOpen({ line: "0.809" }, viewOf(run([{ type: "SELECT_JOURNEY", option }])), option), { line: "0.809" });
   assert.deepEqual(linkToOpen({ line: "367.2" }, before, null), {}, "nor the lines of one that ended");
 });
+
+test("going back never hides the search and the bar behind a planner that is not there", () => {
+  const planning = run([
+    { type: "SET_PLANNER_OPEN", open: true },
+    { type: "SET_ORIGIN", place: HOME },
+    { type: "SET_DESTINATION", place: UCB },
+  ]);
+  const followed = run([{ type: "SELECT_JOURNEY", option }], planning);
+  const picking = run([{ type: "START_PICKING", target: "origin" }], planning);
+  const views = [INITIAL_TRANSIT_SELECTION_STATE, planning, followed, picking].map(viewOf);
+  const load = (journey: JourneyOption | null) =>
+    run([{ type: "HYDRATE_FROM_URL", target: {}, openPlanner: false, ride: null, journey }]);
+  const pages = [planning, followed, load(null), load(option), run([{ type: "CLEAR_JOURNEY" }], load(option))];
+
+  for (const page of pages) {
+    for (const view of views) {
+      const back = run([{ type: "RESTORE_VIEW", view }], page);
+      assert.equal(back.plannerOpen, view.plannerOpen);
+      // The planner takes the place of the rest of the screen, so it has to be drawn.
+      assert.ok(back.plannerMounted || !back.plannerOpen);
+      assert.ok(back.plannerView === "form" || back.destination, "no routes without a search");
+      assert.equal(back.journey, page.journey);
+    }
+  }
+  assert.equal(run([{ type: "RESTORE_VIEW", view: viewOf(planning) }], followed).plannerView, "results", "its search is still there");
+});

@@ -274,7 +274,17 @@ export function transitSelectionReducer(
           : station
             ? null
             : (own?.focusedLine ?? others.at(-1) ?? null);
-      return { ...state, ...view, selectedLines, focusedLine, selectedStationCode, restores: state.restores + 1 };
+      return {
+        ...state,
+        ...view,
+        selectedLines,
+        focusedLine,
+        selectedStationCode,
+        // The page may have been loaded again since: the planner was never open in it, and has no search to show.
+        plannerMounted: state.plannerMounted || view.plannerOpen,
+        plannerView: state.destination ? view.plannerView : "form",
+        restores: state.restores + 1,
+      };
     }
 
     case "SELECT_RESULT": {
